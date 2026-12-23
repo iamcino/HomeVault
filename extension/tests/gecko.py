@@ -11,6 +11,7 @@ the browser is in chromium.py.
 
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 import time
@@ -21,8 +22,20 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 import common
 
-PACKAGE = pathlib.Path(__file__).resolve().parent.parent / "dist" / "home-vault-gecko.zip"
-UUID = "5d3ad9f6-1b7e-4f0e-9c1c-4d6f0f5a7b11"
+HERE = pathlib.Path(__file__).resolve().parent
+EXTENSION = HERE.parent / "dist" / "gecko"
+
+
+def package(folder):
+    """The extension, and a way for the test to reach its own pages."""
+    made = pathlib.Path(folder) / "extension"
+    shutil.copytree(EXTENSION, made)
+    shutil.copytree(HERE / "bridge", made / "bridge")
+    manifest = json.loads((made / "manifest.json").read_text("utf-8"))
+    manifest["background"]["scripts"].append("bridge/background.js")
+    manifest["content_scripts"].append({"matches": ["http://localhost/*"], "js": ["bridge/page.js"]})
+    (made / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+    return shutil.make_archive(str(made), "zip", made)
 
 
 class Test:
@@ -39,19 +52,24 @@ class Test:
 
         return WebDriverWait(self.driver, seconds, 0.1).until(look, f"never came: {what}")
 
-    def button(self, words, root=None):
-        """Looks for it as people do, by what it says."""
+    def ask(self, page, act, **more):
+        """Does something in a page of the extension. Gives None until it is there."""
+        return self.driver.execute_async_script(
+            """
+            const [asks, done] = arguments;
+            const number = Math.random();
+            addEventListener("message", function answer({ data }) {
+              if (data?.number !== number || !("testAnswer" in data)) return;
+              removeEventListener("message", answer);
+              done(data.testAnswer);
+            });
+            postMessage({ testAsks: asks, number }, "*");
+            """,
+            {"page": page, "act": act, **more},
+        )
 
-        def find():
-            for one in (root or self.driver).find_elements(By.CSS_SELECTOR, "button"):
-                if words in f"{one.text} {one.get_attribute('aria-label')}" and one.is_displayed():
-                    return one
-
-        return self.until(words, find)
-
-    def field(self, label):
-        path = f"//label[normalize-space(text())='{label}']/*[self::input or self::textarea]"
-        return self.until(label, lambda: self.driver.find_element(By.XPATH, path))
+    def press(self, page, words):
+        self.until(words, lambda: self.ask(page, "press", words=words))
 
     def ours(self):
         """What the extension put into the page."""
@@ -77,9 +95,9 @@ class Test:
         return self.until("a result", lambda: self.driver.find_element(By.ID, "out").text)
 
     def set_up(self, server, invite):
-        # The extension opens this page by itself. A test may not go there.
-        self.until("the first page", self.first_page)
-        self.button("Create a new account").click()
+        self.driver.get(self.site)
+        # The extension opened this page by itself.
+        self.press("setup.html", "Create a new account")
         for label, value in {
             "Server address": server,
             "Invite code": invite,
@@ -87,16 +105,10 @@ class Test:
             "Master password": common.MASTER,
             "Master password again": common.MASTER,
         }.items():
-            self.field(label).send_keys(value)
-        self.button("Create account").click()
-        self.button("I have stored it").click()
-        self.until("ready", lambda: "Home Vault is ready" in self.driver.page_source)
-
-    def first_page(self):
-        for window in self.driver.window_handles:
-            self.driver.switch_to.window(window)
-            if self.driver.current_url == f"moz-extension://{UUID}/setup.html":
-                return True
+            self.until(label, lambda: self.ask("setup.html", "fill", label=label, value=value))
+        self.press("setup.html", "Create account")
+        self.press("setup.html", "I have stored it")
+        self.until("ready", lambda: "Home Vault is ready" in self.ask("setup.html", "text"))
 
     def save_login(self):
         self.driver.get(self.site)
@@ -116,13 +128,8 @@ class Test:
         assert password.get_property("value") == "first password"
 
     def in_window(self, script, words):
-        page = self.driver.current_window_handle
-        before = set(self.driver.window_handles)
         self.driver.execute_script(script)
-        window = self.until("the window", lambda: (set(self.driver.window_handles) - before).pop())
-        self.driver.switch_to.window(window)
-        self.button(words).click()
-        self.driver.switch_to.window(page)
+        self.press("confirm.html", words)
         return self.out()
 
     def passkeys(self):
@@ -148,16 +155,13 @@ def main():
     options = webdriver.FirefoxOptions()
     options.add_argument("-headless")
     options.set_preference("intl.locale.requested", "en-US")
-    options.set_preference("extensions.webextensions.uuids", json.dumps({"home-vault@cino.pw": UUID}))
     options.set_preference("extensions.background.idle.timeout", 1000)
     with tempfile.TemporaryDirectory() as folder:
         running, server, invite = common.serve_vault(folder)
         driver = webdriver.Firefox(options=options)
         print(driver.capabilities["browserVersion"])
         try:
-            package = pathlib.Path(folder) / "home-vault.xpi"
-            package.write_bytes(PACKAGE.read_bytes())
-            driver.install_addon(str(package), temporary=True)
+            driver.install_addon(package(folder), temporary=True)
             test = Test(driver, common.serve_site())
             test.set_up(server, invite)
             test.save_login()
@@ -166,9 +170,9 @@ def main():
             test.passkeys()
             test.rests()
         except Exception:
-            for window in driver.window_handles:
-                driver.switch_to.window(window)
-                print(driver.current_url, driver.page_source[:3000], file=sys.stderr)
+            print(driver.current_url, driver.page_source[:3000], file=sys.stderr)
+            for page in ("setup.html", "confirm.html"):
+                print(page, test.ask(page, "text"), file=sys.stderr)
             raise
         finally:
             driver.quit()
