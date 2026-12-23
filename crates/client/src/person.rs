@@ -288,6 +288,7 @@ impl Vault {
         entry: &Entry,
         agent: &Agent,
         usage: Use,
+        browser: bool,
         expires: Option<i64>,
     ) -> Result<()> {
         let new = NewShare {
@@ -295,6 +296,7 @@ impl Vault {
             to: agent.account,
             sealed: self.sealed_key(entry, agent)?,
             usage,
+            browser,
             expires,
         };
         self.api.tell(Method::PUT, "/api/shares", &new)

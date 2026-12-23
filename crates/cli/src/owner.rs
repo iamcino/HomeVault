@@ -71,6 +71,10 @@ pub struct Share {
     /// Let the agent use it without asking each time
     #[arg(long)]
     auto: bool,
+    /// Also let a program on the agent's machine have the password, to log in
+    /// with a browser there. The agent could then read it
+    #[arg(long)]
+    browser: bool,
     /// Take it back by itself after a while, such as 8h or 7d
     #[arg(long = "for", value_name = "TIME", value_parser = duration)]
     lasts: Option<Duration>,
@@ -287,7 +291,11 @@ impl Owner {
                     Use::Auto => "without asking",
                     Use::Ask => "asks first",
                 };
-                println!("  {}  {how}", plain(name));
+                let browser = match share.browser {
+                    true => ", also in its browser",
+                    false => "",
+                };
+                println!("  {}  {how}{browser}", plain(name));
             }
         }
         Ok(())
@@ -302,12 +310,15 @@ impl Owner {
             false => (Use::Ask, "after you approve"),
         };
         let expires = args.lasts.map(|lasts| (now() + lasts.as_secs()) as i64);
-        vault.share(&entry, &agent, usage, expires)?;
+        vault.share(&entry, &agent, usage, args.browser, expires)?;
         println!(
             "{} can use {} {how}.",
             plain(&agent.name),
             plain(&entry.item.name)
         );
+        if args.browser {
+            println!("Its browser gets the password, so do this only for accounts you can spare.");
+        }
         Ok(())
     }
 

@@ -27,7 +27,7 @@ use crate::{
     home::{Home, UseRecord},
     now,
     reference::{pick, Field, Reference, SCHEME},
-    wire::{self, Answer, Ask, Call, Filled, Found, FoundItem, Waiting},
+    wire::{self, Answer, Ask, Call, Filled, Found, FoundItem, Waiting, What},
     Result,
 };
 
@@ -42,6 +42,8 @@ const MOST_WAITING: usize = 10;
 const IDLE: u64 = 60 * 60;
 /// A code that runs out sooner than this is not worth handing out.
 const CODE_MARGIN: u64 = 5;
+/// Time for a browser to get from the password to the one-time code.
+const LOGIN_TAKES: u64 = 5 * 60;
 const LONGEST_CODE_WAIT: u64 = 180;
 
 struct Broker {
@@ -70,6 +72,8 @@ struct State {
     answered: u64,
     /// Until when an item may be used without asking the owner again.
     grants: HashMap<Uuid, u64>,
+    /// Items whose login just began, and until when it can have a code.
+    logins: HashMap<Uuid, u64>,
 }
 
 struct Held {
@@ -90,6 +94,7 @@ impl Held {
             urls: self.urls.clone(),
             fields: self.fields.clone(),
             asks: self.shared.usage == Use::Ask,
+            browser: self.shared.browser,
         }
     }
 }
@@ -192,7 +197,7 @@ impl Broker {
                 purpose,
                 command,
                 wait,
-                always_ask,
+                what,
             } => {
                 let agent = self.agent(&ticket)?;
                 let request = Request {
@@ -200,7 +205,7 @@ impl Broker {
                     purpose,
                     command,
                 };
-                self.fill(&agent, &references, request, wait, always_ask, on_asking)
+                self.fill(&agent, &references, request, wait, what, on_asking)
                     .map(Answer::Filled)
             }
             Ask::Waiting => {
@@ -251,7 +256,7 @@ impl Broker {
         references: &[Reference],
         mut request: Request,
         wait: u64,
-        always_ask: bool,
+        what: What,
         on_asking: impl FnMut() -> Result<()>,
     ) -> Result<Vec<Filled>> {
         agent.refresh(FRESH)?;
@@ -261,6 +266,14 @@ impl Broker {
             let held = agent.pick(&reference.item)?;
             if !held.fields.contains(&reference.field) {
                 return Err(format!("\"{}\" has no {}", held.name, reference.field.name()).into());
+            }
+            if matches!(what, What::Login | What::LoginCode) && !held.shared.browser {
+                return Err(format!(
+                    "\"{}\" is not shared for your browser. The owner can change that with: \
+                     hv share --browser",
+                    held.name
+                )
+                .into());
             }
             ids.push(held.shared.item);
         }
@@ -279,12 +292,20 @@ impl Broker {
                 .collect();
             self.home.log_uses(&uses)
         };
-        let approved = agent.needs_approval(&ids, always_ask);
-        if !approved.is_empty() {
+        let approved = match what {
+            What::LoginCode => agent.take_logins(&ids)?,
+            _ => agent.needs_approval(&ids, what),
+        };
+        if !approved.is_empty() && what != What::LoginCode {
             request.items = approved.iter().copied().collect();
             self.wait_for_owner(agent, &request, wait, on_asking)?;
             // The owner may have changed their mind about sharing meanwhile.
             agent.refresh(0)?;
+        }
+        if what == What::Login {
+            let until = now() + LOGIN_TAKES;
+            let began = ids.iter().map(|id| (*id, until));
+            lock(&agent.state).logins.extend(began);
         }
         // Nothing is handed out that is not in the log.
         log(&request)?;
@@ -548,13 +569,26 @@ impl Agent {
         }
     }
 
-    fn needs_approval(&self, ids: &[Uuid], always_ask: bool) -> HashSet<Uuid> {
+    /// The owner allowed the whole login, so its code needs no second yes.
+    fn take_logins(&self, ids: &[Uuid]) -> Result<HashSet<Uuid>> {
+        let mut state = lock(&self.state);
+        let time = now();
+        let taken = ids
+            .iter()
+            .filter(|id| state.logins.remove(id).is_some_and(|until| until > time));
+        match taken.count() == ids.len() {
+            true => Ok(ids.iter().copied().collect()),
+            false => Err("no login with this item has begun in the last minutes".into()),
+        }
+    }
+
+    fn needs_approval(&self, ids: &[Uuid], what: What) -> HashSet<Uuid> {
         let state = lock(&self.state);
         let time = now();
         ids.iter()
             .copied()
             .filter(|id| {
-                let asks = |held: &Arc<Held>| always_ask || held.shared.usage == Use::Ask;
+                let asks = |held: &Arc<Held>| what == What::Change || held.shared.usage == Use::Ask;
                 state.items.get(id).is_none_or(asks)
                     && state.grants.get(id).is_none_or(|until| *until <= time)
             })
@@ -568,7 +602,7 @@ impl Agent {
             .into_iter()
             .find(|held| held.shared.item == id)
             .ok_or("the owner took the item back")?;
-        if !approved.contains(&id) && !self.needs_approval(&[id], false).is_empty() {
+        if !approved.contains(&id) && !self.needs_approval(&[id], What::Use).is_empty() {
             return Err("the owner now wants to approve this item. Try again".into());
         }
         let item = self.login.open(&held.shared)?;

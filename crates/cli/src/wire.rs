@@ -28,6 +28,21 @@ pub struct Call {
     pub ask: Ask,
 }
 
+/// What a value is for.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    /// It stays on this machine, or the owner knows that it does not.
+    Use,
+    /// It changes something for an agent elsewhere, so the owner is asked even
+    /// for items that the agent may use by itself.
+    Change,
+    /// A browser elsewhere gets it. Only for items shared for that.
+    Login,
+    /// The one-time code for a login that was just allowed.
+    LoginCode,
+}
+
 /// How a request fails when the owner says no, or says nothing.
 pub const SAID_NO: &str = "the owner said no";
 pub const NO_ANSWER: &str = "the owner did not answer in time";
@@ -58,8 +73,7 @@ pub enum Ask {
         command: String,
         /// How many seconds to wait for the owner.
         wait: u64,
-        /// Ask the owner even for items that the agent may use by itself.
-        always_ask: bool,
+        what: What,
     },
     /// Requests that wait for the owner.
     Waiting,
@@ -110,6 +124,9 @@ pub struct FoundItem {
     pub fields: Vec<Field>,
     /// The owner is asked before each use.
     pub asks: bool,
+    /// Whether the agent can log in with it in a browser of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
 }
 
 #[derive(Serialize, Deserialize)]

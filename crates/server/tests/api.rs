@@ -235,6 +235,7 @@ impl Person {
             to: to.account,
             sealed: self.sealed_for(key, item, to),
             usage: Use::Auto,
+            browser: false,
             expires: None,
         };
         let _: () = server.ok("PUT", "/api/shares", &self.token, new).await;
@@ -668,6 +669,7 @@ async fn a_share_ends_on_time_and_quiet_polls_are_empty() {
         to: agent.account,
         sealed: owner.sealed_for(&key, id, &agent),
         usage: Use::Ask,
+        browser: false,
         expires: Some(expires),
     };
     let store = &server.app.store;
@@ -815,7 +817,19 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     let copy = Store::open(&dir.join("copy.db")).unwrap();
     let caller = copy.caller(&owner.token, 0).unwrap();
     assert_eq!(copy.changes(caller, None, 0).unwrap().items.len(), 1);
+
+    // A database of the first version is brought up to date.
+    let old = dir.join("old.db");
+    copy.backup(&old).unwrap();
+    let db = rusqlite::Connection::open(&old).unwrap();
+    db.execute_batch("ALTER TABLE shares DROP COLUMN browser; PRAGMA user_version = 1;")
+        .unwrap();
+    drop(db);
+    let updated = Store::open(&old).unwrap();
+    let caller = updated.caller(&owner.token, 0).unwrap();
+    assert!(!updated.given_shares(caller).unwrap()[0].browser);
+
     // Windows does not delete files that are open.
-    drop((copy, server));
+    drop((copy, server, updated));
     std::fs::remove_dir_all(&dir).unwrap();
 }

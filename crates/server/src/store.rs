@@ -11,7 +11,7 @@ use vault_core::{keys::KdfSettings, share::PublicKey};
 
 use crate::{Error, Result};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
 CREATE TABLE accounts (
@@ -78,6 +78,7 @@ CREATE TABLE shares (
     member BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     sealed BLOB NOT NULL,
     auto INTEGER NOT NULL,
+    browser INTEGER NOT NULL DEFAULT 0,
     expires INTEGER,
     PRIMARY KEY (owner, item, member),
     FOREIGN KEY (owner, item) REFERENCES items(account, id) ON DELETE CASCADE
@@ -150,6 +151,12 @@ impl Store {
                 tx.execute(
                     "INSERT INTO meta VALUES ('secret', ?1)",
                     [random::<32>()?.as_slice()],
+                )?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            1 => {
+                tx.execute_batch(
+                    "ALTER TABLE shares ADD COLUMN browser INTEGER NOT NULL DEFAULT 0",
                 )?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
@@ -741,14 +748,15 @@ impl Store {
                 return Err(Error::NotFound);
             }
             tx.execute(
-                "INSERT OR REPLACE INTO shares (owner, item, member, sealed, auto, expires)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT OR REPLACE INTO shares (owner, item, member, sealed, auto, browser, expires)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     caller.account,
                     new.item,
                     new.to,
                     new.sealed.0,
                     new.usage == Use::Auto,
+                    new.browser,
                     new.expires
                 ],
             )?;
@@ -772,14 +780,16 @@ impl Store {
     pub fn given_shares(&self, caller: Caller) -> Result<Vec<GivenShare>> {
         let db = self.lock();
         let mut query = db.prepare_cached(
-            "SELECT item, member, auto, expires FROM shares WHERE owner = ?1 ORDER BY item, member",
+            "SELECT item, member, auto, browser, expires FROM shares
+             WHERE owner = ?1 ORDER BY item, member",
         )?;
         let rows = query.query_map([caller.account], |r| {
             Ok(GivenShare {
                 item: r.get(0)?,
                 to: r.get(1)?,
                 usage: usage(r, 2)?,
-                expires: r.get(3)?,
+                browser: r.get(3)?,
+                expires: r.get(4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -805,7 +815,8 @@ impl Store {
             }
             let items: Vec<SharedItem> = tx
                 .prepare_cached(
-                    "SELECT s.owner, s.item, i.revision, s.sealed, i.content, s.auto, s.expires
+                    "SELECT s.owner, s.item, i.revision, s.sealed, i.content, s.auto, s.browser,
+                            s.expires
                      FROM shares s JOIN items i ON i.account = s.owner AND i.id = s.item
                      WHERE s.member = ?1",
                 )?
@@ -817,7 +828,8 @@ impl Store {
                         sealed: blob(r, 3)?,
                         content: blob(r, 4)?,
                         usage: usage(r, 5)?,
-                        expires: r.get(6)?,
+                        browser: r.get(6)?,
+                        expires: r.get(7)?,
                     })
                 })?
                 .collect::<rusqlite::Result<_>>()?;

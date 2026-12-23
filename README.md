@@ -79,7 +79,7 @@ hv totp GitHub                                          # mã 2FA
 
 ### Cho agent chạy trên cloud
 
-Agent không chạy trên máy bạn, như Muse, dùng Home Vault qua một cổng MCP. Khóa và bí mật ở lại máy bạn. Cổng tự điền bí mật vào yêu cầu rồi gửi đi, và không trả mật khẩu cho agent.
+Agent không chạy trên máy bạn, như Muse, dùng Home Vault qua một cổng MCP. Khóa và bí mật ở lại máy bạn. Cổng tự điền bí mật vào yêu cầu rồi gửi đi. Mật khẩu chỉ rời máy bạn khi bạn bật `--browser` cho một mục.
 
 ```sh
 hv agent add muse                 # in ra HV_AGENT, đây là token của riêng agent này
@@ -93,8 +93,17 @@ hv guide --gateway                # hướng dẫn để đưa cho agent
 
 - Bí mật chỉ được gửi tới địa chỉ đã lưu trong mục. Địa chỉ `http://` không mã hóa trên đường truyền, nên chỉ lưu loại này cho mạng bạn tin cậy.
 - Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto`, trừ khi bạn vừa cho phép trong một khoảng thời gian. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
-- Cổng không đăng nhập hộ trên trang web. Agent chỉ lấy được mã 2FA để tự gõ.
 - Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
+- Cổng phải đang chạy thì agent mới dùng được, nên hãy đặt nó trên máy luôn bật nếu bạn cần agent làm việc lúc PC tắt.
+
+**Để agent đăng nhập trang web.** Script [login.py](skills/home-vault-gateway/login.py) chạy trên máy của agent, lấy mật khẩu và mã 2FA từ cổng rồi tự điền vào trình duyệt ở đó. Agent chỉ thấy kết quả, không thấy mật khẩu. Bạn bật cho từng mục:
+
+```sh
+hv share GitHub muse --browser          # mỗi lần đăng nhập phải hỏi bạn
+hv share GitHub muse --browser --auto   # tự đăng nhập, không cần hỏi
+```
+
+Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng mật khẩu vẫn tới máy của agent. Agent cố tình thì đọc được, và nhà cung cấp máy đó cũng có thể, chẳng hạn khi proxy của họ giải mã HTTPS. Đừng bật cho email chính hay ngân hàng. Script chưa dùng được passkey.
 
 ## Riêng tư
 

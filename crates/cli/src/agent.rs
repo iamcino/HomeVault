@@ -15,7 +15,7 @@ use crate::{
     home::Home,
     mask::Mask,
     reference::{names, Field, Reference, SCHEME},
-    wire::{self, Answer, Ask, Filled},
+    wire::{self, Answer, Ask, Filled, What},
     Result, TICKET,
 };
 
@@ -189,7 +189,7 @@ fn fill(
         purpose: asking.purpose,
         command,
         wait: asking.wait,
-        always_ask: false,
+        what: What::Use,
     };
     let wait = asking.wait;
     let on_asking = || {
