@@ -82,4 +82,8 @@ hv totp GitHub                                          # mã 2FA
 
 ## Giấy phép
 
-[PolyForm Noncommercial 1.0.0](LICENSE): miễn phí cho mục đích phi thương mại.
+[PolyForm Shield 1.0.0](LICENSE). Tóm tắt, còn văn bản trong LICENSE mới có hiệu lực:
+
+- Cá nhân và công ty được dùng miễn phí, kể cả trong công việc, và được sửa để tự dùng.
+- Không được dùng mã này để cung cấp sản phẩm hay dịch vụ cạnh tranh với Home Vault, dù có thu phí hay không.
+- Muốn bán Home Vault, cung cấp nó như một dịch vụ, hoặc thu phí cài đặt cho khách: hãy hỏi Cino trước.
