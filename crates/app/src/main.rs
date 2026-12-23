@@ -149,6 +149,10 @@ impl Computer for System {
         }
     }
 
+    fn open_page(&mut self, url: &str) -> Result<()> {
+        Ok(webbrowser::open(url)?)
+    }
+
     fn file_to_save(&mut self, name: &str) -> Option<PathBuf> {
         backups().set_file_name(name).save_file()
     }

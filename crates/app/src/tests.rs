@@ -35,11 +35,16 @@ use vault_server::{
     store::Store,
 };
 
+use vault_sync::{Provider, Service};
+
 use crate::{
     browser::{Asked, Question, Sealed},
     desk::{Cmd, Computer, Desk, Listed, Offered, PasskeyQuestion, Place, Refusal, Verified, Wish},
     show::{self, *},
 };
+
+#[path = "../../sync/src/fake.rs"]
+mod fake;
 
 const PASSWORD: &str = "correct horse battery";
 const TOTP: &str = "JBSWY3DPEHPK3PXP";
@@ -60,6 +65,7 @@ struct Fake {
     apps: RefCell<PathBuf>,
     /// What the person picks when asked for a file.
     file: RefCell<Option<PathBuf>>,
+    cloud: RefCell<Option<Service>>,
 }
 
 struct Copied(Rc<Fake>);
@@ -106,6 +112,15 @@ impl Computer for Copied {
         if *copied == text {
             copied.clear();
         }
+    }
+    fn open_page(&mut self, url: &str) -> Result<()> {
+        let page = url.to_owned();
+        thread::spawn(move || fake::agree(&page));
+        Ok(())
+    }
+    fn service(&self, provider: Provider) -> Option<Service> {
+        let service = self.0.cloud.borrow().clone();
+        service.filter(|service| service.provider == provider)
     }
     fn file_to_save(&mut self, _: &str) -> Option<PathBuf> {
         self.0.file.borrow().clone()
@@ -905,4 +920,76 @@ fn without_a_pin_the_app_says_what_is_missing() {
     app.settle();
     assert!(app.all("Make a PIN").is_empty());
     assert!(app.state().get_can_hello());
+}
+
+/// Lets the app go on until the other thread is done.
+fn wait(app: &mut App, done: impl Fn(&App) -> bool) {
+    for _ in 0..1000 {
+        app.sent.borrow_mut().push(Cmd::Tick);
+        app.settle();
+        if done(app) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("it never came: {}", app.state().get_error());
+}
+
+#[test]
+fn two_computers_share_a_vault_through_google_drive() {
+    let (service, _runtime) = fake::start(Provider::Google);
+    let computer = || {
+        let mut app = App::new();
+        app.computer.cloud.replace(Some(service.clone()));
+        app.sent.borrow_mut().push(Cmd::Start);
+        app.settle();
+        app
+    };
+    let about = |app: &App| app.state().get_clouds().row_data(0).unwrap().about.en;
+    let count = |app: &App| app.state().get_items().row_count();
+    let mut one = computer();
+    let mut two = computer();
+    one.shot("sync-start");
+    two.click("Get it from Google Drive");
+    two.shot("sync-browser");
+    wait(&mut two, |app| app.state().get_error() != "");
+    let error = two.state().get_error();
+    assert!(error.contains("no vault"), "{error}");
+
+    one.click("Use this computer");
+    one.write("Master password", PASSWORD);
+    one.write("Master password again", PASSWORD);
+    one.click("Create vault");
+    one.click("I wrote it down");
+    one.add("GitHub", "cino", "s3cret", "");
+    one.click("Settings");
+    one.shot("sync-off");
+    one.click("Connect Google Drive");
+    wait(&mut one, |app| about(app) == "Up to date");
+    one.shot("sync-on");
+
+    two.click("Get it from Google Drive");
+    wait(&mut two, |app| app.state().get_found() != "");
+    two.shot("sync-found");
+    two.write("Master password", "not the password");
+    two.click("Open");
+    let error = two.state().get_error();
+    assert!(error.contains("master password is wrong"), "{error}");
+    two.write("Master password", PASSWORD);
+    two.click("Open");
+    assert_eq!(two.state().get_error(), "");
+    wait(&mut two, |app| count(app) == 1);
+
+    // It goes out by itself, and is fetched when asked for.
+    two.click("Passwords");
+    two.add("Bank", "cino", "other", "");
+    two.click("Settings");
+    wait(&mut two, |app| about(app) == "Syncing");
+    wait(&mut two, |app| about(app) == "Up to date");
+    one.click("Sync now");
+    wait(&mut one, |app| count(app) == 2);
+
+    one.click("Disconnect");
+    assert!(!one.state().get_clouds().row_data(0).unwrap().linked);
+    assert_eq!(count(&one), 2);
 }

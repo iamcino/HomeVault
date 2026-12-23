@@ -43,6 +43,15 @@ export struct Draft {
 // `rule` counts as `RULES` in show.rs does.
 export struct AddressRow { url: string, rule: int }
 
+// A place that keeps the vault the same on several computers.
+export struct CloudRow {
+    id: string,
+    title: string,
+    linked: bool,
+    about: Words,
+    ended: bool,
+}
+
 export global State {
     in-out property <Stage> stage;
     in property <string> server;
@@ -50,6 +59,11 @@ export global State {
     in property <bool> here;
     // There is such a vault, but nobody is logged in to it.
     in property <bool> has-here;
+    in property <[CloudRow]> clouds;
+    // The browser is open for signing in to one of them.
+    in property <bool> signing-in;
+    // Where a vault was found that waits for its master password.
+    in property <string> found;
     in property <string> account;
     in-out property <int> lock-after;
     in property <int> total;
@@ -103,6 +117,12 @@ export global State {
     callback recover(code: string, password: string, again: string);
     callback backup();
     callback restore();
+    callback connect-cloud(id: string);
+    callback disconnect-cloud();
+    callback sync-now();
+    callback join-cloud(id: string);
+    callback leave-cloud();
+    callback open-cloud(password: string);
     callback login(server: string, name: string, password: string);
     callback register(server: string, invite: string, name: string, password: string, again: string);
     callback unlock(password: string);

@@ -108,6 +108,21 @@ pub struct Store {
     db: Mutex<Connection>,
 }
 
+/// Everything about a person that another device needs to have the same
+/// account. For devices that have no server in common.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Person {
+    pub account: Uuid,
+    pub name: String,
+    pub public_key: PublicKey,
+    pub kdf: KdfSettings,
+    pub login_hash: Blob,
+    pub vault_key: Blob,
+    pub identity: Blob,
+    pub recovery_hash: Blob,
+    pub recovery_vault_key: Blob,
+}
+
 /// Who a request comes from.
 #[derive(Clone, Copy, Debug)]
 pub struct Caller {
@@ -242,6 +257,62 @@ impl Store {
         let mut found = db.prepare("SELECT name FROM accounts WHERE owner IS NULL")?;
         let names = found.query_map([], |r| r.get(0))?;
         Ok(names.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn person(&self, account: Uuid) -> Result<Person> {
+        let db = self.lock();
+        let found = db
+            .query_row(
+                "SELECT name, public_key, kdf, login_hash, vault_key, identity, recovery_hash,
+                    recovery_vault_key
+                 FROM accounts WHERE id = ?1 AND owner IS NULL",
+                [account],
+                |r| {
+                    let keys: (String, String) = (r.get(1)?, r.get(2)?);
+                    let person = Person {
+                        account,
+                        name: r.get(0)?,
+                        public_key: from_json(&keys.0)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                        kdf: from_json(&keys.1).map_err(|_| rusqlite::Error::InvalidQuery)?,
+                        login_hash: blob(r, 3)?,
+                        vault_key: blob(r, 4)?,
+                        identity: blob(r, 5)?,
+                        recovery_hash: blob(r, 6)?,
+                        recovery_vault_key: blob(r, 7)?,
+                    };
+                    Ok(person)
+                },
+            )
+            .optional()?;
+        found.ok_or(Error::NotFound)
+    }
+
+    /// Makes the account from another device, or brings it up to date with it.
+    pub fn save_person(&self, person: &Person) -> Result<()> {
+        let name = clean_name(&person.name)?;
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO accounts (id, name, public_key, kdf, login_hash, vault_key, identity,
+                    recovery_hash, recovery_vault_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (id) DO UPDATE SET kdf = ?4, login_hash = ?5, vault_key = ?6,
+                    recovery_hash = ?8, recovery_vault_key = ?9",
+                params![
+                    person.account,
+                    name,
+                    to_json(&person.public_key)?,
+                    to_json(&person.kdf)?,
+                    person.login_hash.0,
+                    person.vault_key.0,
+                    person.identity.0,
+                    person.recovery_hash.0,
+                    person.recovery_vault_key.0,
+                ],
+            )
+            .map_err(taken)?;
+            Ok(())
+        })
     }
 
     pub fn invite(&self, email: Option<&str>, now: i64) -> Result<Invite> {

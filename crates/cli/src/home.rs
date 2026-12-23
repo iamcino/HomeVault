@@ -184,7 +184,7 @@ fn private_options() -> fs::OpenOptions {
 }
 
 /// Never leaves a half-written file behind.
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let new = path.with_extension(format!("{}.new", std::process::id()));
     let mut file = private_options().write(true).create_new(true).open(&new)?;
     io::Write::write_all(&mut file, bytes)?;

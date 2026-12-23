@@ -1,6 +1,7 @@
 //! What the app does, apart from showing it. Everything that can take a while
 //! happens here, away from the window.
 
+mod cloud;
 mod hello;
 mod passkeys;
 
@@ -31,8 +32,11 @@ use vault_core::{
     totp::Totp,
 };
 
+use vault_sync::{Provider, Service};
+
 use crate::browser::{Asked, Browsers, Question};
 
+pub use cloud::CloudRow;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
@@ -76,6 +80,16 @@ pub enum Cmd {
     Backup,
     /// Takes it from such a file.
     Restore,
+    /// Keeps it the same as on other computers, through this storage.
+    ConnectCloud(String),
+    DisconnectCloud,
+    SyncNow,
+    /// Looks there for the vault of another computer.
+    JoinCloud(String),
+    /// Stops waiting for the browser, or for the password of what was found.
+    LeaveCloud,
+    /// With the master password of the vault that was found.
+    OpenCloud(String),
     Unlock(String),
     UnlockWithHello,
     /// Whether Windows Hello may open the vault from now on.
@@ -203,6 +217,12 @@ pub struct View {
     pub has_here: bool,
     pub account: String,
     pub lock_after: u32,
+    /// Where the vault can be kept in sync.
+    pub clouds: Vec<CloudRow>,
+    /// The browser is open for signing in there.
+    pub signing_in: bool,
+    /// Where a vault was found that waits for its password.
+    pub found: String,
     pub total: usize,
     pub items: Vec<Row>,
     pub detail: Option<Detail>,
@@ -331,6 +351,12 @@ pub trait Computer {
         Folders::here()
     }
 
+    /// Opens a page in the person's browser.
+    fn open_page(&mut self, url: &str) -> Result<()>;
+    /// None when this program cannot sign in there.
+    fn service(&self, provider: Provider) -> Option<Service> {
+        provider.service()
+    }
     /// Asks where to save a file. None when the person changed their mind.
     fn file_to_save(&mut self, name: &str) -> Option<PathBuf>;
     fn file_to_open(&mut self) -> Option<PathBuf>;
@@ -385,6 +411,7 @@ pub struct Desk {
     asked: Option<passkeys::Asked>,
     /// The AIs on this computer, and which agent each one is.
     apps: Vec<(App, Option<Uuid>)>,
+    cloud: cloud::Cloud,
 }
 
 struct Open {
@@ -415,6 +442,7 @@ impl Desk {
             listed: None,
             asked: None,
             apps: Vec::new(),
+            cloud: cloud::Cloud::default(),
             computer,
             settings: settings.unwrap_or_default(),
             open: None,
@@ -506,6 +534,15 @@ impl Desk {
                 check_new(&password, &again)?;
                 let made = here::recover(&self.home, &code, &password)?;
                 return Ok(self.start_with(made, &password));
+            }
+            Cmd::ConnectCloud(id) => self.connect_cloud(&id)?,
+            Cmd::DisconnectCloud => self.disconnect_cloud()?,
+            Cmd::SyncNow => self.sync_now(),
+            Cmd::JoinCloud(id) => self.join_cloud(&id)?,
+            Cmd::LeaveCloud => self.leave_found(),
+            Cmd::OpenCloud(password) => {
+                self.open_found(&password)?;
+                return Ok(self.passkey_unlocked());
             }
             Cmd::Backup => {
                 let Some(file) = self.computer.file_to_save("Home Vault.homevault") else {
@@ -818,6 +855,7 @@ impl Desk {
         open.fetch()?;
         open.look_for_requests(&self.home)?;
         self.open = Some(open);
+        self.load_cloud();
         self.find_apps();
         Ok(())
     }
@@ -888,6 +926,10 @@ impl Desk {
                 return vec![self.view()];
             }
         }
+        if let Some(updates) = self.tick_cloud() {
+            self.list_passkeys();
+            return [self.view()].into_iter().chain(updates).collect();
+        }
         let Some(open) = &mut self.open else {
             return Vec::new();
         };
@@ -929,6 +971,9 @@ impl Desk {
             hello: self.has_hello(),
             offered: self.offered,
             passkey: self.asked.as_ref().map(passkeys::Asked::view),
+            clouds: self.cloud_rows(),
+            signing_in: self.signing_in(),
+            found: self.found_title().into(),
             ..View::default()
         };
         if let Some(session) = &self.session {
@@ -1291,6 +1336,35 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "Đã đăng xuất ở đây, nhưng máy chủ chưa nhận được",
         ),
         ("the vault is locked", "Kho đang khóa"),
+        (
+            "the cloud storage cannot be reached",
+            "Không kết nối được, sẽ tự thử lại",
+        ),
+        (
+            "the cloud storage refused",
+            "Dịch vụ từ chối, sẽ tự thử lại",
+        ),
+        (
+            "the sign-in to the cloud storage has ended",
+            "Phiên đăng nhập đã hết. Hãy kết nối lại",
+        ),
+        ("the cloud storage is full", "Hết dung lượng lưu trữ"),
+        (
+            "was not allowed to use the cloud storage",
+            "Bạn chưa cho phép Home Vault dùng thư mục riêng của nó",
+        ),
+        (
+            "another vault is in this cloud storage",
+            "Ở đó đã có một kho khác. Hãy dùng tài khoản khác",
+        ),
+        (
+            "there is no vault in this cloud storage",
+            "Ở đó chưa có kho nào của Home Vault",
+        ),
+        (
+            "another device has a newer version",
+            "Máy khác dùng bản Home Vault mới hơn. Hãy cập nhật app",
+        ),
         ("the recovery code is wrong", "Mã khôi phục không đúng"),
         (
             "not a Home Vault backup",

@@ -1,0 +1,27 @@
+[package]
+name = "vault-sync"
+description = "Keeps vaults without a server the same on several devices, through the person's own cloud storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+data-encoding = "2.11"
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+ureq = { version = "3", default-features = false, features = ["json"] }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+vault-api = { path = "../api" }
+vault-client = { path = "../client" }
+vault-core = { path = "../core" }
+vault-server = { path = "../server" }
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
