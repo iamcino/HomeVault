@@ -4,7 +4,11 @@
 //! password + salt --Argon2id--> root --HKDF--> login key   (sent to the server)
 //!                                   \--HKDF--> wrapping key (stays on the device)
 //! vault key: random, sealed with the wrapping key
+//! item key:  random, one per item, sealed with the vault key
 //! ```
+//!
+//! Items have keys of their own so that one item can be shared, with a person
+//! or an agent, without giving away the vault key. See [`crate::share`].
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use hkdf::Hkdf;
@@ -69,7 +73,7 @@ impl LoginKey {
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct WrappingKey([u8; 32]);
 
-/// Encrypts every item in one account's vault.
+/// Seals the item keys and the identity of one account.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct VaultKey([u8; 32]);
 
@@ -129,6 +133,43 @@ impl VaultKey {
             .map(Self)
             .map_err(|_| Error::Format)
     }
+}
+
+/// Encrypts the content of one item. Whoever holds it can read and change that
+/// item and nothing else.
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
+pub struct ItemKey([u8; 32]);
+
+impl ItemKey {
+    /// Make a new one, and seal the item again, whenever someone loses access.
+    pub fn generate() -> Result<Self> {
+        random().map(Self)
+    }
+
+    pub(crate) fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    pub fn wrap(&self, with: &VaultKey, account: Uuid, item: Uuid) -> Result<Vec<u8>> {
+        seal::seal(&with.0, &item_key_context(account, item), &self.0)
+    }
+
+    pub fn unwrap(wrapped: &[u8], with: &VaultKey, account: Uuid, item: Uuid) -> Result<Self> {
+        let plain = seal::open(&with.0, &item_key_context(account, item), wrapped)?;
+        plain
+            .as_slice()
+            .try_into()
+            .map(Self)
+            .map_err(|_| Error::Format)
+    }
+}
+
+fn item_key_context(account: Uuid, item: Uuid) -> Vec<u8> {
+    [b"item-key".as_slice(), account.as_bytes(), item.as_bytes()].concat()
 }
 
 fn context(account: Uuid) -> Vec<u8> {
@@ -221,6 +262,37 @@ mod tests {
             .unwrap();
         assert!(VaultKey::unwrap(&wrapped, &WrappingKey([4; 32]), account).is_err());
         assert!(VaultKey::unwrap(&wrapped, &WrappingKey([3; 32]), Uuid::new_v4()).is_err());
+    }
+
+    #[test]
+    fn an_item_key_only_opens_for_its_own_vault_account_and_item() {
+        let (account, item) = (Uuid::new_v4(), Uuid::new_v4());
+        let vault = VaultKey::generate().unwrap();
+        let key = ItemKey::generate().unwrap();
+        let wrapped = key.wrap(&vault, account, item).unwrap();
+        let opened = ItemKey::unwrap(&wrapped, &vault, account, item).unwrap();
+        assert_eq!(opened.0, key.0);
+
+        let other = Uuid::new_v4();
+        assert!(ItemKey::unwrap(&wrapped, &vault, other, item).is_err());
+        assert!(ItemKey::unwrap(&wrapped, &vault, account, other).is_err());
+        let stranger = VaultKey::generate().unwrap();
+        assert!(ItemKey::unwrap(&wrapped, &stranger, account, item).is_err());
+    }
+
+    /// RFC 5869, appendix A.1.
+    #[test]
+    fn hkdf_matches_the_rfc_vector() {
+        let salt: Vec<u8> = (0x00..=0x0c).collect();
+        let info: Vec<u8> = (0xf0..=0xf9).collect();
+        let mut out = [0; 42];
+        Hkdf::<Sha256>::new(Some(&salt), &[0x0b; 22])
+            .expand(&info, &mut out)
+            .unwrap();
+        assert_eq!(
+            data_encoding::HEXLOWER.encode(&out),
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+        );
     }
 
     /// RFC 9106, section 5.3.

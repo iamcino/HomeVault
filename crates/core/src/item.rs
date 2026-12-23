@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::{keys::VaultKey, seal, Error, Result};
+use crate::{keys::ItemKey, seal, Error, Result};
 
 /// The decrypted content of an item.
 ///
@@ -89,12 +89,12 @@ impl Place {
 }
 
 impl Item {
-    pub fn seal(&self, key: &VaultKey, place: Place) -> Result<Vec<u8>> {
+    pub fn seal(&self, key: &ItemKey, place: Place) -> Result<Vec<u8>> {
         let plain = Zeroizing::new(serde_json::to_vec(self).map_err(|_| Error::Format)?);
         seal::seal(key.as_bytes(), &place.context(), &plain)
     }
 
-    pub fn open(sealed: &[u8], key: &VaultKey, place: Place) -> Result<Self> {
+    pub fn open(sealed: &[u8], key: &ItemKey, place: Place) -> Result<Self> {
         let plain = seal::open(key.as_bytes(), &place.context(), sealed)?;
         serde_json::from_slice(&plain).map_err(|_| Error::Format)
     }
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn opens_every_kind() {
-        let key = VaultKey::from_bytes([9; 32]);
+        let key = ItemKey::from_bytes([9; 32]);
         let card = Item {
             kind: Kind::Card(Card::default()),
             ..login()
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn an_item_only_opens_in_its_own_place() {
-        let key = VaultKey::from_bytes([9; 32]);
+        let key = ItemKey::from_bytes([9; 32]);
         let sealed = login().seal(&key, place()).unwrap();
         for wrong in [
             Place {
