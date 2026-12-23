@@ -1,0 +1,45 @@
+name: Build
+
+# Programs to try before there is a release. Find them under Actions, at the
+# bottom of a run.
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "skills/**", "Cargo.*", ".github/workflows/build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest system there is, so that the programs also run on others.
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: windows-latest, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --release --locked --bin hv --bin vault-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-vault-${{ matrix.name }}
+          path: |
+            target/release/hv
+            target/release/hv.exe
+            target/release/vault-server
+            target/release/vault-server.exe
+            LICENSE
+          retention-days: 14

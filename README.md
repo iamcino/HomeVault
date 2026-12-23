@@ -17,6 +17,8 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 cargo test
 ```
 
+Chưa có bản phát hành. Để dùng thử mà không cần Rust, mở lần chạy mới nhất của [Build](https://github.com/iamcino/HomeVault/actions/workflows/build.yml) và tải file cho Linux hoặc Windows ở cuối trang (cần đăng nhập GitHub).
+
 ## Chạy máy chủ
 
 ```sh
