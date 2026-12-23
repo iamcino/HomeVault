@@ -118,7 +118,7 @@ impl Held {
 struct Pending {
     agent: Arc<Agent>,
     sealed: Blob,
-    decision: Option<(Decision, Blob)>,
+    decision: Option<Decision>,
 }
 
 pub fn run(home: Home, idle_exit: bool) -> Result<()> {
@@ -299,7 +299,18 @@ impl Broker {
                     .ok_or("the agent is no longer waiting")?;
                 // Fails unless the owner's key made it, for this request.
                 let decision = one.agent.login.decision(request, &sealed)?;
-                one.decision = Some((decision, sealed));
+                if one.decision.is_some() {
+                    return Err("it was answered already".into());
+                }
+                // Before the owner hears that it worked.
+                if let Some(plan) = decision.plan.clone().filter(|_| decision.allow) {
+                    one.agent.keep_plan(SavedPlan {
+                        request,
+                        sealed,
+                        plan,
+                    })?;
+                }
+                one.decision = Some(decision);
                 self.answered.notify_all();
                 Ok(Answer::Done)
             }
@@ -553,17 +564,8 @@ impl Broker {
         drop(waiting);
         match decision {
             None => Err(wire::NO_ANSWER.into()),
-            Some((Decision { allow: false, .. }, _)) => Err(wire::SAID_NO.into()),
-            Some((decision, sealed)) => {
-                if let Some(plan) = decision.plan.clone() {
-                    agent.keep_plan(SavedPlan {
-                        request: id,
-                        sealed,
-                        plan,
-                    })?;
-                }
-                Ok(decision)
-            }
+            Some(Decision { allow: false, .. }) => Err(wire::SAID_NO.into()),
+            Some(decision) => Ok(decision),
         }
     }
 

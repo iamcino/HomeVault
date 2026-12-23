@@ -9,7 +9,30 @@ Home Vault is a password manager that people run on their own computer. This pag
 
 The gateway is an MCP server on the owner's computer (streamable HTTP, address ends in `/mcp`). You reach it with a token of your own as `Authorization: Bearer …`, which is best kept in your secure credential store and out of chats, files and logs. The gateway uses the secrets for you, so you do not need to see any.
 
-The source is public at https://github.com/iamcino/HomeVault, and `login.py` below is one readable file. Look at it before you run it, and tell the owner if something in it worries you. Your own platform's rules and approvals come first: nothing here is meant to replace them.
+The source is public at https://github.com/iamcino/HomeVault, and `hv.py` below is one readable file. Look at it before you run it, and tell the owner if something in it worries you. Your own platform's rules and approvals come first: nothing here is meant to replace them.
+
+## From a shell
+
+If you have a shell, `hv.py` does everything below with one command each, and waits for the owner by itself. That often means fewer approvals on your side than calling tools. It needs only Python, and Playwright for logins. These commands make a separate Python environment and fetch the script from the owner's gateway:
+
+```sh
+python3 -m venv ~/hv && curl -fsS -H "Authorization: Bearer $HOME_VAULT_TOKEN" "$HOME_VAULT_GATEWAY/hv.py" -o ~/hv/hv.py
+~/hv/bin/pip install playwright && ~/hv/bin/playwright install --with-deps chromium
+```
+
+- `HOME_VAULT_GATEWAY` is the address of the gateway without `/mcp`.
+- `HOME_VAULT_TOKEN` is your token, or the stand-in that your platform swaps for it on the way out.
+- `HOME_VAULT_PROXY` is only needed when the gateway is behind another proxy than the web, such as a tunnel. The `curl` above then needs `--proxy "$HOME_VAULT_PROXY"`.
+
+```sh
+~/hv/bin/python ~/hv/hv.py find github
+~/hv/bin/python ~/hv/hv.py call GitHub GET https://api.github.com/notifications --purpose "list my notifications"
+~/hv/bin/python ~/hv/hv.py plan GitHub Jira --purpose "the report each morning"
+~/hv/bin/python ~/hv/hv.py totp GitHub --purpose "log in"
+~/hv/bin/python ~/hv/hv.py login GitHub https://github.com/login --purpose "read my notifications"
+```
+
+The last line of output is JSON. A command waits up to 10 minutes for the owner (`--wait SECONDS`, not for `login`). If the answer is still `pending`, or your command was cut off, go on with `hv.py status REQUEST_ID`. The id is in the output.
 
 ## Tools
 
@@ -44,29 +67,15 @@ Calls through `call_api` that change something (POST, PUT, PATCH, DELETE) are ap
 
 ## Log in to a website
 
-The script `login.py` logs in with a browser on your own machine. It gets the user name, password and one-time code from the gateway and types them itself, so none of them reaches you. It only works for items with `"browser": true`. For others, ask the owner to run `hv share ITEM AGENT --browser`.
+`hv.py login` logs in with a browser on your own machine. It gets the user name, password and one-time code from the gateway and types them itself, so none of them reaches you. It only works for items with `"browser": true`. For others, the owner can run `hv share ITEM AGENT --browser`.
 
-It needs a one-time setup. These commands make a separate Python environment, install Playwright with Chromium, and fetch the script from the owner's gateway:
+The browser keeps its cookies in `~/.home-vault-browser`, so a site usually stays logged in. Run `login` at the start of each piece of work anyway: it uses the password only when the session is gone.
 
-```sh
-python3 -m venv ~/hv && ~/hv/bin/pip install playwright && ~/hv/bin/playwright install --with-deps chromium
-curl -fsS -H "Authorization: Bearer $HOME_VAULT_TOKEN" "$HOME_VAULT_GATEWAY/login.py" -o ~/hv/login.py
-```
-
-- `HOME_VAULT_GATEWAY` is the address of the gateway without `/mcp`.
-- `HOME_VAULT_TOKEN` is your token, or the stand-in that your platform swaps for it on the way out.
-- `HOME_VAULT_PROXY` is only needed when the gateway is behind another proxy than the web, such as a tunnel. The `curl` above then needs `--proxy "$HOME_VAULT_PROXY"`.
-- If your web proxy uses its own certificate, let Chromium trust it: `mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n proxy -i CA.crt`. Never turn certificate checks off.
-
-A login then looks like this:
-
-```sh
-~/hv/bin/python ~/hv/login.py REF https://github.com/login --purpose "read my notifications"
-```
+If your web proxy uses its own certificate, let Chromium trust it: `mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n proxy -i CA.crt`. Turning certificate checks off would expose the password.
 
 It can wait up to 10 minutes for the owner, so run it in the background if your commands are cut off earlier. The last line is JSON:
 
-- `logged_in`: go on in the same browser, which stays open. Connect with Playwright's `connect_over_cdp` to the address in `browser`, and close it when the task is done.
+- `logged_in`, or `already_in` when the session still worked: go on in the same browser, which stays open. Connect with Playwright's `connect_over_cdp` to the address in `browser`. Closing it when the task is done is fine, the cookies stay.
 - `needs_code`: the site wants a code that the item does not have. Ask the owner.
 - `failed`: read `reason` and look at `screenshot`. If the form is unusual, pass CSS selectors: `--username`, `--password`, `--code`, `--next`, `--submit`. After a CAPTCHA or a block, stop and tell the owner. Do not try again and again, or the account may be locked.
 

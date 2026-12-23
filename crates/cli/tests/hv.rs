@@ -14,7 +14,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::routing::{get, post};
+use axum::{
+    response::IntoResponse,
+    routing::{get, post},
+};
 use serde_json::{json, Value};
 use uuid::Uuid;
 use vault_api::Use;
@@ -854,6 +857,55 @@ fn an_approval_can_last_until_the_owner_takes_it_back() {
 }
 
 #[test]
+fn an_agent_can_do_everything_from_its_shell() {
+    let world = World::new();
+    let (service, count) = echo(&world);
+    let muse = world.agent("muse");
+    world.owner(&["add", "Api", "--url", &service], &["key-of-the-api"]);
+    world.owner(&["share", "Api", "muse"], &[]);
+    let gateway = Gateway::start(&world);
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../skills/home-vault-gateway/hv.py"
+    );
+    let python = std::env::var("HOME_VAULT_TEST_PYTHON").unwrap_or(match cfg!(windows) {
+        true => "python".into(),
+        false => "python3".into(),
+    });
+    let run = |args: &[&str]| {
+        let out = Command::new(&python)
+            .arg(script)
+            .args(args)
+            .env("HOME_VAULT_GATEWAY", gateway.url.replace("/mcp", ""))
+            .env("HOME_VAULT_TOKEN", &muse)
+            .env("NO_PROXY", "127.0.0.1")
+            .output()
+            .unwrap();
+        let all = stdout(&out) + &stderr(&out);
+        assert!(!all.contains("key-of-the-api"), "{all}");
+        let answer: Value = serde_json::from_str(stdout(&out).trim()).expect(&all);
+        (answer, out.status.success())
+    };
+
+    let (found, good) = run(&["find", "api"]);
+    assert!(good && found["items"][0]["asks"] == true, "{found}");
+    let why = ["--purpose", "weekly report", "--wait", "1"];
+    let (pending, good) = run(&[&["plan", "Api"], &why[..]].concat());
+    assert!(!good && pending["status"] == "pending", "{pending}");
+    world.approve("yes");
+    let id = pending["request_id"].as_str().unwrap();
+    let (done, good) = run(&["status", id]);
+    assert!(good && done["status"] == "done", "{done}");
+    let url = format!("{service}/things");
+    let (done, good) = run(&[&["call", "Api", "GET", &url], &why[..]].concat());
+    assert!(good && done["status"] == "done", "{done}");
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    let evil = [&["call", "Api", "GET", "https://evil.example/"], &why[..]].concat();
+    let (failed, good) = run(&evil);
+    assert!(!good && failed["status"] == "failed", "{failed}");
+}
+
+#[test]
 fn a_plan_that_someone_changed_does_not_count() {
     let world = World::new();
     let (service, _) = echo(&world);
@@ -992,8 +1044,20 @@ fn site(world: &World) -> String {
                 let time = now() as u64;
                 let right = [time, time - 30].map(|time| format!("otp={}", totp.code(time).0));
                 match right.contains(&body) {
-                    true => axum::response::Html("<h1>Welcome</h1>".to_string()),
-                    false => form("/code", "wrong <input name=otp>"),
+                    true => {
+                        let stay = [("set-cookie", "in=1; Max-Age=600; Path=/start")];
+                        (stay, "Welcome").into_response()
+                    }
+                    false => form("/code", "wrong <input name=otp>").into_response(),
+                }
+            }),
+        )
+        .route(
+            "/start",
+            get(move |headers: axum::http::HeaderMap| async move {
+                match headers.contains_key("cookie") {
+                    true => axum::response::Redirect::to("/inside").into_response(),
+                    false => form("/user", "<input name=username>").into_response(),
                 }
             }),
         );
@@ -1079,7 +1143,7 @@ fn the_login_script_logs_in_without_showing_a_secret() {
     let python = std::env::var("HOME_VAULT_TEST_PYTHON").unwrap_or("python3".into());
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../skills/home-vault-gateway/login.py"
+        "/../../skills/home-vault-gateway/hv.py"
     );
     let profile = world.folder.join("browser");
     let port = {
@@ -1091,6 +1155,7 @@ fn the_login_script_logs_in_without_showing_a_secret() {
         Command::new(&python)
             .args([
                 script,
+                "login",
                 item,
                 &format!("{site}{page}"),
                 "--purpose",
@@ -1134,6 +1199,11 @@ fn the_login_script_logs_in_without_showing_a_secret() {
     let (answer, all) = result(child);
     assert_eq!(answer["status"], "logged_in", "{all}");
     assert_eq!(answer["url"], format!("{site}/code"));
+
+    // The browser keeps its cookies, so nobody is asked again.
+    let (answer, all) = result(run("Site", "/start", &[]));
+    assert_eq!(answer["status"], "already_in", "{all}");
+    assert_eq!(answer["url"], format!("{site}/inside"));
 
     let (answer, all) = result(run("Old", "/login", &[]));
     assert_eq!(answer["status"], "failed", "{all}");

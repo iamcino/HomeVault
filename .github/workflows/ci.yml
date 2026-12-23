@@ -37,7 +37,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - name: Test the login script in a browser
+      - name: Test the login in a browser
         if: runner.os == 'Linux'
         run: |
           python3 -m venv browser

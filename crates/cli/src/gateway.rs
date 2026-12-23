@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, io::Read, net::SocketAddr, sync::Arc, time::Dur
 
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -40,7 +40,7 @@ const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 /// A plan is often made before the owner is awake.
 const PLAN_WAITS: u64 = 12 * 60 * 60;
 
-const LOGIN_SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/login.py");
+const SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/hv.py");
 
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_ANSWER: u64 = 200 * 1024;
@@ -50,8 +50,8 @@ with you, without showing them to you. Start with find. For work with several us
 owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
 pending, call status with that request_id every 10 seconds, less often after a minute. After a timeout or error, also call \
 status first, and never repeat a request under a new request_id unless you know that it did not \
-happen. To log in to a website, do not ask for a password: run the script login.py in your own \
-browser, as the home-vault-gateway skill says. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
+happen. To log in to a website, do not ask for a password: hv.py login does it in your own \
+browser, as the home-vault-gateway skill says. With a shell, hv.py can do all of this. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -95,7 +95,8 @@ pub fn run(home: Home, args: Args) -> Result<()> {
         .route("/login/code", post(login_code))
         .route("/passkey/new", post(new_passkey))
         .route("/passkey/sign", post(sign_passkey))
-        .route("/login.py", get(login_script))
+        .route("/tool/{name}", post(tool))
+        .route("/hv.py", get(script))
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .with_state(gateway);
     tokio::runtime::Runtime::new()?.block_on(async {
@@ -118,7 +119,25 @@ async fn serve(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Respo
     .await
 }
 
-/// These are for the login script and not in the list of tools: what a tool
+/// The tools without MCP around them, for `hv.py` in an agent's shell.
+async fn tool(
+    State(gateway): Shared,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        let result = from_json(&body).map(|arguments| gateway.call(caller, &name, arguments));
+        match result {
+            Ok(Some(result)) => script_reply(result),
+            Ok(None) => StatusCode::NOT_FOUND.into_response(),
+            Err(why) => script_reply(Err(why)),
+        }
+    })
+    .await
+}
+
+/// These are for the login in `hv.py` and not in the list of tools: what a tool
 /// answers is shown to the agent, and recorded where the agent runs.
 async fn login(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
     for_agent(gateway, headers, move |gateway, caller, _| {
@@ -148,10 +167,10 @@ async fn sign_passkey(State(gateway): Shared, headers: HeaderMap, body: Bytes) -
     .await
 }
 
-async fn login_script(State(gateway): Shared, headers: HeaderMap) -> Response {
+async fn script(State(gateway): Shared, headers: HeaderMap) -> Response {
     let kind = [(header::CONTENT_TYPE, "text/x-python; charset=utf-8")];
     for_agent(gateway, headers, move |_, _, _| {
-        (kind, LOGIN_SCRIPT).into_response()
+        (kind, SCRIPT).into_response()
     })
     .await
 }

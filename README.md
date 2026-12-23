@@ -100,7 +100,9 @@ hv guide --gateway                # hướng dẫn để đưa cho agent
 - Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
 - Cổng phải đang chạy thì agent mới dùng được, nên hãy đặt nó trên máy luôn bật nếu bạn cần agent làm việc lúc PC tắt.
 
-**Để agent đăng nhập trang web.** Script [login.py](skills/home-vault-gateway/login.py) chạy trên máy của agent, lấy mật khẩu và mã 2FA từ cổng rồi tự điền vào trình duyệt ở đó. Agent chỉ thấy kết quả, không thấy mật khẩu. Bạn bật cho từng mục:
+**Agent có shell riêng.** Agent như Muse dùng được [hv.py](skills/home-vault-gateway/hv.py), một file Python làm được mọi việc của cổng bằng lệnh, nên không phải gọi connector. Nó tự chờ khi cần bạn duyệt.
+
+**Để agent đăng nhập trang web.** `hv.py login` chạy trên máy của agent, lấy mật khẩu và mã 2FA từ cổng rồi tự điền vào trình duyệt ở đó. Agent chỉ thấy kết quả, không thấy mật khẩu. Trình duyệt này giữ cookie, nên khi còn đăng nhập thì không cần dùng tới mật khẩu. Bạn bật cho từng mục:
 
 ```sh
 hv share GitHub muse --browser          # mỗi lần đăng nhập phải hỏi bạn

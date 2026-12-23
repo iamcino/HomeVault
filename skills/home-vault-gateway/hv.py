@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Logs in to a website with an item from Home Vault, in a browser on this machine.
+"""Uses what an owner shared through their Home Vault gateway, from a shell.
 
-The user name, password and one-time code go from the owner's gateway straight
-into the page. They are never printed, logged or written to a file, so the agent
-that runs this never sees them. The last line of output is JSON that says how it
-went.
+    hv.py find github
+    hv.py call GitHub GET https://api.github.com/notifications --purpose "..."
+    hv.py totp GitHub --purpose "..."
+    hv.py plan GitHub Jira --purpose "..."
+    hv.py login GitHub https://github.com/login --purpose "..."
 
-Needs: pip install playwright && playwright install chromium
+`login` works in a browser on this machine. The user name, password and one-time
+code go from the gateway straight into the page. They are never printed, logged
+or written to a file, so the agent that runs this never sees them.
+
+Each command waits for the owner when it has to. The last line of output is JSON
+that says how it went. Only `login` needs more than Python itself:
+pip install playwright && playwright install chromium
 
     HOME_VAULT_GATEWAY   https://<machine>.<tailnet>.ts.net
     HOME_VAULT_TOKEN     the agent's token, or the stand-in that its platform
@@ -31,7 +38,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-GOOD = ("logged_in", "passkey_saved")
+GOOD = ("done", "logged_in", "already_in", "passkey_saved")
 
 PASSWORD = 'input[type="password"]'
 USERNAME = ", ".join(
@@ -222,14 +229,18 @@ class Gateway:
             return answer
         raise Stop(answer["status"], answer["reason"])
 
-    def ask(self, path, body):
-        """Waits for the owner if it has to."""
-        body["request_id"] = str(uuid.uuid4())
+    def ask(self, path, body, wait=None):
+        """Waits for the owner if it has to, for at most `wait` seconds."""
+        body.setdefault("request_id", str(uuid.uuid4()))
+        end = time.monotonic() + (float("inf") if wait is None else wait)
         told = False
         while (answer := self.post(path, body))["status"] == "pending":
             if not told and answer["waiting_for"] == "owner":
                 say("waiting for the owner, who runs: hv approve")
+                say(f"request_id: {body['request_id']}")
                 told = True
+            if time.monotonic() > end:
+                break
             time.sleep(3)
         return answer
 
@@ -418,6 +429,25 @@ class Passkeys:
             raise self.stop
 
 
+def moved_on(page, args):
+    """Sites send people who are logged in already away from the login page."""
+    form = visible(page, args.password) or visible(page, args.username)
+    return not form and urlsplit(page.url).path != urlsplit(args.url).path
+
+
+def find_form(page, args):
+    """Whether there is a form to fill in. If not, the session still works."""
+    calm = 0
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        if wait_for(page, [args.password, args.username], 1):
+            return True
+        calm = calm + 1 if moved_on(page, args) else 0
+        if calm >= 6:
+            return False
+    raise Stop("failed", "there is no login form on this page")
+
+
 def use_passkey(page, passkeys, args):
     """Presses the button for passkeys and waits until the site is content."""
     page.goto(args.url, wait_until="domcontentloaded")
@@ -439,6 +469,8 @@ def use_passkey(page, passkeys, args):
             except Exception:
                 # Not there yet.
                 pass
+    if args.passkey and not pressed and not passkeys.done and moved_on(page, args):
+        return "already_in"
     end = time.monotonic() + 30
     while not passkeys.done:
         page.wait_for_timeout(300)
@@ -449,6 +481,7 @@ def use_passkey(page, passkeys, args):
     page.wait_for_timeout(3000)
     if pressed and args.passkey and pressed.is_visible():
         raise Stop("failed", "the site did not go on. Look at the screenshot")
+    return "passkey_saved" if args.add_passkey else "logged_in"
 
 
 def log_in(page, gateway, passkeys, args):
@@ -459,8 +492,8 @@ def log_in(page, gateway, passkeys, args):
         # Nothing secret is in play yet.
         why = str(error).splitlines()[0]
         raise Stop("failed", f"the page did not open: {why}") from None
-    if not wait_for(page, [password, username], 20):
-        raise Stop("failed", "there is no login form on this page")
+    if not find_form(page, args):
+        return "already_in"
     # The owner is asked only once there is something to fill in.
     asked = time.monotonic()
     login = gateway.login(args.item, page.url, args.purpose)
@@ -500,7 +533,7 @@ def log_in(page, gateway, passkeys, args):
         else:
             calm += 1
             if calm >= 7:
-                return
+                return "logged_in"
     raise Stop("failed", "the site still asks for the login. Look at the screenshot")
 
 
@@ -514,8 +547,7 @@ def clear(page):
     )
 
 
-def run(args):
-    gateway = Gateway()
+def browse(gateway, args):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -534,10 +566,9 @@ def run(args):
         try:
             passkeys = Passkeys(page, gateway, args)
             if args.passkey or args.add_passkey:
-                use_passkey(page, passkeys, args)
+                result["status"] = use_passkey(page, passkeys, args)
             else:
-                log_in(page, gateway, passkeys, args)
-            result["status"] = "passkey_saved" if args.add_passkey else "logged_in"
+                result["status"] = log_in(page, gateway, passkeys, args)
         except Stop as stop:
             result.update(status=stop.status, reason=str(stop))
         parts = urlsplit(page.url)
@@ -556,6 +587,49 @@ def run(args):
         return result
 
 
+def read_body(text):
+    if text == "-":
+        return sys.stdin.read()
+    return Path(text[1:]).read_text() if text.startswith("@") else text
+
+
+def use_tool(gateway, args):
+    body = {}
+    if args.command == "find":
+        return gateway.post("/tool/find", {"query": args.query, "skip": args.skip})
+    if args.command == "status":
+        return gateway.ask("/tool/status", {"request_id": args.request_id}, args.wait)
+    if args.command == "plan":
+        body = {"items": args.items}
+        if args.hours:
+            body["hours"] = args.hours
+    else:
+        body = {"item": args.item}
+    if args.command == "call":
+        headers = dict(re.split(r":\s*", line, maxsplit=1) for line in args.header)
+        body.update(method=args.method, url=args.url, headers=headers)
+        if args.body:
+            body["body"] = read_body(args.body)
+        if args.auth:
+            body["auth"] = args.auth
+    body["purpose"] = args.purpose
+    name = "call_api" if args.command == "call" else args.command
+    return gateway.ask(f"/tool/{name}", body, args.wait)
+
+
+def run(args):
+    gateway = Gateway()
+    if args.command == "login":
+        return browse(gateway, args)
+    return use_tool(gateway, args)
+
+
+def header(line):
+    if ":" not in line:
+        raise argparse.ArgumentTypeError("write it as NAME: VALUE")
+    return line
+
+
 def say(text):
     print(text, file=sys.stderr, flush=True)
 
@@ -566,24 +640,53 @@ def main():
             server.serve_forever()
         return 0
     parser = argparse.ArgumentParser(
-        description="Log in to a website without seeing the password."
+        description="Use what an owner shared through their Home Vault gateway."
     )
-    parser.add_argument("item", help="the ref that find gives")
-    parser.add_argument("url", help="the login page")
-    parser.add_argument("--purpose", required=True, help="why. The owner reads it")
-    way = parser.add_mutually_exclusive_group()
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, text, purpose=True, wait=True):
+        one = commands.add_parser(name, help=text, description=text)
+        if purpose:
+            one.add_argument("--purpose", required=True, help="why. The owner reads it")
+        if wait:
+            one.add_argument(
+                "--wait", type=int, default=600, help="seconds to wait for the owner"
+            )
+        return one
+
+    find = command("find", "list what you may use", purpose=False, wait=False)
+    find.add_argument("query", nargs="?", default="")
+    find.add_argument("--skip", type=int, default=0)
+    call = command("call", "call a web API. The secret is filled in on the way")
+    call.add_argument("item", help="the ref that find gives")
+    call.add_argument("method")
+    call.add_argument("url")
+    call.add_argument("--header", action="append", default=[], type=header)
+    call.add_argument("--body", help="text, @FILE, or - for the input")
+    call.add_argument("--auth", help="bearer (default), basic, or header:NAME")
+    totp = command("totp", "get a one-time code")
+    totp.add_argument("item", help="the ref that find gives")
+    plan = command("plan", "ask once for a whole piece of work")
+    plan.add_argument("items", nargs="+", help="the refs that find gives")
+    plan.add_argument("--hours", type=int, help="else until the owner stops it")
+    status = command("status", "go on with an earlier request", purpose=False)
+    status.add_argument("request_id")
+    login = command("login", "log in to a website in the browser here", wait=False)
+    login.add_argument("item", help="the ref that find gives")
+    login.add_argument("url", help="the login page")
+    way = login.add_mutually_exclusive_group()
     way.add_argument("--passkey", action="store_true", help="log in with the item's passkey")
     way.add_argument(
         "--add-passkey",
         action="store_true",
         help="make a passkey on this settings page, once logged in",
     )
-    parser.add_argument("--port", type=int, default=9333, help="of the browser")
-    parser.add_argument(
+    login.add_argument("--port", type=int, default=9333, help="of the browser")
+    login.add_argument(
         "--profile", type=Path, default=Path.home() / ".home-vault-browser"
     )
-    parser.add_argument("--browser", help="another Chromium than Playwright's")
-    fields = parser.add_argument_group("CSS selectors, when a page is unusual")
+    login.add_argument("--browser", help="another Chromium than Playwright's")
+    fields = login.add_argument_group("CSS selectors, when a page is unusual")
     fields.add_argument("--username", default=USERNAME)
     fields.add_argument("--password", default=PASSWORD)
     fields.add_argument("--code", default=CODE)
