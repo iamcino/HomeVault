@@ -74,6 +74,8 @@ pub enum Ask {
     Forget {
         ticket: String,
     },
+    /// The vault was replaced, so nothing that the broker holds counts.
+    ForgetAll,
     /// One item, by name or id.
     Item {
         ticket: String,

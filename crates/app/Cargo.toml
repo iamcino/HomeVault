@@ -17,6 +17,7 @@ cino-ui = { version = "0.15.4", features = ["winit"] }
 data-encoding = "2.11"
 dirs = "7"
 interprocess = "2.4"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # FemtoVG draws with the graphics card. Over remote desktop and in virtual

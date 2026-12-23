@@ -3,6 +3,10 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use crate::{transport, Error, Result};
 
+/// Stands before the path of a vault on this computer, where the address of a
+/// server would be.
+pub const LOCAL: &str = "local:";
+
 /// One server, and the token to use there.
 #[derive(Clone)]
 pub struct Api {
@@ -53,9 +57,11 @@ impl Api {
     }
 
     fn send(&self, method: Method, path: &str, body: Vec<u8>) -> Result<Vec<u8>> {
+        let file = self.server.strip_prefix(LOCAL);
+        let server = file.map_or(self.server.as_str(), |_| "");
         let mut request = Request::builder()
             .method(method)
-            .uri(format!("{}{path}", self.server))
+            .uri(format!("{server}{path}"))
             .header("content-type", "application/json");
         if let Some(token) = &self.token {
             request = request.header("authorization", format!("Bearer {token}"));
@@ -63,7 +69,10 @@ impl Api {
         let request = request
             .body(body)
             .map_err(|_| Error::Invalid("the server address is not valid".into()))?;
-        let (status, body) = transport::run(request)?;
+        let (status, body) = match file {
+            Some(file) => transport::run_here(file, request)?,
+            None => transport::run(request)?,
+        };
         if (200..300).contains(&status) {
             return Ok(body);
         }
@@ -80,6 +89,9 @@ fn to_json(value: &impl Serialize) -> Result<Vec<u8>> {
 }
 
 fn is_safe(server: &str) -> bool {
+    if cfg!(not(target_arch = "wasm32")) && server.starts_with(LOCAL) {
+        return true;
+    }
     if let Some(rest) = server.strip_prefix("https://") {
         return !rest.is_empty();
     }

@@ -200,12 +200,48 @@ impl Store {
         Ok(())
     }
 
+    /// Whether a file is a whole copy of a database like ours. Looks before
+    /// [`Store::open`] would change it.
+    pub fn check_backup(file: &Path) -> Result<()> {
+        let db = Connection::open(file)?;
+        db.pragma_update(None, "trusted_schema", false)?;
+        let known: bool = db.query_row(
+            "SELECT count(*) = 2 AND (SELECT count(*) FROM sqlite_schema
+                                      WHERE type IN ('trigger', 'view')) = 0
+             FROM sqlite_schema WHERE type = 'table' AND name IN ('accounts', 'items')",
+            [],
+            |r| r.get(0),
+        )?;
+        let state: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        match known && state == "ok" {
+            true => Ok(()),
+            false => Err(Error::Invalid("this is not a database of Home Vault")),
+        }
+    }
+
+    /// Takes over everything from another database, all at once. Others may
+    /// have this one open.
+    pub fn replace_with(&self, other: &Store) -> Result<()> {
+        let from = other.lock();
+        let mut to = self.lock();
+        let copy = rusqlite::backup::Backup::new(&from, &mut to)?;
+        Ok(copy.run_to_completion(1000, std::time::Duration::from_millis(20), None)?)
+    }
+
     // --- accounts ---------------------------------------------------------
 
     pub fn has_accounts(&self) -> Result<bool> {
         Ok(self
             .lock()
             .query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |r| r.get(0))?)
+    }
+
+    /// The names of everyone who is not an agent.
+    pub fn people(&self) -> Result<Vec<String>> {
+        let db = self.lock();
+        let mut found = db.prepare("SELECT name FROM accounts WHERE owner IS NULL")?;
+        let names = found.query_map([], |r| r.get(0))?;
+        Ok(names.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn invite(&self, email: Option<&str>, now: i64) -> Result<Invite> {

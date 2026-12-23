@@ -6,7 +6,7 @@ mod webauthn;
 
 pub use hello::{can_sign, sign};
 pub use plugin::{is_wanted, serve, set_open};
-pub use webauthn::{list, offer, offered, settings, verify};
+pub use webauthn::{list, offer, offered, pin_settings, settings, verify};
 
 use windows::Win32::{Foundation::APPMODEL_ERROR_NO_PACKAGE, Storage::Packaging::Appx};
 

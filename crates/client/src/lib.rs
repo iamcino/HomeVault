@@ -11,7 +11,7 @@ mod transport;
 
 pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
 pub use edit::{about, addresses, Address, Draft, Field};
-pub use http::Api;
+pub use http::{Api, LOCAL};
 pub use person::{Agent, Entry, Session, Vault};
 #[cfg(not(target_arch = "wasm32"))]
 pub use transport::connections;
@@ -29,6 +29,8 @@ pub enum Error {
     Refused { status: u16, message: String },
     #[error("the server cannot be reached: {0}")]
     Network(String),
+    #[error("the vault on this computer cannot be opened: {0}")]
+    Here(String),
     #[error("the server sent an answer this version does not understand")]
     Answer,
     #[error(transparent)]

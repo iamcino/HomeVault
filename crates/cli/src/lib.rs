@@ -7,6 +7,7 @@ pub mod broker;
 pub mod connect;
 pub mod gateway;
 mod guide;
+pub mod here;
 pub mod home;
 mod jobs;
 mod mask;
@@ -15,7 +16,7 @@ pub mod prompt;
 pub mod reference;
 pub mod wire;
 
-use std::process::ExitCode;
+use std::{path::PathBuf, process::ExitCode};
 
 use clap::{Args, Parser, Subcommand};
 
@@ -61,12 +62,19 @@ enum Command {
         #[arg(long, conflicts_with = "install")]
         gateway: bool,
     },
-    /// Make an account on a server
+    /// Make an account on a server, or a vault on this computer with --here
     Register(owner::Register),
     /// Log this device in
     Login(owner::Login),
     /// Log this device out
     Logout,
+    /// Set a new master password with the recovery code. Only for the vault on
+    /// this computer
+    Recover,
+    /// Copy the vault on this computer into one file
+    Backup { file: PathBuf },
+    /// Put the vault from such a file on this computer
+    Restore { file: PathBuf },
     /// Add an item to the vault
     Add(owner::Add),
     /// List the items in the vault
@@ -153,6 +161,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Register(args) => owner.register(args),
         Command::Login(args) => owner.login(args),
         Command::Logout => owner.logout(),
+        Command::Recover => owner.recover(),
+        Command::Backup { file } => owner.backup(&file),
+        Command::Restore { file } => owner.restore(&file),
         Command::Add(args) => owner.add(args),
         Command::List { query } => owner.list(query.as_deref().unwrap_or_default()),
         Command::Get { reference } => owner.get(&reference),

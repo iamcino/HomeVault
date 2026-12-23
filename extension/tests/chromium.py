@@ -120,6 +120,26 @@ class Test:
         expect(page.get_by_role("status")).to_contain_text("Home Vault: Saved")
         page.close()
 
+    def save_quick_login(self):
+        """The page is sent before the extension knew what it is for."""
+        page = self.context.new_page()
+        page.add_init_script(
+            """
+            const send = () => {
+              const form = document.querySelector("#login");
+              if (!form) return;
+              form.user.value = "quick@example.com";
+              form.password.value = "quick password";
+              form.requestSubmit();
+            };
+            addEventListener("DOMContentLoaded", () => setTimeout(send));
+            """
+        )
+        page.goto(self.site)
+        bar = page.get_by_role("dialog", name="Save this login for localhost?")
+        bar.get_by_role("button", name="No", exact=True).click()
+        page.close()
+
     def fill_login(self, path):
         page = self.context.new_page()
         page.goto(self.site + path)
@@ -369,6 +389,7 @@ def main():
             test.set_up(server, invite)
             for step in (
                 test.same_keys_as_the_app,
+                test.save_quick_login,
                 test.save_login,
                 lambda: test.fill_login("/"),
                 lambda: test.fill_login("/strict"),

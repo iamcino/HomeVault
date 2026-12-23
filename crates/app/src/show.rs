@@ -50,9 +50,22 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
             again: again.into(),
         }
     });
+    on!(on_create, |password, again| Cmd::Create {
+        password: password.into(),
+        again: again.into(),
+    });
+    on!(on_open_here, |password| Cmd::OpenHere(password.into()));
+    on!(on_recover, |code, password, again| Cmd::Recover {
+        code: code.into(),
+        password: password.into(),
+        again: again.into(),
+    });
+    on!(on_backup, || Cmd::Backup);
+    on!(on_restore, || Cmd::Restore);
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
+    on!(on_pin_settings, || Cmd::PinSettings);
     on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
     on!(on_passkey_settings, || Cmd::PasskeySettings);
     on!(on_use_passkey, |id, password| Cmd::UsePasskey {
@@ -217,6 +230,8 @@ fn show(state: &State, view: View) {
         state.set_draft(Draft::default());
         state.set_pairing("".into());
     }
+    state.set_here(stage != Stage::LoggedOut && view.server.is_empty());
+    state.set_has_here(view.has_here);
     state.set_server(view.server.into());
     state.set_account(view.account.into());
     state.set_lock_after(view.lock_after as i32);
@@ -306,6 +321,7 @@ fn show(state: &State, view: View) {
         }),
     );
     state.set_can_hello(view.can_hello);
+    state.set_needs_pin(view.needs_pin);
     state.set_hello(view.hello);
     state.set_offered(match view.offered {
         Offer::Cannot => Offered::Cannot,

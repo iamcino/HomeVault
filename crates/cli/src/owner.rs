@@ -1,7 +1,7 @@
 //! What the owner uses. Every command that opens the vault asks for the master
 //! password, so an agent on the same machine cannot use them.
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
 
 use clap::{Args, Subcommand};
 use uuid::Uuid;
@@ -17,7 +17,7 @@ use vault_core::{
 use crate::{
     approve::{self, Reply},
     connect::{self, App, Folders},
-    device_name,
+    device_name, here,
     home::{Home, SavedPlan},
     now,
     prompt::{duration, plain, Prompt},
@@ -33,21 +33,32 @@ pub struct Owner {
 
 #[derive(Args)]
 pub struct Register {
+    /// Keep the vault on this computer, without a server
+    #[arg(long, conflicts_with_all = ["server", "name", "invite"])]
+    here: bool,
     /// Such as https://vault.example.com
-    #[arg(long)]
+    #[arg(long, required_unless_present = "here", default_value = "")]
     server: String,
-    #[arg(long)]
+    #[arg(long, required_unless_present = "here", default_value = "")]
     name: String,
     /// The invite code from the server. It may start with a dash
-    #[arg(long, allow_hyphen_values = true)]
+    #[arg(
+        long,
+        allow_hyphen_values = true,
+        required_unless_present = "here",
+        default_value = ""
+    )]
     invite: String,
 }
 
 #[derive(Args)]
 pub struct Login {
-    #[arg(long)]
+    /// Open the vault that is on this computer
+    #[arg(long, conflicts_with_all = ["server", "name"])]
+    here: bool,
+    #[arg(long, required_unless_present = "here", default_value = "")]
     server: String,
-    #[arg(long)]
+    #[arg(long, required_unless_present = "here", default_value = "")]
     name: String,
 }
 
@@ -131,27 +142,63 @@ pub enum AgentCommand {
     Stop,
 }
 
+fn show_recovery(code: &Code) {
+    println!("Write this recovery code down. It is shown only now, and it is the only");
+    println!("way back in if you forget the master password:\n");
+    println!("  {}", *code.to_text());
+}
+
 impl Owner {
     pub fn register(&mut self, args: Register) -> Result<()> {
         let password = self.prompt.new_password()?;
-        let (session, code) = Session::register(
-            &args.server,
-            &args.invite,
-            &args.name,
-            &password,
-            &device_name(),
-        )?;
+        let (session, code) = match args.here {
+            true => here::create(&self.home, &password)?,
+            false => Session::register(
+                &args.server,
+                &args.invite,
+                &args.name,
+                &password,
+                &device_name(),
+            )?,
+        };
         self.home.save_session(&session)?;
         println!("Account {} is ready.", session.name);
-        println!("Write this recovery code down. It is shown only now, and it is the only");
-        println!("way back in if you forget the master password:\n");
-        println!("  {}", *code.to_text());
+        show_recovery(&code);
+        Ok(())
+    }
+
+    pub fn recover(&mut self) -> Result<()> {
+        let code = self.prompt.secret("Recovery code")?;
+        let password = self.prompt.new_password()?;
+        let (session, code) = here::recover(&self.home, &code, &password)?;
+        self.home.save_session(&session)?;
+        println!("The master password is changed.");
+        show_recovery(&code);
+        Ok(())
+    }
+
+    pub fn backup(&mut self, to: &Path) -> Result<()> {
+        here::backup(&self.home, to)?;
+        println!("Saved {}.", to.display());
+        println!("It opens only with your master password.");
+        Ok(())
+    }
+
+    pub fn restore(&mut self, from: &Path) -> Result<()> {
+        let kept = here::restore(&self.home, from)?;
+        println!("The vault is back. Open it with: hv login --here");
+        if let Some(kept) = kept {
+            println!("The one that was here before is in {}.", kept.display());
+        }
         Ok(())
     }
 
     pub fn login(&mut self, args: Login) -> Result<()> {
         let password = self.prompt.secret("Master password")?;
-        let session = Session::login(&args.server, &args.name, &password, &device_name())?;
+        let session = match args.here {
+            true => here::open(&self.home, &password)?,
+            false => Session::login(&args.server, &args.name, &password, &device_name())?,
+        };
         self.home.save_session(&session)?;
         println!("Logged in as {}.", session.name);
         Ok(())
@@ -244,6 +291,7 @@ impl Owner {
         match command {
             AgentCommand::Add { name, elsewhere } => {
                 let session = self.home.session()?;
+                here::check_reach(&session.server, elsewhere)?;
                 let code = self.vault()?.add_agent(&name)?;
                 self.set_up(&session.server, &code, elsewhere)
             }
@@ -263,6 +311,7 @@ impl Owner {
             }
             AgentCommand::Move { name, elsewhere } => {
                 let session = self.home.session()?;
+                here::check_reach(&session.server, elsewhere)?;
                 let vault = self.vault()?;
                 let code = vault.move_agent(find_agent(&vault, &name)?.account)?;
                 self.set_up(&session.server, &code, elsewhere)

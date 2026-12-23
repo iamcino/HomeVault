@@ -6,7 +6,8 @@
 
 (() => {
   const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
-  let paired = false;
+  /** Null until the extension said it. */
+  let paired = null;
 
   // --- passkeys, for page.js --------------------------------------------------
 
@@ -338,6 +339,7 @@
 
   let told = "";
   function typedNow() {
+    if (paired === false) return;
     const { user, current, fresh } = look();
     const password = (fresh.find((input) => input.value) ?? current)?.value ?? "";
     const username = user?.value.trim() ?? "";
@@ -427,13 +429,16 @@
     }, true);
     addEventListener("keydown", (event) => {
       if (event.key === "Escape" && card) close();
-      if (event.isTrusted && event.key === "Enter" && event.target instanceof HTMLInputElement) typedNow();
-    }, true);
-    addEventListener("submit", typedNow, true);
-    addEventListener("click", (event) => {
-      if (event.isTrusted && event.target.closest?.("button, input[type=submit], [role=button]")) typedNow();
     }, true);
   }
+  // Not in start(), because people can be faster than the first answer.
+  addEventListener("submit", typedNow, true);
+  addEventListener("keydown", (event) => {
+    if (event.isTrusted && event.key === "Enter" && event.target instanceof HTMLInputElement) typedNow();
+  }, true);
+  addEventListener("click", (event) => {
+    if (event.isTrusted && event.target.closest?.("button, input[type=submit], [role=button]")) typedNow();
+  }, true);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
   else start();
 })();

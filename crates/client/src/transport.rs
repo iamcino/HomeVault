@@ -2,9 +2,9 @@
 //! through the browser.
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{connections, run};
+pub use native::{connections, run, run_here};
 #[cfg(target_arch = "wasm32")]
-pub use web::run;
+pub use web::{run, run_here};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -12,6 +12,7 @@ mod native {
 
     use http::Request;
     use ureq::tls::{RootCerts, TlsConfig};
+    use vault_server::local::Local;
 
     use crate::{Error, Result};
 
@@ -23,6 +24,13 @@ mod native {
         let status = response.status().as_u16();
         let body = response.body_mut().with_config().limit(MAX_ANSWER);
         Ok((status, body.read_to_vec().map_err(network)?))
+    }
+
+    /// For a vault on this computer. Nothing leaves this program.
+    pub fn run_here(file: &str, request: Request<Vec<u8>>) -> Result<(u16, Vec<u8>)> {
+        Local::at(file.as_ref())
+            .and_then(|vault| vault.answer(request))
+            .map_err(|error| Error::Here(error.to_string()))
     }
 
     /// For every request to the outside. Kept for the whole process, so later
@@ -68,6 +76,10 @@ mod web {
             let name = name.and_then(|name| name.as_string());
             Error::Network(name.unwrap_or_else(|| "no answer".into()))
         })
+    }
+
+    pub fn run_here(_file: &str, _request: Request<Vec<u8>>) -> Result<(u16, Vec<u8>)> {
+        Err(Error::Here("not in a browser".into()))
     }
 
     fn send(request: &Request<Vec<u8>>) -> std::result::Result<(u16, Vec<u8>), JsValue> {

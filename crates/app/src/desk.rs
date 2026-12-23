@@ -6,6 +6,7 @@ mod passkeys;
 
 use std::{
     collections::HashMap,
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -16,7 +17,7 @@ use vault_api::{GivenShare, Use};
 use vault_cli::{
     approve::{self, Reply},
     connect::{self, App, Folders},
-    device_name,
+    device_name, here,
     home::Home,
     now,
     prompt::plain,
@@ -24,6 +25,7 @@ use vault_cli::{
 };
 use vault_client::{about, site::Call, Agent, Draft, Entry, Field, Lasts, Request, Session, Vault};
 use vault_core::{
+    code::Code as VaultCode,
     generator,
     item::{Item, Kind, Secret},
     totp::Totp,
@@ -57,10 +59,29 @@ pub enum Cmd {
         password: String,
         again: String,
     },
+    /// Makes a vault on this computer, for people without a server.
+    Create {
+        password: String,
+        again: String,
+    },
+    /// Logs in to the vault on this computer.
+    OpenHere(String),
+    /// Sets a new master password for that vault.
+    Recover {
+        code: String,
+        password: String,
+        again: String,
+    },
+    /// Copies that vault into a file that the person chooses.
+    Backup,
+    /// Takes it from such a file.
+    Restore,
     Unlock(String),
     UnlockWithHello,
     /// Whether Windows Hello may open the vault from now on.
     SetHello(bool),
+    /// Where people make the PIN that Windows Hello needs.
+    PinSettings,
     /// Whether Windows offers this app as a place for passkeys.
     OfferPasskeys(bool),
     /// Where people allow that.
@@ -176,7 +197,10 @@ pub enum Stage {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
     pub stage: Stage,
+    /// Empty when the vault is only on this computer.
     pub server: String,
+    /// Whether there is a vault on this computer to log in to.
+    pub has_here: bool,
     pub account: String,
     pub lock_after: u32,
     pub total: usize,
@@ -190,6 +214,8 @@ pub struct View {
     pub plans: Vec<PlanRow>,
     pub browsers: Vec<BrowserRow>,
     pub can_hello: bool,
+    /// Windows Hello would work after a PIN is made.
+    pub needs_pin: bool,
     /// Windows Hello opens the vault.
     pub hello: bool,
     pub offered: Offered,
@@ -305,9 +331,20 @@ pub trait Computer {
         Folders::here()
     }
 
+    /// Asks where to save a file. None when the person changed their mind.
+    fn file_to_save(&mut self, name: &str) -> Option<PathBuf>;
+    fn file_to_open(&mut self) -> Option<PathBuf>;
+
     /// Whether Windows Hello is set up here.
     fn can_hello(&self) -> bool {
         false
+    }
+    /// Whether it is only missing because nobody made a PIN.
+    fn needs_pin(&self) -> bool {
+        false
+    }
+    fn pin_settings(&self) -> Result<()> {
+        Ok(())
     }
     /// Asks for a finger, a face or the PIN, and signs. `new` makes the key.
     fn hello_sign(&mut self, _new: bool, _what: &[u8]) -> Result<Vec<u8>> {
@@ -341,6 +378,7 @@ pub struct Desk {
     copied: Option<(Secret, Instant)>,
     last_use: Instant,
     can_hello: bool,
+    needs_pin: bool,
     offered: Offered,
     /// What Windows has in its list now.
     listed: Option<Vec<Listed>>,
@@ -372,6 +410,7 @@ impl Desk {
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
+            needs_pin: computer.needs_pin(),
             offered: computer.offered(),
             listed: None,
             asked: None,
@@ -438,27 +477,55 @@ impl Desk {
                 password,
                 again,
             } => {
-                if password.chars().count() < SHORTEST_PASSWORD {
-                    return Err("use at least 12 characters. A few random words work well".into());
-                }
-                if password != again {
-                    return Err("the two passwords are different".into());
-                }
-                let (session, code) = Session::register(
+                check_new(&password, &again)?;
+                let made = Session::register(
                     &address(&server),
                     invite.trim(),
                     name.trim(),
                     &password,
                     &device_name(),
                 )?;
-                let code = Update::Recovery(code.to_text().to_string());
-                // Whatever fails from here on, the code has to be seen.
-                let opened = self
-                    .home
-                    .save_session(&session)
-                    .and_then(|()| self.open(session, &password));
-                let failed = opened.err().map(|error| Update::Failed(explain(&*error)));
-                return Ok([code].into_iter().chain(failed).collect());
+                return Ok(self.start_with(made, &password));
+            }
+            Cmd::Create { password, again } => {
+                check_new(&password, &again)?;
+                let made = here::create(&self.home, &password)?;
+                return Ok(self.start_with(made, &password));
+            }
+            Cmd::OpenHere(password) => {
+                let session = here::open(&self.home, &password)?;
+                self.home.save_session(&session)?;
+                self.open(session, &password)?;
+                return Ok(self.passkey_unlocked());
+            }
+            Cmd::Recover {
+                code,
+                password,
+                again,
+            } => {
+                check_new(&password, &again)?;
+                let made = here::recover(&self.home, &code, &password)?;
+                return Ok(self.start_with(made, &password));
+            }
+            Cmd::Backup => {
+                let Some(file) = self.computer.file_to_save("Home Vault.homevault") else {
+                    return Ok(Vec::new());
+                };
+                here::backup(&self.home, &file)?;
+                return Ok(vec![Update::Done(text("Đã sao lưu", "Backup saved"))]);
+            }
+            Cmd::Restore => {
+                let Some(file) = self.computer.file_to_open() else {
+                    return Ok(Vec::new());
+                };
+                let done = match here::restore(&self.home, &file)? {
+                    None => text("Đã lấy lại kho", "Your vault is back"),
+                    Some(kept) => Text(
+                        format!("Đã lấy lại kho. Kho cũ nằm ở {}", kept.display()),
+                        format!("Your vault is back. The old one is in {}", kept.display()),
+                    ),
+                };
+                return Ok(vec![Update::Done(done)]);
             }
             Cmd::Unlock(password) => {
                 let session = self.session.clone().ok_or("this device is not logged in")?;
@@ -479,6 +546,7 @@ impl Desk {
                     self.computer.passkey_settings()?;
                 }
             }
+            Cmd::PinSettings => self.computer.pin_settings()?,
             Cmd::PasskeySettings => self.computer.passkey_settings()?,
             Cmd::Passkey(question) => return Ok(self.passkey_asked(question)),
             Cmd::UsePasskey { id, password } => return self.use_passkey(id, &password),
@@ -804,6 +872,14 @@ impl Desk {
             self.open = None;
             return vec![self.view()];
         }
+        if self.needs_pin && self.open.is_some() {
+            // People make it in another window.
+            self.needs_pin = self.computer.needs_pin();
+            if !self.needs_pin {
+                self.can_hello = self.computer.can_hello();
+                return vec![self.view()];
+            }
+        }
         if self.offered == Offered::Waiting {
             // People allow it in another window.
             self.offered = self.computer.offered();
@@ -829,10 +905,27 @@ impl Desk {
         code.map(Update::Code).into_iter().collect()
     }
 
+    /// Opens an account that was just made, or has a new recovery code.
+    fn start_with(&mut self, made: (Session, VaultCode), password: &str) -> Vec<Update> {
+        let (session, code) = made;
+        let code = Update::Recovery(code.to_text().to_string());
+        // Whatever fails from here on, the code has to be seen.
+        let opened = self
+            .home
+            .save_session(&session)
+            .and_then(|()| self.open(session, password));
+        let after = match opened {
+            Ok(()) => self.passkey_unlocked(),
+            Err(error) => vec![Update::Failed(explain(&*error))],
+        };
+        [code].into_iter().chain(after).collect()
+    }
+
     fn view(&self) -> Update {
         let mut view = View {
             lock_after: self.settings.lock_after,
             can_hello: self.can_hello,
+            needs_pin: self.needs_pin,
             hello: self.has_hello(),
             offered: self.offered,
             passkey: self.asked.as_ref().map(passkeys::Asked::view),
@@ -840,8 +933,13 @@ impl Desk {
         };
         if let Some(session) = &self.session {
             view.stage = Stage::Locked;
-            view.server = session.server.clone();
+            if !here::is_here(&session.server) {
+                view.server = session.server.clone();
+            }
             view.account = session.name.clone();
+        } else {
+            // One that cannot be opened is there too, and says so when tried.
+            view.has_here = here::exists(&self.home).unwrap_or(true);
         }
         if let Some(open) = &self.open {
             view.stage = Stage::Open;
@@ -1155,6 +1253,16 @@ fn lasting(lasts: Lasts) -> Text {
 }
 
 /// People type a name, not an address.
+fn check_new(password: &str, again: &str) -> Result<()> {
+    if password.chars().count() < SHORTEST_PASSWORD {
+        return Err("use at least 12 characters. A few random words work well".into());
+    }
+    if password != again {
+        return Err("the two passwords are different".into());
+    }
+    Ok(())
+}
+
 fn address(server: &str) -> String {
     let server = server.trim().trim_end_matches('/');
     match server.contains("://") {
@@ -1183,6 +1291,31 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "Đã đăng xuất ở đây, nhưng máy chủ chưa nhận được",
         ),
         ("the vault is locked", "Kho đang khóa"),
+        ("the recovery code is wrong", "Mã khôi phục không đúng"),
+        (
+            "not a Home Vault backup",
+            "Tệp này không phải bản sao lưu của Home Vault, hoặc đã hỏng",
+        ),
+        (
+            "the backup file cannot be read",
+            "Không đọc được tệp sao lưu",
+        ),
+        (
+            "made by a newer version",
+            "Tệp này do bản Home Vault mới hơn tạo ra. Hãy cập nhật app",
+        ),
+        (
+            "the backup file exists or cannot be made",
+            "Không ghi được vào nơi này. Hãy chọn thư mục khác",
+        ),
+        (
+            "the vault on this computer cannot be opened",
+            "Không mở được kho trên máy này",
+        ),
+        (
+            "there is a vault on this computer already",
+            "Máy này đã có kho rồi",
+        ),
         (
             "cannot change",
             "Không sửa được tệp cấu hình của AI này. Tệp vẫn nguyên như cũ",

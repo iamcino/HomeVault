@@ -176,6 +176,10 @@ impl Broker {
                 lock(&self.agents).remove(&id);
                 Ok(Answer::Done)
             }
+            Ask::ForgetAll => {
+                lock(&self.agents).clear();
+                Ok(Answer::Done)
+            }
             Ask::Known { ticket } => self.agent(&ticket).map(|_| Answer::Done),
             Ask::Item { ticket, item } => {
                 let agent = self.agent(&ticket)?;

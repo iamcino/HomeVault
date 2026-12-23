@@ -9,10 +9,10 @@ use data_encoding::HEXLOWER;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vault_api::Blob;
-use vault_client::{AgentLogin, Plan, Session};
+use vault_client::{AgentLogin, Plan, Session, LOCAL};
 use vault_core::code::{Code, Purpose};
 
-use crate::Result;
+use crate::{here, Result};
 
 const MAX_LOG: u64 = 5 * 1024 * 1024;
 
@@ -62,9 +62,27 @@ impl Home {
         self.0.join(name)
     }
 
+    /// The file of the vault on this computer, for people without a server.
+    pub fn vault_file(&self) -> PathBuf {
+        self.path("vault.db")
+    }
+
+    /// Where a login for the vault on this computer says the server is. The
+    /// folder may have moved since, so what a file says does not count.
+    fn point_here(&self, server: &mut String) -> Result<()> {
+        if server.starts_with(LOCAL) {
+            *server = here::address(self)?;
+        }
+        Ok(())
+    }
+
     pub fn session(&self) -> Result<Session> {
         match fs::read(self.path("session.json")) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                let mut session: Session = serde_json::from_slice(&bytes)?;
+                self.point_here(&mut session.server)?;
+                Ok(session)
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 Err("this device is not logged in. Run: hv login".into())
             }
@@ -93,7 +111,9 @@ impl Home {
         let sealed = fs::read(self.agent_file(ticket))
             .map_err(|_| "no agent on this machine has this ticket. Ask the owner")?;
         let plain = ticket.open(Purpose::AgentTicket, b"login", &sealed)?;
-        Ok(serde_json::from_slice(&plain)?)
+        let mut login: AgentLogin = serde_json::from_slice(&plain)?;
+        self.point_here(&mut login.server)?;
+        Ok(login)
     }
 
     pub fn forget_agent(&self, ticket: &Code) -> Result<()> {

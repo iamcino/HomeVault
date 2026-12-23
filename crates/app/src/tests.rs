@@ -52,17 +52,24 @@ struct Fake {
     key: RefCell<Option<u8>>,
     /// Whether the person shows that they are here.
     here: Cell<bool>,
+    /// Nobody made a PIN for Windows Hello yet.
+    no_pin: Cell<bool>,
     asked: Cell<u32>,
     listed: RefCell<Vec<Listed>>,
     /// Where the AIs of this computer would be.
     apps: RefCell<PathBuf>,
+    /// What the person picks when asked for a file.
+    file: RefCell<Option<PathBuf>>,
 }
 
 struct Copied(Rc<Fake>);
 
 impl Computer for Copied {
     fn can_hello(&self) -> bool {
-        true
+        !self.0.no_pin.get()
+    }
+    fn needs_pin(&self) -> bool {
+        self.0.no_pin.get()
     }
     fn hello_sign(&mut self, new: bool, what: &[u8]) -> Result<Vec<u8>> {
         self.0.asked.set(self.0.asked.get() + 1);
@@ -99,6 +106,12 @@ impl Computer for Copied {
         if *copied == text {
             copied.clear();
         }
+    }
+    fn file_to_save(&mut self, _: &str) -> Option<PathBuf> {
+        self.0.file.borrow().clone()
+    }
+    fn file_to_open(&mut self) -> Option<PathBuf> {
+        self.0.file.borrow().clone()
     }
     fn tell_browsers(&self, _: &Home) -> Result<()> {
         Ok(())
@@ -244,6 +257,7 @@ impl App {
     }
 
     fn register(&mut self) {
+        self.click("Use my own server");
         self.click("Create a new account");
         let (server, invite) = (self.server.clone(), self.invite.clone());
         self.write("Server address", &server);
@@ -329,12 +343,15 @@ fn fill(ticket: &str, item: &str, purpose: &str) -> Ask {
 #[test]
 fn a_person_keeps_passwords_and_decides_what_agents_do() {
     let mut app = App::new();
+    app.shot("start");
+    app.click("Use my own server");
     app.shot("login");
     app.write("Master password", "x");
     app.write("Server address", "http://127.0.0.1:1");
     app.click("Log in");
     assert!(app.state().get_error().contains("cannot be reached"));
     assert!(!app.state().get_busy());
+    app.click("Back");
     app.register();
     app.shot("empty");
 
@@ -801,4 +818,91 @@ fn windows_gets_passkeys_from_the_vault() {
     app.click("Use Windows Hello");
     assert!(app.state().get_error().contains("Use the master password"));
     app.shot("locked-hello");
+}
+
+/// Without a server, an address, an invite or a name.
+#[test]
+fn a_person_without_a_server_keeps_the_vault_on_this_computer() {
+    let mut app = App::new();
+    app.click("Use this computer");
+    app.write("Master password", PASSWORD);
+    app.write("Master password again", "something else");
+    app.click("Create vault");
+    assert!(app.state().get_error().contains("different"));
+    app.write("Master password again", PASSWORD);
+    app.shot("here-new");
+    app.click("Create vault");
+    assert_eq!(app.state().get_error(), "");
+    let code = app.state().get_recovery();
+    assert_ne!(code, "");
+    app.click("I wrote it down");
+    app.add("GitHub", "cino", "s3cret", TOTP);
+    assert_eq!(app.state().get_items().row_count(), 1);
+
+    let backup = app.folder.join("mine.homevault");
+    app.computer.file.replace(Some(backup.clone()));
+    app.click("Settings");
+    app.shot("here-settings");
+    app.click("Save to a file");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_toast(), "Backup saved");
+    assert!(backup.exists());
+
+    // Logging out keeps the vault. The backup takes its place.
+    app.click("Log out");
+    assert!(app.state().get_has_here());
+    app.computer.file.replace(None);
+    app.click("Open a backup file");
+    assert!(!app.state().get_busy());
+    app.computer.file.replace(Some(backup));
+    app.click("Open a backup file");
+    assert_eq!(app.state().get_error(), "");
+    assert!(app.state().get_toast().contains("Your vault is back"));
+    app.shot("here-start");
+    app.click("Open the vault on this computer");
+    app.write("Master password", "not the password");
+    app.click("Open");
+    assert!(app.state().get_error().contains("master password is wrong"));
+    app.write("Master password", PASSWORD);
+    app.click("Open");
+    assert_eq!(app.state().get_items().row_count(), 1);
+
+    // Forgotten, and set again with the code.
+    app.click("Settings");
+    app.click("Lock");
+    app.shot("here-locked");
+    app.click("Forgot the password");
+    app.write("Recovery code", &code);
+    app.write("New master password", "a new long password");
+    app.write("Master password again", "a new long password");
+    app.shot("here-recover");
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), "");
+    assert_ne!(app.state().get_recovery(), code);
+    app.click("I wrote it down");
+    assert_eq!(app.state().get_items().row_count(), 1);
+}
+
+#[test]
+fn without_a_pin_the_app_says_what_is_missing() {
+    let mut app = App::new();
+    app.computer.no_pin.set(true);
+    app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
+    app.sent.borrow_mut().push(Cmd::Start);
+    app.settle();
+    app.click("Use this computer");
+    app.write("Master password", PASSWORD);
+    app.write("Master password again", PASSWORD);
+    app.click("Create vault");
+    app.click("I wrote it down");
+    app.click("Settings");
+    app.shot("no-pin");
+    app.button("Make a PIN");
+    assert!(!app.state().get_can_hello());
+    // Made in the settings of Windows, while the app is open.
+    app.computer.no_pin.set(false);
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    assert!(app.all("Make a PIN").is_empty());
+    assert!(app.state().get_can_hello());
 }

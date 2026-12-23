@@ -53,6 +53,25 @@ pub struct Agent {
     pub public_key: PublicKey,
 }
 
+/// What the server keeps for logging in, and the vault key under the password.
+fn close(vault: &VaultKey, account: Uuid, password: &str) -> Result<Password> {
+    let kdf = KdfSettings::generate()?;
+    let (login_key, wrapping) = keys::derive(password, &kdf)?;
+    Ok(Password {
+        kdf,
+        login_key: Blob(login_key.as_bytes().to_vec()),
+        vault_key: Blob(vault.wrap(&wrapping, account)?),
+    })
+}
+
+fn recovery(vault: &VaultKey, account: Uuid, code: &Code) -> Result<Recovery> {
+    let sealed = code.seal(Purpose::Recovery, account.as_bytes(), vault.as_bytes())?;
+    Ok(Recovery {
+        proof: Blob(code.proof(Purpose::Recovery).to_vec()),
+        vault_key: Blob(sealed),
+    })
+}
+
 impl Session {
     /// Gives back the recovery code too. It is shown once and stored nowhere.
     pub fn register(
@@ -67,26 +86,16 @@ impl Session {
         let vault = VaultKey::generate()?;
         let identity = Identity::generate()?;
         let code = Code::generate()?;
-        let kdf = KdfSettings::generate()?;
-        let (login_key, wrapping) = keys::derive(password, &kdf)?;
-        let vault_key = Blob(vault.wrap(&wrapping, account)?);
-        let sealed = code.seal(Purpose::Recovery, account.as_bytes(), vault.as_bytes())?;
+        let password = close(&vault, account, password)?;
         let new = Register {
             invite: invite.into(),
             account,
             name: name.into(),
             device_name: device_name.into(),
-            password: Password {
-                kdf: kdf.clone(),
-                login_key: Blob(login_key.as_bytes().to_vec()),
-                vault_key: vault_key.clone(),
-            },
-            recovery: Recovery {
-                proof: Blob(code.proof(Purpose::Recovery).to_vec()),
-                vault_key: Blob(sealed),
-            },
+            recovery: recovery(&vault, account, &code)?,
             public_key: identity.public(),
             identity: Blob(identity.wrap(&vault, account)?),
+            password,
         };
         let Token { token } = api.call(Method::POST, "/api/register", &new)?;
         let session = Self {
@@ -94,8 +103,8 @@ impl Session {
             name: name.trim().into(),
             account,
             token,
-            kdf,
-            vault_key,
+            kdf: new.password.kdf,
+            vault_key: new.password.vault_key,
             identity: new.identity,
         };
         Ok((session, code))
@@ -121,6 +130,38 @@ impl Session {
             vault_key: done.vault_key,
             identity: done.identity,
         })
+    }
+
+    /// Sets a new master password. Takes the recovery code, and the reset code
+    /// from the mail or from whoever runs the server. Gives a new recovery code,
+    /// because the old one stops working.
+    pub fn recover(
+        server: &str,
+        name: &str,
+        reset_code: &str,
+        code: &Code,
+        password: &str,
+        device_name: &str,
+    ) -> Result<(Self, Code)> {
+        let api = Api::new(server, None)?;
+        let open = ResetOpen {
+            mail_code: reset_code.into(),
+            recovery_proof: Blob(code.proof(Purpose::Recovery).to_vec()),
+        };
+        let found: ResetVault = api.call(Method::POST, "/api/reset/open", &open)?;
+        let account = found.account;
+        let key = code.open(Purpose::Recovery, account.as_bytes(), &found.vault_key.0)?;
+        let key: [u8; 32] = key.as_slice().try_into().map_err(|_| Error::Answer)?;
+        let vault = VaultKey::from_bytes(key);
+        let new = Code::generate()?;
+        let finish = ResetFinish {
+            open,
+            password: close(&vault, account, password)?,
+            recovery: recovery(&vault, account, &new)?,
+        };
+        api.tell(Method::POST, "/api/reset/finish", &finish)?;
+        let session = Self::login(server, name, password, device_name)?;
+        Ok((session, new))
     }
 
     pub fn unlock(&self, password: &str) -> Result<Vault> {
