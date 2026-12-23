@@ -71,6 +71,10 @@ pub struct Share {
     /// Let the agent use it without asking each time
     #[arg(long)]
     auto: bool,
+    /// Also let a program on the agent's machine have the password, to log in
+    /// with a browser there. The agent could then read it
+    #[arg(long)]
+    browser: bool,
     /// Take it back by itself after a while, such as 8h or 7d
     #[arg(long = "for", value_name = "TIME", value_parser = duration)]
     lasts: Option<Duration>,
@@ -171,6 +175,7 @@ impl Owner {
                 username: args.username,
                 password: password.to_string().into(),
                 totp: code.to_string().into(),
+                passkeys: Vec::new(),
             }),
             urls: args.url,
             ..Default::default()
@@ -287,7 +292,11 @@ impl Owner {
                     Use::Auto => "without asking",
                     Use::Ask => "asks first",
                 };
-                println!("  {}  {how}", plain(name));
+                let browser = match share.browser {
+                    true => ", also in its browser",
+                    false => "",
+                };
+                println!("  {}  {how}{browser}", plain(name));
             }
         }
         Ok(())
@@ -302,12 +311,15 @@ impl Owner {
             false => (Use::Ask, "after you approve"),
         };
         let expires = args.lasts.map(|lasts| (now() + lasts.as_secs()) as i64);
-        vault.share(&entry, &agent, usage, expires)?;
+        vault.share(&entry, &agent, usage, args.browser, expires)?;
         println!(
             "{} can use {} {how}.",
             plain(&agent.name),
             plain(&entry.item.name)
         );
+        if args.browser {
+            println!("Its browser gets the password, so do this only for accounts you can spare.");
+        }
         Ok(())
     }
 
@@ -365,24 +377,46 @@ impl Owner {
             return Ok(());
         };
         let request = vault.read_request(agent, one.request, &one.sealed)?;
-        eprintln!("\n{} wants to use", plain(&agent.name));
+        let wants = match &request.passkey {
+            Some(_) => "save a new passkey in",
+            None => "use",
+        };
+        eprintln!("\n{} wants to {wants}", plain(&agent.name));
         for id in &request.items {
             match items.get(id) {
                 Some(item) => eprintln!("  {item}"),
                 None => eprintln!("  {id}"),
             }
         }
+        if let Some(passkey) = &request.passkey {
+            let (site, user) = (plain(&passkey.rp_id), plain(&passkey.user_name));
+            eprintln!("  for {site}, account {user}");
+        }
         eprintln!("  runs: {}", plain(&request.command));
         if !request.purpose.is_empty() {
             eprintln!("  says: {}", plain(&request.purpose));
         }
         let decision = loop {
-            let label = "Allow? no, once, or a time such as 30m (at most 8h)";
+            let label = match &request.passkey {
+                Some(_) => "Allow? no or once",
+                None => "Allow? no, once, or a time such as 30m (at most 8h)",
+            };
             match decision(&self.prompt.line(label)?) {
+                Ok(Decision { seconds: 1.., .. }) if request.passkey.is_some() => {
+                    eprintln!("no or once");
+                }
                 Ok(decision) => break decision,
                 Err(why) => eprintln!("{why}"),
             }
         };
+        if let (Some(passkey), true) = (request.passkey, decision.allow) {
+            let mut entry = match request.items[..] {
+                [id] => vault.items()?.into_iter().find(|entry| entry.id == id),
+                _ => None,
+            }
+            .ok_or("the item is gone")?;
+            vault.add_passkey(&mut entry, passkey)?;
+        }
         let sealed = vault.decide(agent, one.request, decision)?;
         let decide = Ask::Decide {
             request: one.request,

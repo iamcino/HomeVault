@@ -9,10 +9,10 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
     Router,
 };
-use data_encoding::BASE64;
+use data_encoding::{BASE64, BASE64URL_NOPAD};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use ureq::http::{Method, Request};
@@ -25,8 +25,8 @@ use crate::{
     mask::Mask,
     prompt::plain,
     reference::{Field, Reference},
-    wire::{self, Answer, Ask, FoundItem},
-    Result,
+    wire::{self, Answer, Ask, FoundItem, PasskeyUse, What},
+    Error, Result,
 };
 
 /// Versions where each request stands alone.
@@ -34,6 +34,8 @@ const MODERN: [&str; 1] = ["2026-07-28"];
 /// Versions that begin with `initialize`.
 const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+
+const LOGIN_SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/login.py");
 
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_ANSWER: u64 = 200 * 1024;
@@ -43,7 +45,8 @@ with you, without showing them to you. Start with find. Every use needs a purpos
 owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
 pending, call status with that request_id every 10 seconds, less often after a minute. After a timeout or error, also call \
 status first, and never repeat a request under a new request_id unless you know that it did not \
-happen. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
+happen. To log in to a website, do not ask for a password: run the script login.py in your own \
+browser, as the home-vault-gateway skill says. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -60,6 +63,8 @@ pub struct Args {
 struct Gateway {
     home: Home,
     jobs: Arc<Jobs>,
+    /// Apart from the others, so that no tool can show an agent a password.
+    logins: Arc<Jobs>,
 }
 
 pub fn run(home: Home, args: Args) -> Result<()> {
@@ -70,15 +75,22 @@ pub fn run(home: Home, args: Args) -> Result<()> {
                 .into(),
         );
     }
+    let jobs = |once| {
+        let answer_after = Duration::from_secs(args.answer_after);
+        Arc::new(Jobs::new(home.clone(), answer_after, once))
+    };
     let gateway = Arc::new(Gateway {
-        jobs: Arc::new(Jobs::new(
-            home.clone(),
-            Duration::from_secs(args.answer_after),
-        )),
+        jobs: jobs(false),
+        logins: jobs(true),
         home,
     });
     let router = Router::new()
         .route("/mcp", post(serve))
+        .route("/login", post(login))
+        .route("/login/code", post(login_code))
+        .route("/passkey/new", post(new_passkey))
+        .route("/passkey/sign", post(sign_passkey))
+        .route("/login.py", get(login_script))
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .with_state(gateway);
     tokio::runtime::Runtime::new()?.block_on(async {
@@ -92,12 +104,70 @@ pub fn run(home: Home, args: Args) -> Result<()> {
     })
 }
 
-async fn serve(State(gateway): State<Arc<Gateway>>, headers: HeaderMap, body: Bytes) -> Response {
+type Shared = State<Arc<Gateway>>;
+
+async fn serve(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, headers| {
+        gateway.answer(caller, headers, &body)
+    })
+    .await
+}
+
+/// These are for the login script and not in the list of tools: what a tool
+/// answers is shown to the agent, and recorded where the agent runs.
+async fn login(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        script_reply(from_json(&body).and_then(|args| gateway.login(caller, args)))
+    })
+    .await
+}
+
+async fn login_code(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        script_reply(from_json(&body).and_then(|args| gateway.login_code(caller, args)))
+    })
+    .await
+}
+
+async fn new_passkey(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        script_reply(from_json(&body).and_then(|args| gateway.new_passkey(caller, args)))
+    })
+    .await
+}
+
+async fn sign_passkey(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        script_reply(from_json(&body).and_then(|args| gateway.sign_passkey(caller, args)))
+    })
+    .await
+}
+
+async fn login_script(State(gateway): Shared, headers: HeaderMap) -> Response {
+    let kind = [(header::CONTENT_TYPE, "text/x-python; charset=utf-8")];
+    for_agent(gateway, headers, move |_, _, _| {
+        (kind, LOGIN_SCRIPT).into_response()
+    })
+    .await
+}
+
+/// Runs `work` for a known agent only.
+async fn for_agent(
+    gateway: Arc<Gateway>,
+    headers: HeaderMap,
+    work: impl FnOnce(&Gateway, &Caller, &HeaderMap) -> Response + Send + 'static,
+) -> Response {
     // Agents are programs. A web page has no business here.
     if headers.contains_key(header::ORIGIN) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let work = move || gateway.answer(&headers, &body);
+    let work = move || match gateway.caller(&headers) {
+        Some(caller) => work(&gateway, &caller, &headers),
+        None => {
+            let ask = [(header::WWW_AUTHENTICATE, "Bearer")];
+            (StatusCode::UNAUTHORIZED, ask).into_response()
+        }
+    };
     match tokio::task::spawn_blocking(work).await {
         Ok(response) => response,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -119,11 +189,7 @@ struct Caller {
 }
 
 impl Gateway {
-    fn answer(&self, headers: &HeaderMap, body: &[u8]) -> Response {
-        let Some(caller) = self.caller(headers) else {
-            let ask = [(header::WWW_AUTHENTICATE, "Bearer")];
-            return (StatusCode::UNAUTHORIZED, ask).into_response();
-        };
+    fn answer(&self, caller: &Caller, headers: &HeaderMap, body: &[u8]) -> Response {
         let Ok(message) = serde_json::from_slice::<Value>(body) else {
             let refusal = Refusal::new(StatusCode::BAD_REQUEST, -32700, "this is not JSON");
             return reply(Value::Null, Err(refusal));
@@ -137,10 +203,7 @@ impl Gateway {
             // A notification. None of them needs anything done.
             return StatusCode::ACCEPTED.into_response();
         }
-        reply(
-            id,
-            self.method(&caller, headers, method, &message["params"]),
-        )
+        reply(id, self.method(caller, headers, method, &message["params"]))
     }
 
     fn caller(&self, headers: &HeaderMap) -> Option<Caller> {
@@ -201,15 +264,7 @@ impl Gateway {
                 };
                 let (value, failed) = match self.call(caller, name, arguments) {
                     Some(Ok(value)) => (value, false),
-                    Some(Err(why)) => {
-                        let why = why.to_string();
-                        let status = match why.as_str() {
-                            wire::SAID_NO => "denied",
-                            wire::NO_ANSWER => "expired",
-                            _ => "failed",
-                        };
-                        (json!({ "status": status, "reason": why }), true)
-                    }
+                    Some(Err(why)) => (failure(&why), true),
                     None => {
                         let why = format!("there is no tool named {}", plain(name));
                         return Err(Refusal::new(StatusCode::OK, -32602, why));
@@ -292,7 +347,7 @@ impl Gateway {
                 purpose: args.purpose,
                 command,
                 wait: OWNER_HAS,
-                always_ask: false,
+                what: What::Use,
             };
             let filled = fill(&home, ask, progress)?;
             let code = filled.first().ok_or("no code came back")?;
@@ -321,7 +376,10 @@ impl Gateway {
                 wait: OWNER_HAS,
                 // This agent reads things that other people wrote, and could be
                 // talked into a change. A look does less harm.
-                always_ask: call.changes(),
+                what: match call.changes() {
+                    true => What::Change,
+                    false => What::Use,
+                },
             };
             let filled = fill(&home, ask, progress)?;
             let values: Vec<&str> = filled.iter().map(|one| one.value.as_str()).collect();
@@ -333,6 +391,193 @@ impl Gateway {
         self.jobs
             .run(caller.id, &args.request_id, asked, about, work)
     }
+
+    /// What the login script types. Only for items that the owner shared for
+    /// that, and only for a page of the item's own site.
+    fn login(&self, caller: &Caller, args: LoginArgs) -> Result<Value> {
+        need_purpose(&args.purpose)?;
+        let item = self.item(caller, &args.item)?;
+        let url = Url::parse(&args.url).map_err(|_| "url is not valid")?;
+        check_origin(&item, &url)?;
+        let place = url.origin().ascii_serialization();
+        // The same login asked again is the same, wherever on the site it is.
+        let asked = json!([item.id, place, args.purpose]);
+        let command = format!("log in at {place}. The agent's own browser gets the password");
+        let about = about(&item, &command, &args.purpose);
+        let (home, ticket) = (self.home.clone(), caller.ticket.clone());
+        let work = move |progress: &Progress| {
+            let known = [Field::Password, Field::Username];
+            let fields: Vec<Field> = known
+                .into_iter()
+                .filter(|field| item.fields.contains(field))
+                .collect();
+            if !fields.contains(&Field::Password) {
+                return Err("the item has no password".into());
+            }
+            let ask = Ask::Fill {
+                ticket,
+                references: references(&item, &fields),
+                purpose: args.purpose,
+                command,
+                wait: OWNER_HAS,
+                what: What::Login,
+            };
+            let filled = fill(&home, ask, progress)?;
+            let value = |at: usize| filled.get(at).map(|one| one.value.as_str());
+            Ok(json!({
+                "status": "done",
+                "username": value(1).unwrap_or_default(),
+                "password": value(0),
+                "has_code": item.fields.contains(&Field::Totp),
+                "origins": origins(&item),
+            }))
+        };
+        self.logins
+            .run(caller.id, &args.request_id, asked, about, work)
+    }
+
+    fn new_passkey(&self, caller: &Caller, args: NewPasskeyArgs) -> Result<Value> {
+        let asked = json!(["new", args.page.item, args.page.challenge]);
+        let (item, place) = self.check_page(caller, &args.page)?;
+        let client_data = client_data("webauthn.create", &args.page.challenge, &place)?;
+        let command = format!("make a passkey for {place}");
+        self.use_passkey(caller, args.page, &item, command, asked, move |about| {
+            let ask = Ask::NewPasskey {
+                about,
+                user_id: args.user_id,
+                user_name: args.user_name,
+                exclude: args.exclude,
+            };
+            (ask, client_data)
+        })
+    }
+
+    fn sign_passkey(&self, caller: &Caller, args: SignPasskeyArgs) -> Result<Value> {
+        let asked = json!(["sign", args.page.item, args.page.challenge]);
+        let (item, place) = self.check_page(caller, &args.page)?;
+        let client_data = client_data("webauthn.get", &args.page.challenge, &place)?;
+        let command = format!("log in at {place} with the passkey");
+        self.use_passkey(caller, args.page, &item, command, asked, move |about| {
+            let ask = Ask::SignPasskey {
+                about,
+                client_data: client_data.clone(),
+                allow: args.allow,
+            };
+            (ask, client_data)
+        })
+    }
+
+    /// The item, and the page's origin.
+    fn check_page(&self, caller: &Caller, page: &Page) -> Result<(FoundItem, String)> {
+        need_purpose(&page.purpose)?;
+        let item = self.item(caller, &page.item)?;
+        let url = Url::parse(&page.url).map_err(|_| "url is not valid")?;
+        check_origin(&item, &url)?;
+        check_rp_id(&url, &page.rp_id)?;
+        Ok((item, url.origin().ascii_serialization()))
+    }
+
+    fn use_passkey(
+        &self,
+        caller: &Caller,
+        page: Page,
+        item: &FoundItem,
+        command: String,
+        asked: Value,
+        ask: impl FnOnce(PasskeyUse) -> (Ask, String),
+    ) -> Result<Value> {
+        let about = about(item, &command, &page.purpose);
+        let (ask, client_data) = ask(PasskeyUse {
+            ticket: caller.ticket.clone(),
+            item: item.id.to_string(),
+            rp_id: page.rp_id,
+            purpose: page.purpose,
+            command,
+            wait: OWNER_HAS,
+        });
+        let home = self.home.clone();
+        let work = move |progress: &Progress| {
+            let answer = wire::ask(&home, ask, || progress.asking_owner())?;
+            let mut value = match answer {
+                Answer::NewPasskey(registration) => serde_json::to_value(registration)?,
+                Answer::Signed(signed) => serde_json::to_value(signed)?,
+                _ => return Err("unexpected answer from the broker".into()),
+            };
+            value["status"] = "done".into();
+            value["client_data"] = BASE64URL_NOPAD.encode(client_data.as_bytes()).into();
+            Ok(value)
+        };
+        self.logins
+            .run(caller.id, &page.request_id, asked, about, work)
+    }
+
+    /// The one-time code, for a login that was just allowed.
+    fn login_code(&self, caller: &Caller, args: LoginCodeArgs) -> Result<Value> {
+        let item = self.item(caller, &args.item)?;
+        let url = Url::parse(&args.url).map_err(|_| "url is not valid")?;
+        check_origin(&item, &url)?;
+        let ask = Ask::Fill {
+            ticket: caller.ticket.clone(),
+            references: references(&item, &[Field::Totp]),
+            purpose: String::new(),
+            command: "gives its browser the one-time code".into(),
+            wait: 0,
+            what: What::LoginCode,
+        };
+        match wire::ask(&self.home, ask, || {})? {
+            Answer::Filled(filled) => {
+                let code = filled.first().ok_or("no code came back")?;
+                Ok(json!({ "status": "done", "code": code.value }))
+            }
+            _ => Err("unexpected answer from the broker".into()),
+        }
+    }
+}
+
+/// What the page's own script would have been told by the browser. The browser
+/// writes this, not the page, so the origin in it can be trusted.
+fn client_data(kind: &str, challenge: &str, place: &str) -> Result<String> {
+    if BASE64URL_NOPAD.decode(challenge.as_bytes()).is_err() {
+        return Err("the challenge is not valid".into());
+    }
+    // In the order that the standard gives.
+    Ok(format!(
+        r#"{{"type":{},"challenge":{},"origin":{},"crossOrigin":false}}"#,
+        json!(kind),
+        json!(challenge),
+        json!(place)
+    ))
+}
+
+/// A page may use passkeys of its own domain and of those above it.
+fn check_rp_id(url: &Url, rp_id: &str) -> Result<()> {
+    let host = url.domain().unwrap_or_default();
+    let above = || {
+        rp_id.contains('.')
+            && host
+                .strip_suffix(rp_id)
+                .is_some_and(|rest| rest.ends_with('.'))
+    };
+    match !rp_id.is_empty() && (host == rp_id || above()) {
+        true => Ok(()),
+        false => Err("the page asks for a passkey of another site".into()),
+    }
+}
+
+/// What the agent or its script hears when something did not work.
+fn failure(why: &Error) -> Value {
+    let why = why.to_string();
+    let status = match why.as_str() {
+        wire::SAID_NO => "denied",
+        wire::NO_ANSWER => "expired",
+        _ => "failed",
+    };
+    json!({ "status": status, "reason": why })
+}
+
+fn script_reply(result: Result<Value>) -> Response {
+    let value = result.unwrap_or_else(|why| failure(&why));
+    json_reply(StatusCode::OK, &value)
 }
 
 /// By id, so it is the very item whose addresses were checked.
@@ -434,24 +679,7 @@ impl ApiCall {
         if !url.username().is_empty() || url.password().is_some() {
             return Err("leave the login out of the url. The gateway adds it".into());
         }
-        let saved: Vec<Url> = item.urls.iter().filter_map(|url| origin(url)).collect();
-        if !saved.iter().any(|saved| saved.origin() == url.origin()) {
-            let saved: Vec<_> = saved
-                .iter()
-                .map(|url| url.origin().ascii_serialization())
-                .collect();
-            return Err(match saved.is_empty() {
-                true => "this item has no address, so its secret cannot be sent anywhere. Ask \
-                         the owner to add the address of the API"
-                    .into(),
-                false => format!(
-                    "this item may only be used at {}. Ask the owner to add another address \
-                     if that is wrong",
-                    saved.join(", ")
-                )
-                .into(),
-            });
-        }
+        check_origin(item, &url)?;
         if let Some(name) = args.headers.keys().find(|name| is_refused(name)) {
             return Err(format!("the header {} cannot be set", plain(name)).into());
         }
@@ -564,6 +792,33 @@ impl ApiCall {
     }
 }
 
+/// A secret only goes where the owner saved that it belongs.
+fn check_origin(item: &FoundItem, url: &Url) -> Result<()> {
+    let saved = origins(item);
+    let here = url.origin().ascii_serialization();
+    if saved.contains(&here) {
+        return Ok(());
+    }
+    Err(match saved.is_empty() {
+        true => "this item has no address, so its secret cannot be sent anywhere. Ask the \
+                 owner to add the address"
+            .into(),
+        false => format!(
+            "this item may only be used at {}, not at {here}. Ask the owner to add another \
+             address if that is wrong",
+            saved.join(", ")
+        )
+        .into(),
+    })
+}
+
+fn origins(item: &FoundItem) -> Vec<String> {
+    let saved = item.urls.iter().filter_map(|url| origin(url));
+    saved
+        .map(|url| url.origin().ascii_serialization())
+        .collect()
+}
+
 /// People save `github.com` as well as `https://github.com/login`.
 fn origin(saved: &str) -> Option<Url> {
     let url = match saved.contains("://") {
@@ -614,6 +869,57 @@ struct ApiArgs {
     request_id: String,
 }
 
+/// `url` is where the script's browser is now.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginArgs {
+    item: String,
+    url: String,
+    purpose: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginCodeArgs {
+    item: String,
+    url: String,
+}
+
+/// The page that asks for a passkey, and what for.
+#[derive(Deserialize)]
+struct Page {
+    item: String,
+    url: String,
+    rp_id: String,
+    challenge: String,
+    purpose: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+struct NewPasskeyArgs {
+    #[serde(flatten)]
+    page: Page,
+    user_id: String,
+    #[serde(default)]
+    user_name: String,
+    #[serde(default)]
+    exclude: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SignPasskeyArgs {
+    #[serde(flatten)]
+    page: Page,
+    #[serde(default)]
+    allow: Vec<String>,
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
+    parse(serde_json::from_slice(body).map_err(|_| "this is not JSON")?)
+}
+
 fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
     serde_json::from_value(arguments).map_err(|error| plain(&error.to_string()).into())
 }
@@ -638,7 +944,8 @@ fn tools() -> Value {
             "description": "List the items that the owner shared with you: names, user names, \
                             addresses and fields. Never shows a secret. With \"asks\": true, the \
                             owner approves each use. Otherwise only calls that change \
-                            something need approval",
+                            something need approval. With \"browser\": true, the \
+                            login script can use it",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -779,6 +1086,14 @@ fn mismatch(why: &str) -> Refusal {
     )
 }
 
+fn json_reply(status: StatusCode, value: &Value) -> Response {
+    let kind = [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    (status, kind, value.to_string()).into_response()
+}
+
 fn reply(id: Value, result: std::result::Result<Value, Refusal>) -> Response {
     let (status, message) = match result {
         Ok(result) => (
@@ -796,9 +1111,5 @@ fn reply(id: Value, result: std::result::Result<Value, Refusal>) -> Response {
             )
         }
     };
-    let kind = [
-        (header::CONTENT_TYPE, "application/json"),
-        (header::CACHE_CONTROL, "no-store"),
-    ];
-    (status, kind, message.to_string()).into_response()
+    json_reply(status, &message)
 }

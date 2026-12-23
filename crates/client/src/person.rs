@@ -6,8 +6,9 @@ use uuid::Uuid;
 use vault_api::*;
 use vault_core::{
     code::{Code, Purpose},
-    item::{Item, Place},
+    item::{Item, Kind, Place},
     keys::{self, ItemKey, KdfSettings, VaultKey},
+    passkey::Passkey,
     share::{Identity, PublicKey, Share},
 };
 
@@ -213,6 +214,16 @@ impl Vault {
         }
     }
 
+    /// Keeps a passkey in an item that has a login. Whoever the item is shared
+    /// with can use it too.
+    pub fn add_passkey(&self, entry: &mut Entry, passkey: Passkey) -> Result<()> {
+        let Kind::Login(login) = &mut entry.item.kind else {
+            return Err(Error::Invalid("the item is not a login".into()));
+        };
+        login.passkeys.push(passkey);
+        self.save(entry, None)
+    }
+
     // --- agents -----------------------------------------------------------
 
     /// This owner's agents. Their public keys come out of what the owner
@@ -288,6 +299,7 @@ impl Vault {
         entry: &Entry,
         agent: &Agent,
         usage: Use,
+        browser: bool,
         expires: Option<i64>,
     ) -> Result<()> {
         let new = NewShare {
@@ -295,6 +307,7 @@ impl Vault {
             to: agent.account,
             sealed: self.sealed_key(entry, agent)?,
             usage,
+            browser,
             expires,
         };
         self.api.tell(Method::PUT, "/api/shares", &new)

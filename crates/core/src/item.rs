@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::{keys::ItemKey, seal, Error, Result};
+use crate::{keys::ItemKey, passkey::Passkey, seal, Error, Result};
 
 /// The decrypted content of an item.
 ///
@@ -38,6 +38,8 @@ pub struct Login {
     pub password: Secret,
     /// An `otpauth://` address or a bare Base32 secret.
     pub totp: Secret,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub passkeys: Vec<Passkey>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -119,6 +121,7 @@ mod tests {
                 username: "cino".into(),
                 password: Secret("mật khẩu".into()),
                 totp: Secret::default(),
+                passkeys: Vec::new(),
             }),
             urls: vec!["https://example.com".into()],
             ..Item::default()

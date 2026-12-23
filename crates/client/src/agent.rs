@@ -8,6 +8,7 @@ use vault_core::{
     code::{Code, Purpose},
     item::{Item, Place},
     keys::VaultKey,
+    passkey::Passkey,
     share::{Identity, PublicKey, Share},
 };
 use zeroize::Zeroizing;
@@ -66,12 +67,15 @@ pub struct AgentLogin {
 
 /// What an agent asks its owner for. Sealed, so that others on the machine
 /// cannot read which items are wanted.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Request {
     pub items: Vec<Uuid>,
     /// The agent's own words. Nobody checked them.
     pub purpose: String,
     pub command: String,
+    /// One that the agent made and wants the owner to keep in the item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passkey: Option<Passkey>,
 }
 
 /// The owner's answer to a request, sealed for the agent it is about.

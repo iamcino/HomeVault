@@ -269,6 +269,9 @@ pub struct NewShare {
     pub sealed: Blob,
     #[serde(default)]
     pub usage: Use,
+    /// The agent's own browser may be given the password, to log in.
+    #[serde(default)]
+    pub browser: bool,
     /// Unix time in seconds. Without it the share lasts until taken back.
     #[serde(default)]
     pub expires: Option<i64>,
@@ -282,6 +285,9 @@ pub struct SharedItem {
     pub sealed: Blob,
     pub content: Blob,
     pub usage: Use,
+    /// The agent's own browser may be given the password, to log in.
+    #[serde(default)]
+    pub browser: bool,
     pub expires: Option<i64>,
 }
 
@@ -298,6 +304,9 @@ pub struct GivenShare {
     pub item: Uuid,
     pub to: Uuid,
     pub usage: Use,
+    /// The agent's own browser may be given the password, to log in.
+    #[serde(default)]
+    pub browser: bool,
     pub expires: Option<i64>,
 }
 

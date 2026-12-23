@@ -11,6 +11,7 @@ use interprocess::local_socket::{prelude::*, Name, Stream};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use uuid::Uuid;
 use vault_api::Blob;
+use vault_core::passkey::{Registration, Signed};
 
 use crate::{
     home::Home,
@@ -26,6 +27,33 @@ pub struct Call {
     /// A broker left over from before an update makes way for a new one.
     pub version: String,
     pub ask: Ask,
+}
+
+/// What a value is for.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    /// It stays on this machine, or the owner knows that it does not.
+    Use,
+    /// It changes something for an agent elsewhere, so the owner is asked even
+    /// for items that the agent may use by itself.
+    Change,
+    /// A browser elsewhere gets it. Only for items shared for that.
+    Login,
+    /// The one-time code for a login that was just allowed.
+    LoginCode,
+}
+
+/// What a page asks of a passkey. The gateway made sure that the page may.
+#[derive(Serialize, Deserialize)]
+pub struct PasskeyUse {
+    pub ticket: String,
+    pub item: String,
+    pub rp_id: String,
+    pub purpose: String,
+    pub command: String,
+    /// How many seconds to wait for the owner.
+    pub wait: u64,
 }
 
 /// How a request fails when the owner says no, or says nothing.
@@ -58,8 +86,21 @@ pub enum Ask {
         command: String,
         /// How many seconds to wait for the owner.
         wait: u64,
-        /// Ask the owner even for items that the agent may use by itself.
-        always_ask: bool,
+        what: What,
+    },
+    /// Makes a passkey, which the owner saves in the item.
+    NewPasskey {
+        about: PasskeyUse,
+        user_id: String,
+        user_name: String,
+        /// The site has these already and wants no second one.
+        exclude: Vec<String>,
+    },
+    SignPasskey {
+        about: PasskeyUse,
+        client_data: String,
+        /// Those that the site would take. When empty, any for the site.
+        allow: Vec<String>,
     },
     /// Requests that wait for the owner.
     Waiting,
@@ -73,6 +114,8 @@ pub enum Ask {
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Item(FoundItem),
+    NewPasskey(Registration),
+    Signed(Signed),
     Found(Found),
     Filled(Vec<Filled>),
     /// Comes before the real answer when the owner has to approve.
@@ -110,6 +153,12 @@ pub struct FoundItem {
     pub fields: Vec<Field>,
     /// The owner is asked before each use.
     pub asks: bool,
+    /// Whether the agent can log in with it in a browser of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
+    /// The sites that the item has a passkey for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passkeys: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]

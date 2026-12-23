@@ -31,6 +31,8 @@ pub struct Jobs {
     /// Requests that were sent before the gateway was last started.
     lost: HashSet<String>,
     answer_after: Duration,
+    /// Whether a result is given out only once and then forgotten.
+    once: bool,
 }
 
 struct Job {
@@ -55,7 +57,7 @@ pub struct Progress {
 }
 
 impl Jobs {
-    pub fn new(home: Home, answer_after: Duration) -> Self {
+    pub fn new(home: Home, answer_after: Duration, once: bool) -> Self {
         let text = fs::read_to_string(home.path(SENT)).unwrap_or_default();
         let time = now();
         let recent: Vec<_> = text
@@ -75,6 +77,7 @@ impl Jobs {
             all: Mutex::default(),
             changed: Condvar::new(),
             answer_after,
+            once,
         }
     }
 
@@ -146,7 +149,15 @@ impl Jobs {
         let end = Instant::now() + self.answer_after;
         let mut all = self.lock();
         loop {
-            let job = all.get(key).ok_or("the request is gone")?;
+            let job = all.get_mut(key).ok_or("the request is gone")?;
+            if self.once && matches!(job.state, State::Done(Ok(_))) {
+                let gone = "this was given out already. Ask again with a new request_id";
+                let done = std::mem::replace(&mut job.state, State::Done(Err(gone.into())));
+                let State::Done(Ok(value)) = done else {
+                    unreachable!("checked above")
+                };
+                return Ok(value);
+            }
             let (waiting_for, expires) = match &job.state {
                 State::Done(Ok(value)) => return Ok(value.clone()),
                 State::Done(Err(why)) => return Err(why.clone().into()),
@@ -229,8 +240,8 @@ mod tests {
     use super::*;
     use crate::Error;
 
-    fn jobs(home: &Home) -> Arc<Jobs> {
-        Arc::new(Jobs::new(home.clone(), Duration::from_millis(300)))
+    fn jobs(home: &Home, once: bool) -> Arc<Jobs> {
+        Arc::new(Jobs::new(home.clone(), Duration::from_millis(300), once))
     }
 
     fn text(result: Result<Value>) -> String {
@@ -241,7 +252,7 @@ mod tests {
     fn asking_again_never_does_the_work_again() {
         let folder = std::env::temp_dir().join(format!("hv-jobs-{}", uuid::Uuid::new_v4()));
         let home = Home::at(folder.clone()).unwrap();
-        let first = jobs(&home);
+        let first = jobs(&home, false);
         let count = Arc::new(AtomicU32::new(0));
         let ask = |jobs: &Arc<Jobs>, agent: u8, id: &str, what: &str, takes: u64| {
             let count = count.clone();
@@ -267,10 +278,15 @@ mod tests {
         assert_eq!(ask(&first, 2, "request-1", "a", 0), "\"done\"");
         assert!(ask(&first, 1, "short", "a", 0).contains("8 to 64"));
 
-        let restarted = jobs(&home);
+        let once = jobs(&home, true);
+        assert_eq!(ask(&once, 1, "secret-1", "a", 0), "\"done\"");
+        assert!(ask(&once, 1, "secret-1", "a", 0).contains("already"));
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+
+        let restarted = jobs(&home, false);
         assert!(ask(&restarted, 1, "request-1", "a", 0).contains("restarted"));
         assert!(text(restarted.status([1; 32], "request-1")).contains("restarted"));
-        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 3);
         let _ = fs::remove_dir_all(folder);
     }
 }

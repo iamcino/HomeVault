@@ -37,3 +37,14 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Test the login script in a browser
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv browser
+          browser/bin/pip install playwright==1.63.0
+          browser/bin/playwright install --with-deps chromium
+          # Ubuntu keeps Chromium from having a sandbox otherwise.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          cargo test --locked -p vault-cli --test hv -- --ignored the_login_script
+        env:
+          HOME_VAULT_TEST_PYTHON: ${{ github.workspace }}/browser/bin/python

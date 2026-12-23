@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::SocketAddr,
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
@@ -14,11 +14,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::routing::{get, post};
 use serde_json::{json, Value};
 use uuid::Uuid;
 use vault_api::Use;
 use vault_client::Session;
-use vault_core::item::{Item, Kind, Login};
+use vault_core::{
+    item::{Item, Kind, Login},
+    totp::Totp,
+};
 use vault_server::{
     http::{now, router, App},
     mail::Outbox,
@@ -443,14 +447,16 @@ fn agents_find_out_how_it_works() {
 
 /// The gateway of a world, as an agent far away sees it.
 struct Gateway {
-    child: Child,
+    child: Option<Child>,
     url: String,
 }
 
 impl Drop for Gateway {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -463,7 +469,13 @@ impl Gateway {
             .read_line(&mut line)
             .unwrap();
         let url = line.trim().strip_prefix("Listening on ").unwrap().into();
+        let child = Some(child);
         Self { child, url }
+    }
+
+    /// Another address of a gateway that runs already.
+    fn at(url: String) -> Self {
+        Self { child: None, url }
     }
 
     fn post(&self, ticket: &str, headers: &[(&str, &str)], body: &Value) -> (u16, Value) {
@@ -719,6 +731,297 @@ fn the_gateway_speaks_both_generations_of_mcp() {
     assert!(!out.status.success() && stderr(&out).contains("only listens on this machine"));
 }
 
+#[test]
+fn only_the_login_script_gets_a_password() {
+    let world = World::new();
+    let (service, _) = echo(&world);
+    let muse = world.agent("muse");
+    let add = [
+        "add",
+        "Site",
+        "--username",
+        "cino",
+        "--url",
+        &service,
+        "--totp",
+    ];
+    world.owner(&add, &["site-password", TOTP]);
+    world.owner(&["share", "Site", "muse", "--auto"], &[]);
+    let gateway = Gateway::start(&world);
+    let base = gateway.url.replace("/mcp", "");
+    let post = |path: &str, body: Value| {
+        let to = Gateway::at(format!("{base}{path}"));
+        let (status, answer) = to.post(&muse, &[], &body);
+        assert_eq!(status, 200, "{answer}");
+        answer
+    };
+    let login = |id: &str, url: &str| {
+        post(
+            "/login",
+            json!({ "item": "Site", "url": url, "purpose": "log in", "request_id": id }),
+        )
+    };
+    let page = format!("{service}/login?next=/");
+    let code = json!({ "item": "Site", "url": page });
+
+    let answer = login("request-1", &page);
+    let reason = answer["reason"].as_str().unwrap();
+    assert!(reason.contains("--browser"), "{answer}");
+
+    world.owner(&["share", "Site", "muse", "--auto", "--browser"], &[]);
+    let started = Instant::now();
+    let answer = loop {
+        // The broker looks for changes every 15 seconds.
+        let id = Uuid::new_v4().to_string();
+        let answer = login(&id, &page);
+        if answer["status"] == "done" {
+            break login(&id, &page);
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{answer}");
+        thread::sleep(Duration::from_millis(500));
+    };
+    assert!(answer["reason"].as_str().unwrap().contains("already"));
+    assert_eq!(
+        post("/login/code", code.clone())["code"]
+            .as_str()
+            .unwrap()
+            .len(),
+        6
+    );
+    assert_eq!(post("/login/code", code.clone())["status"], "failed");
+
+    let answer = login("request-2", &page);
+    assert_eq!(answer["password"], "site-password", "{answer}");
+    assert_eq!(answer["username"], "cino");
+    assert_eq!(answer["has_code"], true);
+    let status = gateway.call(&muse, "status", json!({ "request_id": "request-2" }));
+    assert_eq!(status["status"], "failed", "no tool can show it: {status}");
+    assert_eq!(
+        login("request-3", "https://evil.example/")["status"],
+        "failed"
+    );
+    let elsewhere = json!({ "item": "Site", "url": "https://evil.example/" });
+    assert_eq!(post("/login/code", elsewhere)["status"], "failed");
+}
+
+/// A site that asks for the user name, then the password, then a code.
+fn site(world: &World) -> String {
+    let form = |action: &str, field: &str| {
+        let form = format!("<form method=post action={action}>{field}<button>Go</button></form>");
+        axum::response::Html(form)
+    };
+    let router = axum::Router::new()
+        .route(
+            "/passkeys",
+            get(|| async { axum::response::Html(PASSKEY_PAGE) }),
+        )
+        .route("/saved", get(|| async { "saved" }))
+        .route("/inside", get(|| async { "inside" }))
+        .route(
+            "/login",
+            get(move || async move { form("/user", "<input name=username>") }),
+        )
+        .route(
+            "/user",
+            post(move |body: String| async move {
+                match body.as_str() {
+                    "username=cino" => form("/password", "<input type=password name=password>"),
+                    _ => form("/user", "wrong <input name=username>"),
+                }
+            }),
+        )
+        .route(
+            "/password",
+            post(move |body: String| async move {
+                match body.as_str() {
+                    "password=site-password" => form("/code", "<input name=otp>"),
+                    _ => form("/password", "wrong <input type=password name=password>"),
+                }
+            }),
+        )
+        .route(
+            "/code",
+            post(move |body: String| async move {
+                let totp = Totp::parse(SITE_TOTP).unwrap();
+                let time = now() as u64;
+                let right = [time, time - 30].map(|time| format!("otp={}", totp.code(time).0));
+                match right.contains(&body) {
+                    true => axum::response::Html("<h1>Welcome</h1>".to_string()),
+                    false => form("/code", "wrong <input name=otp>"),
+                }
+            }),
+        );
+    let runtime = world.runtime.as_ref().unwrap();
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    runtime.spawn(async move { axum::serve(listener, router).await });
+    url
+}
+
+const SITE_TOTP: &str = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP";
+
+/// Makes and checks passkeys the way sites do, but in the page itself.
+const PASSKEY_PAGE: &str = r#"<button id=make>Add</button><button id=use>Use a passkey</button><p>
+<script>
+const say = (text) => document.querySelector('p').textContent = text;
+const challenge = crypto.getRandomValues(new Uint8Array(32));
+const same = (a, b) => a.length === b.length && a.every((byte, at) => byte === b[at]);
+const fail = (error) => say('error: ' + error);
+make.onclick = async () => {
+  const made = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'Test' }, challenge, pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+    user: { id: new Uint8Array([1, 2, 3]), name: 'cino', displayName: 'Cino' },
+  } });
+  if (!(made instanceof PublicKeyCredential)) return fail('type');
+  localStorage.made = JSON.stringify([...new Uint8Array(made.response.getPublicKey())]);
+  location = '/saved';
+};
+use.onclick = async () => {
+  const { response } = await navigator.credentials.get({ publicKey: { challenge } });
+  const spki = new Uint8Array(JSON.parse(localStorage.made));
+  const kind = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
+  const key = await crypto.subtle.importKey('spki', spki, kind, false, ['verify']);
+  // From DER to two numbers of 32 bytes.
+  const der = new Uint8Array(response.signature);
+  const raw = new Uint8Array(64);
+  for (let at = 2, end = 32; end <= 64; end += 32) {
+    const number = der.slice(at + 2, at + 2 + der[at + 1]);
+    at += 2 + number.length;
+    const short = number.slice(-32);
+    raw.set(short, end - short.length);
+  }
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', response.clientDataJSON));
+  const signed = new Uint8Array([...new Uint8Array(response.authenticatorData), ...hash]);
+  if (!await crypto.subtle.verify(kind, key, raw, signed)) return fail('signature');
+  const data = JSON.parse(new TextDecoder().decode(response.clientDataJSON));
+  const sent = atob(data.challenge.replaceAll('-', '+').replaceAll('_', '/'));
+  if (!same(Uint8Array.from(sent, (c) => c.charCodeAt(0)), challenge)) return fail('challenge');
+  if (data.origin !== location.origin || data.type !== 'webauthn.get') return fail('origin');
+  if (!same(new Uint8Array(response.userHandle), new Uint8Array([1, 2, 3]))) return fail('user');
+  location = '/inside';
+};
+</script>"#;
+
+/// HOME_VAULT_TEST_PYTHON is a Python that has Playwright and its Chromium.
+#[test]
+#[ignore = "needs a browser"]
+fn the_login_script_logs_in_without_showing_a_secret() {
+    let world = World::new();
+    // Passkeys need a name, not a number.
+    let site = site(&world).replace("127.0.0.1", "localhost");
+    let muse = world.agent("muse");
+    let add = [
+        "add",
+        "Site",
+        "--username",
+        "cino",
+        "--url",
+        &site,
+        "--totp",
+    ];
+    world.owner(&add, &["site-password", SITE_TOTP]);
+    world.owner(
+        &["add", "Old", "--username", "cino", "--url", &site],
+        &["old-password"],
+    );
+    world.owner(&["share", "Site", "muse", "--browser"], &[]);
+    world.owner(&["share", "Old", "muse", "--auto", "--browser"], &[]);
+    let gateway = Gateway::start(&world);
+
+    let python = std::env::var("HOME_VAULT_TEST_PYTHON").unwrap_or("python3".into());
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../skills/home-vault-gateway/login.py"
+    );
+    let profile = world.folder.join("browser");
+    let port = {
+        // Free again at the end of this block.
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        probe.local_addr().unwrap().port().to_string()
+    };
+    let run = |item: &str, page: &str, more: &[&str]| {
+        Command::new(&python)
+            .args([
+                script,
+                item,
+                &format!("{site}{page}"),
+                "--purpose",
+                "test it",
+            ])
+            .args(more)
+            .args(["--port", &port, "--profile", profile.to_str().unwrap()])
+            .env("HOME_VAULT_GATEWAY", gateway.url.replace("/mcp", ""))
+            .env("HOME_VAULT_TOKEN", &muse)
+            .env_remove("HTTPS_PROXY")
+            .env_remove("https_proxy")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let approve = |child: &mut Child| {
+        // When the script ends early, what it says is worth more than a timeout.
+        loop {
+            let out = world.try_owner(&["approve"], &["once"]);
+            if !stdout(&out).contains("No agent") {
+                return out;
+            }
+            if let Ok(Some(_)) = child.try_wait() {
+                let mut said = String::new();
+                let _ = child.stdout.take().unwrap().read_to_string(&mut said);
+                panic!("the script ended: {said}");
+            }
+        }
+    };
+    let result = |child: Child| -> (Value, String) {
+        let out = child.wait_with_output().unwrap();
+        let all = stdout(&out) + &stderr(&out);
+        assert!(!all.contains("-password"), "{all}");
+        (serde_json::from_str(stdout(&out).trim()).expect(&all), all)
+    };
+
+    let mut child = run("Site", "/login", &[]);
+    let asked = stderr(&approve(&mut child));
+    assert!(asked.contains(&format!("log in at {site}")), "{asked}");
+    let (answer, all) = result(child);
+    assert_eq!(answer["status"], "logged_in", "{all}");
+    assert_eq!(answer["url"], format!("{site}/code"));
+
+    let (answer, all) = result(run("Old", "/login", &[]));
+    assert_eq!(answer["status"], "failed", "{all}");
+    assert!(
+        answer["reason"].as_str().unwrap().contains("still asks"),
+        "{all}"
+    );
+
+    let mut child = run("Site", "/passkeys", &["--add-passkey", "--submit", "#make"]);
+    let asked = stderr(&approve(&mut child));
+    assert!(asked.contains("save a new passkey in"), "{asked}");
+    assert!(asked.contains("for localhost, account cino"), "{asked}");
+    let (answer, all) = result(child);
+    assert_eq!(answer["status"], "passkey_saved", "{all}");
+    assert_eq!(answer["url"], format!("{site}/saved"));
+
+    let mut child = run("Site", "/passkeys", &["--passkey"]);
+    let asked = stderr(&approve(&mut child));
+    assert!(asked.contains("with the passkey"), "{asked}");
+    let (answer, all) = result(child);
+    assert_eq!(answer["status"], "logged_in", "{all}");
+    assert_eq!(answer["url"], format!("{site}/inside"));
+    let (answer, all) = result(run("Old", "/passkeys", &["--passkey"]));
+    let reason = answer["reason"].as_str().unwrap();
+    assert!(reason.contains("no passkey for this site"), "{all}");
+
+    // The browser stays open for the agent. Here it has to go.
+    let close = "import sys; from playwright.sync_api import sync_playwright as p\n\
+                 with p() as p: p.chromium.connect_over_cdp(sys.argv[1])\
+                 .new_browser_cdp_session().send('Browser.close')";
+    let address = answer["browser"].as_str().unwrap();
+    let _ = Command::new(&python).args(["-c", close, address]).output();
+}
+
 /// `cargo test --release -p vault-cli -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement, not a check"]
@@ -769,7 +1072,7 @@ fn how_fast_it_is_with_many_agents() {
         let share = |agent: usize| {
             let name = format!("agent-{agent}");
             let agent = agents.iter().find(|agent| agent.name == name).unwrap();
-            vault.share(&entry, agent, Use::Auto, None).unwrap();
+            vault.share(&entry, agent, Use::Auto, false, None).unwrap();
         };
         share(0);
         share(1 + number % (AGENTS - 1));

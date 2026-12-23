@@ -19,7 +19,8 @@ use vault_api::{Blob, SharedItem, Use};
 use vault_client::{AgentLogin, Decision, Request};
 use vault_core::{
     code::{Code, Purpose},
-    item::Item,
+    item::{Item, Kind},
+    passkey::{Passkey, Registration, Signed},
     totp::Totp,
 };
 
@@ -27,7 +28,7 @@ use crate::{
     home::{Home, UseRecord},
     now,
     reference::{pick, Field, Reference, SCHEME},
-    wire::{self, Answer, Ask, Call, Filled, Found, FoundItem, Waiting},
+    wire::{self, Answer, Ask, Call, Filled, Found, FoundItem, PasskeyUse, Waiting, What},
     Result,
 };
 
@@ -42,6 +43,8 @@ const MOST_WAITING: usize = 10;
 const IDLE: u64 = 60 * 60;
 /// A code that runs out sooner than this is not worth handing out.
 const CODE_MARGIN: u64 = 5;
+/// Time for a browser to get from the password to the one-time code.
+const LOGIN_TAKES: u64 = 5 * 60;
 const LONGEST_CODE_WAIT: u64 = 180;
 
 struct Broker {
@@ -70,6 +73,8 @@ struct State {
     answered: u64,
     /// Until when an item may be used without asking the owner again.
     grants: HashMap<Uuid, u64>,
+    /// Items whose login just began, and until when it can have a code.
+    logins: HashMap<Uuid, u64>,
 }
 
 struct Held {
@@ -78,6 +83,7 @@ struct Held {
     username: String,
     urls: Vec<String>,
     fields: Vec<Field>,
+    passkeys: Vec<String>,
 }
 
 impl Held {
@@ -90,6 +96,22 @@ impl Held {
             urls: self.urls.clone(),
             fields: self.fields.clone(),
             asks: self.shared.usage == Use::Ask,
+            browser: self.shared.browser,
+            passkeys: self.passkeys.clone(),
+        }
+    }
+}
+
+impl Held {
+    fn check_browser(&self) -> Result<()> {
+        match self.shared.browser {
+            true => Ok(()),
+            false => Err(format!(
+                "\"{}\" is not shared for your browser. The owner can change that with: \
+                 hv share --browser",
+                self.name
+            )
+            .into()),
         }
     }
 }
@@ -192,17 +214,35 @@ impl Broker {
                 purpose,
                 command,
                 wait,
-                always_ask,
+                what,
             } => {
                 let agent = self.agent(&ticket)?;
                 let request = Request {
                     items: Vec::new(),
                     purpose,
                     command,
+                    passkey: None,
                 };
-                self.fill(&agent, &references, request, wait, always_ask, on_asking)
+                self.fill(&agent, &references, request, wait, what, on_asking)
                     .map(Answer::Filled)
             }
+            Ask::NewPasskey {
+                about,
+                user_id,
+                user_name,
+                exclude,
+            } => {
+                let passkey = Passkey::generate(&about.rp_id, &user_id, &user_name)?;
+                self.new_passkey(about, passkey, &exclude, on_asking)
+                    .map(Answer::NewPasskey)
+            }
+            Ask::SignPasskey {
+                about,
+                client_data,
+                allow,
+            } => self
+                .sign_passkey(about, &client_data, &allow, on_asking)
+                .map(Answer::Signed),
             Ask::Waiting => {
                 let waiting = lock(&self.waiting);
                 let open = waiting.iter().filter(|(_, one)| one.decision.is_none());
@@ -251,7 +291,7 @@ impl Broker {
         references: &[Reference],
         mut request: Request,
         wait: u64,
-        always_ask: bool,
+        what: What,
         on_asking: impl FnMut() -> Result<()>,
     ) -> Result<Vec<Filled>> {
         agent.refresh(FRESH)?;
@@ -261,6 +301,9 @@ impl Broker {
             let held = agent.pick(&reference.item)?;
             if !held.fields.contains(&reference.field) {
                 return Err(format!("\"{}\" has no {}", held.name, reference.field.name()).into());
+            }
+            if matches!(what, What::Login | What::LoginCode) {
+                held.check_browser()?;
             }
             ids.push(held.shared.item);
         }
@@ -279,12 +322,20 @@ impl Broker {
                 .collect();
             self.home.log_uses(&uses)
         };
-        let approved = agent.needs_approval(&ids, always_ask);
-        if !approved.is_empty() {
+        let approved = match what {
+            What::LoginCode => agent.take_logins(&ids)?,
+            _ => agent.needs_approval(&ids, what),
+        };
+        if !approved.is_empty() && what != What::LoginCode {
             request.items = approved.iter().copied().collect();
             self.wait_for_owner(agent, &request, wait, on_asking)?;
             // The owner may have changed their mind about sharing meanwhile.
             agent.refresh(0)?;
+        }
+        if what == What::Login {
+            let until = now() + LOGIN_TAKES;
+            let began = ids.iter().map(|id| (*id, until));
+            lock(&agent.state).logins.extend(began);
         }
         // Nothing is handed out that is not in the log.
         log(&request)?;
@@ -308,6 +359,92 @@ impl Broker {
                 self.one_time_code(*id, &totp)
             })
             .collect()
+    }
+
+    /// The owner's side saves it, because an agent cannot change an item.
+    fn new_passkey(
+        &self,
+        about: PasskeyUse,
+        passkey: Passkey,
+        exclude: &[String],
+        on_asking: impl FnMut() -> Result<()>,
+    ) -> Result<Registration> {
+        let agent = self.agent(&about.ticket)?;
+        agent.refresh(FRESH)?;
+        let held = agent.pick(&about.item)?;
+        held.check_browser()?;
+        let item = agent.login.open(&held.shared)?;
+        if passkeys(&item).iter().any(|one| exclude.contains(&one.id)) {
+            return Err("the item has a passkey for this account already".into());
+        }
+        let id = held.shared.item;
+        let request = Request {
+            items: vec![id],
+            purpose: about.purpose,
+            command: about.command,
+            passkey: Some(passkey.clone()),
+        };
+        self.wait_for_owner(&agent, &request, about.wait, on_asking)?;
+        agent.refresh(0)?;
+        let (_, item) = agent.open(id, &HashSet::from([id]))?;
+        if !passkeys(&item).contains(&passkey) {
+            return Err("the passkey was not saved. Try again".into());
+        }
+        self.log_passkey(&agent, id, &request)?;
+        Ok(passkey.register()?)
+    }
+
+    fn sign_passkey(
+        &self,
+        about: PasskeyUse,
+        client_data: &str,
+        allow: &[String],
+        on_asking: impl FnMut() -> Result<()>,
+    ) -> Result<Signed> {
+        let agent = self.agent(&about.ticket)?;
+        agent.refresh(FRESH)?;
+        let held = agent.pick(&about.item)?;
+        held.check_browser()?;
+        let id = held.shared.item;
+        let find = |item: &Item| {
+            let fits = |one: &&Passkey| {
+                one.rp_id == about.rp_id && (allow.is_empty() || allow.contains(&one.id))
+            };
+            // The newest one is the most likely to be known to the site.
+            passkeys(item).iter().rev().find(fits).cloned()
+        };
+        let missing = || format!("\"{}\" has no passkey for this site", held.name);
+        find(&agent.login.open(&held.shared)?).ok_or_else(missing)?;
+        // As a second step it belongs to the login that the owner just allowed.
+        let approved = match agent.is_logging_in(id) {
+            true => HashSet::from([id]),
+            false => agent.needs_approval(&[id], What::Login),
+        };
+        let request = Request {
+            items: vec![id],
+            purpose: about.purpose,
+            command: about.command,
+            passkey: None,
+        };
+        if !approved.is_empty() && !agent.is_logging_in(id) {
+            self.wait_for_owner(&agent, &request, about.wait, on_asking)?;
+            agent.refresh(0)?;
+        }
+        self.log_passkey(&agent, id, &request)?;
+        let (_, item) = agent.open(id, &approved)?;
+        let passkey = find(&item).ok_or_else(missing)?;
+        Ok(passkey.sign(client_data.as_bytes())?)
+    }
+
+    fn log_passkey(&self, agent: &Agent, item: Uuid, request: &Request) -> Result<()> {
+        self.home.log_uses(&[UseRecord {
+            at: now(),
+            agent: agent.login.name().into(),
+            item,
+            field: "passkey".into(),
+            command: request.command.chars().take(200).collect(),
+            purpose: request.purpose.chars().take(200).collect(),
+        }])
     }
 
     fn wait_for_owner(
@@ -405,6 +542,13 @@ impl Broker {
     }
 }
 
+fn passkeys(item: &Item) -> &[Passkey] {
+    match &item.kind {
+        Kind::Login(login) => &login.passkeys,
+        _ => &[],
+    }
+}
+
 /// Which period's code to hand out at `now`.
 fn next_step(now: u64, period: u64, last: Option<u64>) -> u64 {
     let current = if period - now % period <= CODE_MARGIN.min(period / 2) {
@@ -470,12 +614,15 @@ impl Agent {
         let item = self.login.open(&shared).ok()?;
         let fields = Field::filled(&item);
         let username = Field::Username.of(&item).unwrap_or_default().into();
+        let passkeys = passkeys(&item);
+        let passkeys = passkeys.iter().map(|one| one.rp_id.clone()).collect();
         Some(Held {
             shared,
             name: item.name,
             username,
             urls: item.urls,
             fields,
+            passkeys,
         })
     }
 
@@ -548,13 +695,31 @@ impl Agent {
         }
     }
 
-    fn needs_approval(&self, ids: &[Uuid], always_ask: bool) -> HashSet<Uuid> {
+    fn is_logging_in(&self, id: Uuid) -> bool {
+        let state = lock(&self.state);
+        state.logins.get(&id).is_some_and(|until| *until > now())
+    }
+
+    /// The owner allowed the whole login, so its code needs no second yes.
+    fn take_logins(&self, ids: &[Uuid]) -> Result<HashSet<Uuid>> {
+        let mut state = lock(&self.state);
+        let time = now();
+        let taken = ids
+            .iter()
+            .filter(|id| state.logins.remove(id).is_some_and(|until| until > time));
+        match taken.count() == ids.len() {
+            true => Ok(ids.iter().copied().collect()),
+            false => Err("no login with this item has begun in the last minutes".into()),
+        }
+    }
+
+    fn needs_approval(&self, ids: &[Uuid], what: What) -> HashSet<Uuid> {
         let state = lock(&self.state);
         let time = now();
         ids.iter()
             .copied()
             .filter(|id| {
-                let asks = |held: &Arc<Held>| always_ask || held.shared.usage == Use::Ask;
+                let asks = |held: &Arc<Held>| what == What::Change || held.shared.usage == Use::Ask;
                 state.items.get(id).is_none_or(asks)
                     && state.grants.get(id).is_none_or(|until| *until <= time)
             })
@@ -568,7 +733,7 @@ impl Agent {
             .into_iter()
             .find(|held| held.shared.item == id)
             .ok_or("the owner took the item back")?;
-        if !approved.contains(&id) && !self.needs_approval(&[id], false).is_empty() {
+        if !approved.contains(&id) && !self.needs_approval(&[id], What::Use).is_empty() {
             return Err("the owner now wants to approve this item. Try again".into());
         }
         let item = self.login.open(&held.shared)?;
