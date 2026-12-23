@@ -5,7 +5,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "extension/**", "skills/**", "Cargo.*", ".github/workflows/build.yml"]
+    paths: ["crates/**", "extension/**", "skills/**", "packaging/**", "Cargo.*", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo build --release --locked --bin hv --bin vault-server --bin home-vault
+      - name: Make the Windows package
+        if: runner.os == 'Windows'
+        run: packaging/windows/pack.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: home-vault-${{ matrix.name }}
@@ -44,6 +47,7 @@ jobs:
             target/release/hv.exe
             target/release/home-vault
             target/release/home-vault.exe
+            target/package/home-vault.msix
             target/release/vault-server
             target/release/vault-server.exe
             LICENSE

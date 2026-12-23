@@ -7,20 +7,26 @@ mod host;
 mod show;
 #[cfg(test)]
 mod tests;
+#[cfg(windows)]
+mod windows;
 
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use slint::ComponentHandle;
-use vault_cli::{broker, home::Home, Result};
+use vault_cli::{broker, gateway, home::Home, Result};
 
 use desk::{Cmd, Computer, Desk};
 use show::*;
+
+/// How long the app waits for a question after Windows started it. The question
+/// comes a moment after the start, and often another one after that.
+const LINGER: Duration = Duration::from_secs(30);
 
 fn main() -> Result<()> {
     let home = Home::open()?;
@@ -28,6 +34,10 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "broker") {
         return broker::run(home, true);
+    }
+    // An AI that is connected starts it to reach its vault.
+    if args.first().is_some_and(|arg| arg == "mcp") {
+        return gateway::serve_here(home);
     }
     if host::is_wanted(&args) {
         return host::run(&home);
@@ -38,6 +48,11 @@ fn main() -> Result<()> {
     if browser::serve(&home, ask)?.is_none() {
         return browser::show_running(&home);
     }
+    #[cfg(windows)]
+    {
+        windows::serve(sender.clone());
+        BACKGROUND.store(windows::is_wanted(&args), Ordering::Relaxed);
+    }
     let ui = AppWindow::new()?;
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
 
@@ -46,17 +61,36 @@ fn main() -> Result<()> {
     let ticked = ticking.clone();
     std::thread::spawn(move || {
         let mut desk = Desk::new(home, Box::new(System(None)));
+        let mut last = Instant::now();
         for cmd in commands {
-            if matches!(cmd, Cmd::Tick) {
-                ticked.store(false, Ordering::Relaxed);
+            match cmd {
+                Cmd::Tick => ticked.store(false, Ordering::Relaxed),
+                _ => last = Instant::now(),
             }
             let updates = desk.handle(cmd);
+            #[cfg(windows)]
+            windows::set_open(desk.is_open());
+            let idle = !desk.is_open() && !desk.is_asked() && last.elapsed() > LINGER;
             // Nothing to do when the window is gone: the app is closing.
-            let _ = window.upgrade_in_event_loop(move |ui| show::update(&ui, updates));
+            let _ = window.upgrade_in_event_loop(move |ui| {
+                show::update(&ui, updates);
+                // Nobody sees the app, and the next question starts it again.
+                if idle && BACKGROUND.load(Ordering::Relaxed) && !ui.window().is_visible() {
+                    let _ = slint::quit_event_loop();
+                }
+            });
         }
     });
 
     let send = move |cmd| drop(sender.send(cmd));
+    let refuse = send.clone();
+    ui.window().on_close_requested(move || {
+        refuse(Cmd::RefusePasskey(None));
+        if !BACKGROUND.load(Ordering::Relaxed) {
+            let _ = slint::quit_event_loop();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
     show::connect(&ui, send.clone());
     send(Cmd::Start);
     let clock = slint::Timer::default();
@@ -70,7 +104,10 @@ fn main() -> Result<()> {
             }
         },
     );
-    Ok(ui.run()?)
+    if !BACKGROUND.load(Ordering::Relaxed) {
+        ui.show()?;
+    }
+    Ok(slint::run_event_loop_until_quit()?)
 }
 
 /// Kept open, because on Linux what was copied goes with its owner.
@@ -109,5 +146,40 @@ impl Computer for System {
 
     fn tell_browsers(&self, home: &Home) -> Result<()> {
         host::register(home)
+    }
+
+    #[cfg(windows)]
+    fn can_hello(&self) -> bool {
+        windows::can_sign()
+    }
+
+    #[cfg(windows)]
+    fn hello_sign(&mut self, new: bool, what: &[u8]) -> Result<Vec<u8>> {
+        windows::sign(new, what)
+    }
+
+    #[cfg(windows)]
+    fn offered(&self) -> desk::Offered {
+        windows::offered()
+    }
+
+    #[cfg(windows)]
+    fn offer_passkeys(&mut self, on: bool) -> Result<()> {
+        windows::offer(on)
+    }
+
+    #[cfg(windows)]
+    fn passkey_settings(&self) -> Result<()> {
+        windows::settings()
+    }
+
+    #[cfg(windows)]
+    fn list_passkeys(&mut self, all: &[desk::Listed]) -> Result<()> {
+        windows::list(all)
+    }
+
+    #[cfg(windows)]
+    fn verify(&mut self, place: &desk::Place, user: &str, hint: &str) -> desk::Verified {
+        windows::verify(place, user, hint)
     }
 }

@@ -7,7 +7,7 @@ use uuid::Uuid;
 use vault_api::{GivenShare, Use};
 use vault_core::{code::Code, generator, item::Kind, totp::Totp};
 
-use crate::{about, plain, Agent, Draft, Entry, Error, Field, Result, Vault};
+use crate::{about, addresses, plain, Agent, Draft, Entry, Error, Field, Result, Vault};
 
 #[derive(Deserialize)]
 #[serde(tag = "call", rename_all = "snake_case")]
@@ -207,7 +207,8 @@ fn row(entry: &Entry) -> Value {
 
 fn item(entry: &Entry, time: u64) -> Value {
     let fields = Field::filled(&entry.item).into_iter();
-    let fields = fields.filter(|field| *field != Field::Totp).map(|field| {
+    let apart = |field: &Field| matches!(field, Field::Totp | Field::Url);
+    let fields = fields.filter(|field| !apart(field)).map(|field| {
         // Notes are long, and people look at them to read them.
         let secret = field.is_secret() && field != Field::Notes;
         let value = field.of(&entry.item).filter(|_| !secret);
@@ -228,6 +229,7 @@ fn item(entry: &Entry, time: u64) -> Value {
     });
     let mut answer = row(entry);
     answer["fields"] = fields.into();
+    answer["addresses"] = json!(addresses(&entry.item));
     answer["passkeys"] = passkeys.into();
     answer["code"] = code.unwrap_or_default();
     answer

@@ -2,16 +2,23 @@
 //! clipboard and the program of the agent are not there.
 
 use std::{
-    cell::RefCell, net::SocketAddr, path::PathBuf, rc::Rc, sync::Arc, thread, time::Duration,
+    cell::{Cell, RefCell},
+    net::SocketAddr,
+    path::PathBuf,
+    rc::Rc,
+    sync::{mpsc, Arc},
+    thread,
+    time::Duration,
 };
 
-use data_encoding::BASE64;
+use data_encoding::{BASE64, BASE64URL_NOPAD};
 use i_slint_backend_testing::ElementHandle;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
 use uuid::Uuid;
 use vault_cli::{
     broker,
+    connect::Folders,
     home::Home,
     wire::{self, Answer, Ask, What},
     Result,
@@ -19,6 +26,7 @@ use vault_cli::{
 use vault_client::Lasts;
 use vault_core::{
     code::Code,
+    ctap,
     link::{greeting, Greeting, Link, To},
 };
 use vault_server::{
@@ -29,22 +37,65 @@ use vault_server::{
 
 use crate::{
     browser::{Asked, Question, Sealed},
-    desk::{Cmd, Computer, Desk},
+    desk::{Cmd, Computer, Desk, Listed, Offered, PasskeyQuestion, Place, Refusal, Verified, Wish},
     show::{self, *},
 };
 
 const PASSWORD: &str = "correct horse battery";
 const TOTP: &str = "JBSWY3DPEHPK3PXP";
 
-struct Copied(Rc<RefCell<String>>);
+/// What a computer with Windows Hello does.
+#[derive(Default)]
+struct Fake {
+    copied: RefCell<String>,
+    /// Stands for the key that Windows keeps. None without Windows Hello.
+    key: RefCell<Option<u8>>,
+    /// Whether the person shows that they are here.
+    here: Cell<bool>,
+    asked: Cell<u32>,
+    listed: RefCell<Vec<Listed>>,
+    /// Where the AIs of this computer would be.
+    apps: RefCell<PathBuf>,
+}
+
+struct Copied(Rc<Fake>);
 
 impl Computer for Copied {
+    fn can_hello(&self) -> bool {
+        true
+    }
+    fn hello_sign(&mut self, new: bool, what: &[u8]) -> Result<Vec<u8>> {
+        self.0.asked.set(self.0.asked.get() + 1);
+        if !self.0.here.get() {
+            return Err("Windows Hello was cancelled".into());
+        }
+        if new {
+            self.0.key.replace(Some(7));
+        }
+        let key = self.0.key.borrow().ok_or("no key")?;
+        Ok([what, &[key]].concat())
+    }
+    fn offered(&self) -> Offered {
+        Offered::Yes
+    }
+    fn list_passkeys(&mut self, all: &[Listed]) -> Result<()> {
+        self.0.listed.replace(all.into());
+        Ok(())
+    }
+    fn verify(&mut self, _: &Place, _: &str, _: &str) -> Verified {
+        self.0.asked.set(self.0.asked.get() + 1);
+        match (self.0.key.borrow().is_some(), self.0.here.get()) {
+            (false, _) => Verified::Cannot,
+            (true, true) => Verified::Yes,
+            (true, false) => Verified::No,
+        }
+    }
     fn set(&mut self, text: &str) -> Result<()> {
-        self.0.replace(text.into());
+        self.0.copied.replace(text.into());
         Ok(())
     }
     fn clear(&mut self, text: &str) {
-        let mut copied = self.0.borrow_mut();
+        let mut copied = self.0.copied.borrow_mut();
         if *copied == text {
             copied.clear();
         }
@@ -52,13 +103,16 @@ impl Computer for Copied {
     fn tell_browsers(&self, _: &Home) -> Result<()> {
         Ok(())
     }
+    fn folders(&self) -> Result<Folders> {
+        Ok(Folders::at(&self.0.apps.borrow()))
+    }
 }
 
 struct App {
     ui: AppWindow,
     desk: Desk,
     sent: Rc<RefCell<Vec<Cmd>>>,
-    copied: Rc<RefCell<String>>,
+    computer: Rc<Fake>,
     home: Home,
     folder: PathBuf,
     server: String,
@@ -109,12 +163,13 @@ impl App {
         let queue = sent.clone();
         show::connect(&ui, move |cmd| queue.borrow_mut().push(cmd));
         ui.show().unwrap();
-        let copied = Rc::default();
+        let computer: Rc<Fake> = Rc::default();
+        computer.apps.replace(folder.join("apps"));
         let mut app = Self {
-            desk: Desk::new(home.clone(), Box::new(Copied(Rc::clone(&copied)))),
+            desk: Desk::new(home.clone(), Box::new(Copied(Rc::clone(&computer)))),
             ui,
             sent,
-            copied,
+            computer,
             home,
             folder,
             server: address,
@@ -304,7 +359,7 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Show");
     assert_eq!(password(&app), "s3cret-of-github");
     app.click("Copy Password");
-    assert_eq!(*app.copied.borrow(), "s3cret-of-github");
+    assert_eq!(*app.computer.copied.borrow(), "s3cret-of-github");
     assert_eq!(app.state().get_code().len(), 6);
     app.click("Cloudflare");
     app.click("GitHub");
@@ -387,6 +442,65 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.shot("delete");
     app.click("Delete");
     assert_eq!(app.state().get_total(), 1);
+}
+
+#[test]
+fn an_ai_on_this_computer_is_connected_with_one_button() {
+    let mut app = App::new();
+    let apps = app.folder.join("apps");
+    for folder in [".claude", ".codex", ".config/opencode", "config/Claude"] {
+        std::fs::create_dir_all(apps.join(folder)).unwrap();
+    }
+    app.register();
+    app.add("GitHub", "cino", "s3cret-of-github", "");
+    app.click("Agent");
+    assert_eq!(app.state().get_apps().row_count(), 4);
+    app.shot("apps");
+    let settings = apps.join("config/Claude/claude_desktop_config.json");
+    std::fs::write(&settings, "{ broken").unwrap();
+    app.click("Connect Claude Desktop");
+    assert!(app.state().get_error().contains("Cannot change"));
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{ broken");
+    std::fs::remove_file(&settings).unwrap();
+    app.click("Connect Claude Desktop");
+    assert_eq!(app.state().get_error(), "");
+    let row = |app: &App| app.state().get_apps().row_data(1).unwrap();
+    assert_eq!(row(&app).agent.name, "claude-desktop");
+    assert_eq!(
+        app.state().get_agents().row_count(),
+        0,
+        "it is not there twice"
+    );
+
+    app.click("Passwords");
+    app.click("GitHub");
+    app.click("Ask");
+    app.click("Agent");
+    assert_eq!(row(&app).agent.items, "GitHub");
+    app.shot("connected");
+    let text = std::fs::read_to_string(&settings).unwrap();
+    let text: Value = serde_json::from_str(&text).unwrap();
+    let entry = &text["mcpServers"]["home-vault"];
+    let ticket = entry["env"]["HV_AGENT"].as_str().unwrap().to_string();
+    let find = Ask::Known { ticket };
+    assert!(wire::ask(&app.home, find, || {}).is_ok());
+
+    app.click("Disconnect Claude Desktop");
+    app.shot("disconnect");
+    app.click("Disconnect");
+    assert!(!row(&app).connected);
+    assert!(!std::fs::read_to_string(&settings)
+        .unwrap()
+        .contains("home-vault"));
+
+    // One that was added by hand can be removed as well.
+    app.click("Add agent");
+    app.write("Agent name", "muse");
+    app.click("Add");
+    app.click("Done");
+    app.click("Remove muse");
+    app.click("Remove");
+    assert_eq!(app.state().get_agents().row_count(), 0);
 }
 
 #[test]
@@ -528,7 +642,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     assert_eq!(refused["failed"], "this item belongs to another site");
     let copy = json!({ "call": "copy", "url": page, "id": id, "field": "password" });
     assert_eq!(browser.ask(&mut app, copy), json!({}));
-    assert_eq!(*app.copied.borrow(), "s3cret-of-github");
+    assert_eq!(*app.computer.copied.borrow(), "s3cret-of-github");
 
     // A passkey, kept with the password and used again.
     let new = |url: &str, exclude: &[Value]| {
@@ -575,4 +689,116 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     app.click("Settings");
     app.click("Forget");
     assert_eq!(browser.send(&mut app, &hello)["error"], "unknown");
+}
+
+/// What Windows passes on when a site asks.
+fn passkey(app: &mut App, wish: Wish) -> mpsc::Receiver<std::result::Result<Vec<u8>, Refusal>> {
+    let (answer, answered) = mpsc::channel();
+    let place = Place {
+        window: 1,
+        transaction: 5,
+    };
+    let question = PasskeyQuestion {
+        wish,
+        place,
+        answer,
+    };
+    app.sent.borrow_mut().push(Cmd::Passkey(question));
+    app.settle();
+    answered
+}
+
+fn new_passkey(user: &str) -> Wish {
+    Wish::New(ctap::New {
+        client_data_hash: [7; 32],
+        rp_id: "example.com".into(),
+        rp_name: "Example".into(),
+        user_id: BASE64URL_NOPAD.encode(user.as_bytes()),
+        user_name: user.into(),
+        exclude: Vec::new(),
+    })
+}
+
+fn log_in(allow: &[String]) -> Wish {
+    Wish::Get(ctap::Get {
+        client_data_hash: [7; 32],
+        rp_id: "example.com".into(),
+        allow: allow.into(),
+    })
+}
+
+#[test]
+fn windows_gets_passkeys_from_the_vault() {
+    let mut app = App::new();
+    app.register();
+    app.add("Example", "ann", "secret", "");
+    app.computer.here.set(true);
+
+    // Without Windows Hello, the master password shows who is there.
+    let made = passkey(&mut app, new_passkey("ann"));
+    assert!(made.try_recv().is_err());
+    app.write("Master password", "wrong");
+    app.click("Continue");
+    assert_eq!(app.state().get_error(), "The master password is wrong");
+    app.write("Master password", PASSWORD);
+    app.click("Continue");
+    assert!(made.try_recv().unwrap().is_ok());
+    assert!(!app.state().get_has_passkey());
+    let listed = app.computer.listed.borrow().clone();
+    assert_eq!(
+        (&*listed[0].rp_id, &*listed[0].user_name),
+        ("example.com", "ann")
+    );
+
+    // With it, one look is enough, and the window stays where it is.
+    app.sent.borrow_mut().push(Cmd::SetHello(true));
+    app.settle();
+    assert!(app.state().get_hello());
+    app.computer.asked.set(0);
+    assert!(passkey(&mut app, log_in(&[])).try_recv().unwrap().is_ok());
+    assert_eq!(app.computer.asked.get(), 1);
+    app.computer.here.set(false);
+    let refused = passkey(&mut app, log_in(&[]));
+    assert_eq!(refused.try_recv().unwrap(), Err(Refusal::Cancelled));
+    app.computer.here.set(true);
+
+    // While it is locked, opening the vault is that one look.
+    app.sent.borrow_mut().push(Cmd::Lock);
+    app.settle();
+    app.computer.asked.set(0);
+    assert!(passkey(&mut app, log_in(&[])).try_recv().unwrap().is_ok());
+    assert_eq!(app.computer.asked.get(), 1);
+
+    // Two accounts on one site: the person chooses, unless the site knows.
+    let made = passkey(&mut app, new_passkey("bob"));
+    assert!(made.try_recv().unwrap().is_ok());
+    let known = listed[0].id.clone();
+    let known = passkey(&mut app, log_in(&[known]));
+    assert!(known.try_recv().unwrap().is_ok());
+    let choosing = passkey(&mut app, log_in(&[]));
+    assert!(choosing.try_recv().is_err());
+    app.shot("passkey");
+    let busy = passkey(&mut app, log_in(&[]));
+    assert_eq!(busy.try_recv().unwrap(), Err(Refusal::Busy));
+    app.click("Use");
+    assert!(choosing.try_recv().unwrap().is_ok());
+
+    // Windows takes back only its own question.
+    let gone = passkey(&mut app, log_in(&[]));
+    app.sent.borrow_mut().push(Cmd::RefusePasskey(Some(4)));
+    app.settle();
+    assert!(gone.try_recv().is_err());
+    app.sent.borrow_mut().push(Cmd::RefusePasskey(Some(5)));
+    app.settle();
+    assert_eq!(gone.try_recv().unwrap(), Err(Refusal::Cancelled));
+    let other = passkey(&mut app, log_in(&["bm9uZQ".into()]));
+    assert_eq!(other.try_recv().unwrap(), Err(Refusal::Missing));
+
+    // Another key in Windows does not open the vault.
+    app.sent.borrow_mut().push(Cmd::Lock);
+    app.settle();
+    app.computer.key.replace(Some(8));
+    app.click("Use Windows Hello");
+    assert!(app.state().get_error().contains("Use the master password"));
+    app.shot("locked-hello");
 }

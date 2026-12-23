@@ -1,10 +1,28 @@
 //! Between the window and the rest of the app.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::desk::{self, Cmd, Sharing as How, Text, Update, View};
+use vault_client::Address;
+use vault_core::item::Rule;
+
+use crate::desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View};
 
 slint::include_modules!();
+
+/// Whether the app runs only because Windows asked for a passkey. People have
+/// not opened its window themselves.
+pub static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+/// In the order that the form offers them.
+const RULES: [Rule; 5] = [Rule::Site, Rule::Host, Rule::Path, Rule::Exact, Rule::Never];
+
+fn front(ui: &AppWindow) {
+    // Trouble with the screen shows itself.
+    let _ = ui.show();
+    cino_ui::window::bring_to_front(ui.window());
+}
 
 /// Turns what people do in the window into commands.
 pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
@@ -33,6 +51,15 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         }
     });
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
+    on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
+    on!(on_set_hello, |on| Cmd::SetHello(on));
+    on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
+    on!(on_passkey_settings, || Cmd::PasskeySettings);
+    on!(on_use_passkey, |id, password| Cmd::UsePasskey {
+        id: id.into(),
+        password: password.into(),
+    });
+    on!(on_refuse_passkey, || Cmd::RefusePasskey(None));
     on!(on_lock, || Cmd::Lock);
     on!(on_logout, || Cmd::Logout);
     on!(on_set_lock_after, |minutes| Cmd::LockAfter(
@@ -47,16 +74,38 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_reveal, |key| Cmd::Reveal(key.into()));
     on!(on_edit, |new| Cmd::Edit { new });
     on!(on_generate, || Cmd::Generate);
-    on!(on_save, |draft| Cmd::Save(vault_client::Draft {
-        id: draft.id.into(),
-        login: draft.login,
-        name: draft.name.into(),
-        username: draft.username.into(),
-        password: draft.password.into(),
-        totp: draft.totp.into(),
-        url: draft.url.into(),
-        notes: draft.notes.into(),
-    }));
+    let window = ui.as_weak();
+    state.on_add_address(move || {
+        let Some(ui) = window.upgrade() else { return };
+        let addresses = ui.global::<State>().get_addresses();
+        if let Some(rows) = addresses.as_any().downcast_ref::<VecModel<AddressRow>>() {
+            rows.push(AddressRow::default());
+        }
+    });
+    let window = ui.as_weak();
+    let addresses = move || {
+        let ui = window.upgrade();
+        let rows = ui.map(|ui| ui.global::<State>().get_addresses());
+        let rows = rows.iter().flat_map(|rows| rows.iter());
+        rows.map(|row| Address {
+            url: row.url.into(),
+            rule: RULES.get(row.rule as usize).copied().unwrap_or_default(),
+        })
+        .collect()
+    };
+    let save = send.clone();
+    state.on_save(move |draft| {
+        save(Cmd::Save(vault_client::Draft {
+            id: draft.id.into(),
+            login: draft.login,
+            name: draft.name.into(),
+            username: draft.username.into(),
+            password: draft.password.into(),
+            totp: draft.totp.into(),
+            addresses: addresses(),
+            notes: draft.notes.into(),
+        }))
+    });
     on!(on_delete, || Cmd::Delete);
     on!(on_share, |agent, how, browser| Cmd::Share {
         agent: agent.into(),
@@ -68,6 +117,10 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         browser,
     });
     on!(on_add_agent, |name| Cmd::AddAgent(name.into()));
+    on!(on_remove_agent, |id| Cmd::RemoveAgent(id.into()));
+    on!(on_connect_app, |id| Cmd::Connect(id.into()));
+    on!(on_disconnect_app, |id| Cmd::Disconnect(id.into()));
+    on!(on_find_apps, || Cmd::FindApps);
     on!(on_answer, |request, reply, password| Cmd::Answer {
         request: request.into(),
         reply: reply.into(),
@@ -106,9 +159,16 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                     username: draft.username.into(),
                     password: draft.password.into(),
                     totp: draft.totp.into(),
-                    url: draft.url.into(),
                     notes: draft.notes.into(),
                 });
+                let mut rows = rows(draft.addresses, |one| AddressRow {
+                    url: one.url.into(),
+                    rule: RULES.iter().position(|rule| *rule == one.rule).unwrap_or(0) as i32,
+                });
+                if rows.is_empty() {
+                    rows.push(AddressRow::default());
+                }
+                state.set_addresses(ModelRc::new(VecModel::from(rows)));
                 state.set_form_open(true);
             }
             Update::Password(password) => {
@@ -122,12 +182,21 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_ticket(ticket.into());
             }
             Update::Pairing(code) => state.set_pairing(code.into()),
-            Update::Front => cino_ui::window::bring_to_front(ui.window()),
+            Update::Front => {
+                BACKGROUND.store(false, Ordering::Relaxed);
+                front(ui);
+            }
+            Update::Asked => front(ui),
+            Update::Back => match BACKGROUND.load(Ordering::Relaxed) {
+                true => drop(ui.hide()),
+                false => ui.window().set_minimized(true),
+            },
             Update::Done(text) => {
                 state.set_error("".into());
                 state.set_form_open(false);
                 // What was typed must not stay behind in the closed form.
                 state.set_draft(Draft::default());
+                state.set_addresses(ModelRc::default());
                 state.set_toast(say(text).into());
                 state.set_toast_shown(true);
             }
@@ -143,6 +212,7 @@ fn show(state: &State, view: View) {
         desk::Stage::Open => Stage::Open,
     };
     if stage != state.get_stage() {
+        state.set_addresses(ModelRc::default());
         state.set_error("".into());
         state.set_draft(Draft::default());
         state.set_pairing("".into());
@@ -188,9 +258,16 @@ fn show(state: &State, view: View) {
     set(
         &state.get_agents(),
         |new| state.set_agents(new),
-        rows(view.agents, |one| AgentRow {
-            name: one.name.into(),
-            items: one.items.join(", ").into(),
+        rows(view.agents, agent),
+    );
+    set(
+        &state.get_apps(),
+        |new| state.set_apps(new),
+        rows(view.apps, |one| AppRow {
+            id: one.id.into(),
+            title: one.title.into(),
+            connected: one.agent.is_some(),
+            agent: one.agent.map(agent).unwrap_or_default(),
         }),
     );
     set(
@@ -228,6 +305,31 @@ fn show(state: &State, view: View) {
             name: one.name.into(),
         }),
     );
+    state.set_can_hello(view.can_hello);
+    state.set_hello(view.hello);
+    state.set_offered(match view.offered {
+        Offer::Cannot => Offered::Cannot,
+        Offer::No => Offered::No,
+        Offer::Waiting => Offered::Waiting,
+        Offer::Yes => Offered::Yes,
+    });
+    state.set_has_passkey(view.passkey.is_some());
+    let passkey = view.passkey.unwrap_or_default();
+    state.set_passkey_site(passkey.site.into());
+    state.set_passkey_user(passkey.username.into());
+    state.set_passkey_new(passkey.new);
+    state.set_passkey_password(passkey.password);
+    set(
+        &state.get_passkey_choices(),
+        |new| state.set_passkey_choices(new),
+        rows(passkey.choices, |one| {
+            item(desk::Row {
+                id: one.id,
+                name: one.username,
+                about: one.name,
+            })
+        }),
+    );
     state.set_stage(stage);
 }
 
@@ -247,6 +349,14 @@ fn item(row: desk::Row) -> ItemRow {
         initial: first.into(),
         name: row.name.into(),
         about: row.about.into(),
+    }
+}
+
+fn agent(one: desk::AgentRow) -> AgentRow {
+    AgentRow {
+        id: one.id.into(),
+        name: one.name.into(),
+        items: one.items.join(", ").into(),
     }
 }
 

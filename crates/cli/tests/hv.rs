@@ -448,6 +448,102 @@ fn agents_find_out_how_it_works() {
     let _ = fs::remove_dir_all(&folder);
 }
 
+/// Starts what an AI's settings say, the way the AI does, and asks it.
+fn talk(entry: &Value, lines: &[Value]) -> Vec<Value> {
+    let text = |value: &Value| value.as_str().unwrap().to_string();
+    let mut command = Command::new(text(&entry["command"]));
+    command.args(entry["args"].as_array().unwrap().iter().map(text));
+    for (name, value) in entry["env"].as_object().unwrap() {
+        command.env(name, text(value));
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    for line in lines {
+        writeln!(input, "{line}").unwrap();
+    }
+    drop(input);
+    let out = child.wait_with_output().unwrap();
+    let answers = stdout(&out);
+    let answers = answers.lines().map(serde_json::from_str);
+    let mut answers: Vec<Value> = answers.collect::<Result<_, _>>().unwrap();
+    answers.sort_by_key(|answer| answer["id"].as_u64());
+    answers
+}
+
+#[test]
+fn an_ai_on_this_machine_is_connected_with_one_command() {
+    let world = World::new();
+    let apps = world.folder.join("apps");
+    fs::create_dir_all(apps.join(".claude")).unwrap();
+    let settings = apps.join(".claude.json");
+    let before = "{\n  \"theme\": \"dark\"\n}\n";
+    fs::write(&settings, before).unwrap();
+    let agent = |what: &str, app: &str| {
+        let mut command = world.hv(&["agent", what, app, "--password-stdin"]);
+        command
+            .env("HOME_VAULT_APPS", &apps)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let _ = writeln!(child.stdin.take().unwrap(), "{PASSWORD}");
+        child.wait_with_output().unwrap()
+    };
+    assert!(stderr(&agent("connect", "codex")).contains("not found"));
+    // Someone on this server has the short name already.
+    world.agent("claude-code");
+    let out = agent("connect", "claude-code");
+    assert!(
+        stdout(&out).contains("as cino-claude-code"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(stderr(&agent("connect", "claude-code")).contains("already connected"));
+    world.owner(&["share", "GitHub", "cino-claude-code", "--auto"], &[]);
+
+    let read = || -> Value { serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap() };
+    let now = read();
+    assert_eq!(now["theme"], "dark");
+    let entry = &now["mcpServers"]["home-vault"];
+    let ask = |id: u32, method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+    let hello = json!({ "protocolVersion": "2025-06-18", "capabilities": {} });
+    let modern = json!({
+        "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
+        "name": "find",
+    });
+    let answers = talk(
+        entry,
+        &[
+            ask(1, "initialize", hello),
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            ask(2, "tools/list", json!({})),
+            ask(3, "tools/call", json!({ "name": "find", "arguments": {} })),
+            ask(4, "tools/call", modern),
+        ],
+    );
+    assert_eq!(answers.len(), 4, "a notification has no answer");
+    let told = answers[0]["result"]["instructions"].as_str().unwrap();
+    assert!(told.starts_with("You are cino-claude-code"), "{told}");
+    assert!(answers[1]["result"]["tools"].as_array().unwrap().len() >= 5);
+    for answer in &answers[2..] {
+        let found = &answer["result"]["structuredContent"];
+        assert_eq!(found["items"][0]["name"], "GitHub", "{answer}");
+        assert_eq!(found["total"], 1);
+    }
+
+    let old = entry.clone();
+    let out = agent("disconnect", "claude-code");
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(read()["mcpServers"], json!({}));
+    assert!(!world.owner(&["agent", "list"], &[]).contains("cino-claude"));
+    let answers = talk(&old, &[ask(1, "tools/call", json!({ "name": "find" }))]);
+    assert!(!answers.iter().any(|one| one.to_string().contains("GitHub")));
+}
+
 /// The gateway of a world, as an agent far away sees it.
 struct Gateway {
     child: Option<Child>,

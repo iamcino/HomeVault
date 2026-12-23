@@ -2,12 +2,15 @@
 
 export enum Stage { logged-out, locked, open }
 export enum Sharing { no, ask, auto }
+export enum Offered { cannot, no, waiting, yes }
 
 export struct Words { vi: string, en: string }
 export struct ItemRow { id: string, name: string, about: string, initial: string }
 export struct FieldRow { key: string, label: Words, value: string, secret: bool }
 export struct ShareRow { agent: string, name: string, how: Sharing, browser: bool }
-export struct AgentRow { name: string, items: string }
+export struct AgentRow { id: string, name: string, items: string }
+// An AI on this computer, and who it is in the vault.
+export struct AppRow { id: string, title: string, connected: bool, agent: AgentRow }
 export struct WaitingRow {
     request: string,
     agent: string,
@@ -35,9 +38,10 @@ export struct Draft {
     username: string,
     password: string,
     totp: string,
-    url: string,
     notes: string,
 }
+// `rule` counts as `RULES` in show.rs does.
+export struct AddressRow { url: string, rule: int }
 
 export global State {
     in-out property <Stage> stage;
@@ -55,10 +59,24 @@ export global State {
     in property <string> code;
     in property <int> code-seconds;
     in property <int> code-period: 30;
+    in property <[AppRow]> apps;
+    // Those that are none of the apps.
     in property <[AgentRow]> agents;
     in property <[WaitingRow]> waiting;
     in property <[PlanRow]> plans;
     in property <[BrowserRow]> browsers;
+
+    in property <bool> can-hello;
+    in property <bool> hello;
+    // Whether Windows offers this app as a place for passkeys.
+    in property <Offered> offered;
+    // Windows asks for a passkey.
+    in property <bool> has-passkey;
+    in property <string> passkey-site;
+    in property <string> passkey-user;
+    in property <bool> passkey-new;
+    in property <bool> passkey-password;
+    in property <[ItemRow]> passkey-choices;
 
     // Something was sent off, and its answer is not there yet.
     in-out property <bool> busy;
@@ -72,10 +90,17 @@ export global State {
     in-out property <string> pairing;
     in-out property <bool> form-open;
     in-out property <Draft> draft;
+    in-out property <[AddressRow]> addresses;
 
     callback login(server: string, name: string, password: string);
     callback register(server: string, invite: string, name: string, password: string, again: string);
     callback unlock(password: string);
+    callback unlock-with-hello();
+    callback set-hello(on: bool);
+    callback offer-passkeys(on: bool);
+    callback passkey-settings();
+    callback use-passkey(id: string, password: string);
+    callback refuse-passkey();
     callback lock();
     callback logout();
     callback set-lock-after(minutes: int);
@@ -88,10 +113,15 @@ export global State {
     callback reveal(key: string);
     callback edit(new: bool);
     callback generate();
+    callback add-address();
     callback save(draft: Draft);
     callback delete();
     callback share(agent: string, how: Sharing, browser: bool);
     callback add-agent(name: string);
+    callback remove-agent(id: string);
+    callback connect-app(id: string);
+    callback disconnect-app(id: string);
+    callback find-apps();
     callback answer(request: string, reply: string, password: string);
     callback pair-browser(password: string);
     callback forget-browser(id: string);

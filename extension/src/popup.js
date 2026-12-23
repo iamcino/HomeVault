@@ -105,6 +105,56 @@
     );
   }
 
+  /** The setup of one-time codes that the page shows as a QR code. */
+  async function scan() {
+    const picture = new Image();
+    picture.src = await chrome.tabs.captureVisibleTab({ format: "png" });
+    await picture.decode();
+    const { naturalWidth: width, naturalHeight: height } = picture;
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(picture, 0, 0);
+    const { data } = context.getImageData(0, 0, width, height);
+    const points = new Uint8Array(width * height);
+    for (let at = 0; at < points.length; at++) {
+      points[at] = (data[at * 4] * 3 + data[at * 4 + 1] * 6 + data[at * 4 + 2]) / 10;
+    }
+    const vault = await import("./wasm/vault.js");
+    await vault.default();
+    return vault.read_qr(points, width).find((one) => /^otpauth:\/\/totp\//i.test(one));
+  }
+
+  async function chooseForCode(items) {
+    say(text("scanning"));
+    const totp = await scan().catch(() => null);
+    if (!totp) return say(text("noQr"));
+    const name = decodeURIComponent(new URL(totp).pathname.split("/").pop());
+    const username = name.split(":").pop().trim();
+    const save = async (id) => {
+      const why = trouble(await ask({ type: "save-code", url: tab.url, id, username, totp }));
+      if (why) return say(why);
+      await refresh();
+      say(text("saved"));
+    };
+    const row = (glyph, title, hint, id) =>
+      make(
+        "button",
+        { type: "button", className: "pick", onclick: () => save(id) },
+        icon(glyph),
+        make("div", {}, make("b", { textContent: title }), make("span", { textContent: hint })),
+      );
+    const rows = items.map((item) => row("person", item.username || item.name, text(item.totp ? "replacesCode" : "addsCode"), item.id));
+    say("");
+    view.replaceChildren(
+      header(),
+      make("h2", { textContent: text("codeFound") }),
+      make("p", { textContent: name }),
+      make("div", { className: "group scrolls" }, ...rows, row("add", text("newItem"), username, null)),
+      status,
+      make("footer", {}, button("link", text("cancel"), refresh)),
+    );
+  }
+
   let shown = 0;
   async function refresh() {
     const mine = ++shown;
@@ -146,8 +196,9 @@
       ? make("div", { className: "group scrolls" }, ...result.items.map(rowOf))
       : empty("key", text("noneHere"), text("noneHint"));
     const more = by === "server" ? [await staying()] : [];
+    if (isPage()) more.unshift(button("wide", text("scan"), () => chooseForCode(result.items)));
     say("");
-    view.replaceChildren(header(), list, ...more, ...(result.items.length ? [status] : []), footer(by));
+    view.replaceChildren(header(), list, ...more, status, footer(by));
   }
 
   chrome.tabs.query({ active: true, currentWindow: true }).then(([found]) => {

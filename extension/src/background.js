@@ -267,6 +267,7 @@ const fromOwnWindows = {
     await show();
     return {};
   },
+  "save-code": ({ url, id, username, totp }) => ask({ call: "save_code", url, id, username, totp }),
   logins: ({ url }) => ask({ call: "logins", url }),
   copy: ({ url, id, field }) => ask({ call: "copy", url, id, field }),
   "fill-page": async ({ url, id, tab }) => {

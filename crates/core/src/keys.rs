@@ -105,6 +105,18 @@ pub fn derive(password: &str, settings: &KdfSettings) -> Result<(LoginKey, Wrapp
     ))
 }
 
+impl WrappingKey {
+    /// For a device that can sign but not keep a secret for others, such as
+    /// Windows Hello. The same signature gives the same key.
+    pub fn from_signature(signature: &[u8]) -> Result<Self> {
+        let mut key = [0u8; 32];
+        Hkdf::<Sha256>::new(None, signature)
+            .expand(b"home-vault/device/v1", &mut key)
+            .map_err(|_| Error::KdfSettings)?;
+        Ok(Self(key))
+    }
+}
+
 impl VaultKey {
     pub fn generate() -> Result<Self> {
         random().map(Self)

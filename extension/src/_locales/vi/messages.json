@@ -426,5 +426,44 @@
   },
   "kind": {
     "message": "Loại mục"
+  },
+  "rule": {
+    "message": "Khớp với"
+  },
+  "rule_site": {
+    "message": "Cả tên miền"
+  },
+  "rule_host": {
+    "message": "Đúng host"
+  },
+  "rule_path": {
+    "message": "Bắt đầu bằng"
+  },
+  "rule_exact": {
+    "message": "Đúng địa chỉ"
+  },
+  "rule_never": {
+    "message": "Không bao giờ"
+  },
+  "addAddress": {
+    "message": "Thêm địa chỉ"
+  },
+  "scan": {
+    "message": "Quét mã QR 2FA trên trang này"
+  },
+  "scanning": {
+    "message": "Đang tìm mã QR…"
+  },
+  "noQr": {
+    "message": "Không thấy mã QR 2FA nào. Hãy để mã hiện trọn trên màn hình."
+  },
+  "codeFound": {
+    "message": "Lưu mã 2FA vào đâu?"
+  },
+  "replacesCode": {
+    "message": "Thay mã 2FA đang có"
+  },
+  "addsCode": {
+    "message": "Thêm mã 2FA"
   }
 }

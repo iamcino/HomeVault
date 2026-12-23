@@ -1,9 +1,9 @@
 import {
     Theme, Lang, Fluent, NavigationView, Page, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
     AppearanceGroup, Dialog, DialogFrame, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
-    Segmented, Toast,
+    Segmented, Toast, LinkText,
 } from "@cino-ui";
-import { State, Stage, Draft } from "state.slint";
+import { State, Stage, Draft, Offered, AgentRow } from "state.slint";
 import { SecretField, LongField, Labelled } from "parts.slint";
 import { Welcome } from "welcome.slint";
 import { Items } from "items.slint";
@@ -69,7 +69,33 @@ component Form inherits Veil {
                 }
                 Labelled {
                     label: Lang.t("Trang web", "Website");
-                    TextField { label: Lang.t("Trang web", "Website"); placeholder: "https://github.com"; text <=> State.draft.url; accepted => { root.save(); } }
+                    VerticalLayout {
+                        spacing: Theme.sp-2;
+                        for one[at] in State.addresses: HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            TextField {
+                                label: Lang.t("Trang web", "Website");
+                                placeholder: "https://github.com";
+                                text: one.url;
+                                edited(text) => { one.url = text; }
+                                accepted => { root.save(); }
+                            }
+                            ComboBox {
+                                label: Lang.t("Khớp với", "Matches");
+                                width: 150px;
+                                current-index: one.rule;
+                                model: [
+                                    Lang.t("Cả tên miền", "Whole site"), Lang.t("Đúng host", "This host"), Lang.t("Bắt đầu bằng", "Starts with"),
+                                    Lang.t("Đúng địa chỉ", "This address"), Lang.t("Không bao giờ", "Never"),
+                                ];
+                                selected(rule, _) => { one.rule = rule; }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            LinkText { text: Lang.t("Thêm địa chỉ", "Add an address"); clicked => { State.add-address(); } }
+                        }
+                    }
                 }
                 Labelled {
                     label: Lang.t("Ghi chú", "Notes");
@@ -175,6 +201,49 @@ component PairBrowser inherits Veil {
     }
 }
 
+// Windows asks for a passkey, and there is something to choose or to type.
+component Passkey inherits Veil {
+    property <string> password;
+    property <string> chosen;
+    function go-on() {
+        if (!State.busy) {
+            State.busy = true;
+            State.error = "";
+            State.use-passkey(root.chosen, root.password);
+        }
+    }
+    DialogFrame {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: State.passkey-new ? Lang.t("Tạo passkey cho " + State.passkey-site, "Create a passkey for " + State.passkey-site)
+                : Lang.t("Đăng nhập " + State.passkey-site, "Log in to " + State.passkey-site);
+            subtitle: State.passkey-password ? Lang.t("Nhập mật khẩu chính để xác nhận là bạn.", "Type the master password to show that it is you.")
+                : Lang.t("Chọn passkey muốn dùng.", "Choose the passkey to use.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if State.passkey-password: Labelled {
+            label: Lang.t("Mật khẩu chính", "Master password");
+            SecretField {
+                label: Lang.t("Mật khẩu chính", "Master password");
+                text <=> root.password;
+                accepted => { root.go-on(); }
+                init => { self.focus-input(); }
+            }
+        }
+        if !State.passkey-password: GroupBox {
+            for one in State.passkey-choices: Row {
+                title: one.name;
+                subtitle: one.about;
+                PillButton { text: Lang.t("Dùng", "Use"); enabled: !State.busy; clicked => { root.chosen = one.id; root.go-on(); } }
+            }
+        }
+        DialogFooter {
+            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.refuse-passkey(); } }
+            if State.passkey-password: PillButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.go-on(); } }
+        }
+    }
+}
+
 component Settings {
     callback pair();
     preferred-width: 100%;
@@ -200,6 +269,24 @@ component Settings {
                         Lang.t("1 giờ", "1 hour"), Lang.t("4 giờ", "4 hours"), Lang.t("Không bao giờ", "Never"),
                     ];
                     selected(at, _) => { State.set-lock-after(root.minutes[at]); }
+                }
+            }
+            if State.can-hello: VerticalLayout {
+                RowSeparator { }
+                Row {
+                    title: "Windows Hello";
+                    subtitle: Lang.t("Mở kho và duyệt agent bằng vân tay, khuôn mặt hoặc PIN.", "Unlock and answer agents with a finger, a face or the PIN.");
+                    PillButton { text: State.hello ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on"); clicked => { State.set-hello(!State.hello); } }
+                }
+            }
+            if State.offered != Offered.cannot: VerticalLayout {
+                RowSeparator { }
+                Row {
+                    title: Lang.t("Passkey của Windows", "Passkeys of Windows");
+                    subtitle: State.offered == Offered.waiting ? Lang.t("Còn một bước: cho phép Home Vault trong Cài đặt của Windows.", "One step left: allow Home Vault in the settings of Windows.")
+                        : Lang.t("Mọi app và trình duyệt trên máy lưu và dùng passkey trong kho này.", "Every app and browser here keeps and uses passkeys in this vault.");
+                    if State.offered == Offered.waiting: PillButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
+                    PillButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); clicked => { State.offer-passkeys(State.offered == Offered.no); } }
                 }
             }
             RowSeparator { }
@@ -260,12 +347,16 @@ export component AppWindow inherits Window {
     function colours() { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
     property <bool> deleting;
     property <bool> adding-agent;
+    // The agent to remove, and its app when it is connected.
+    property <AgentRow> leaving;
+    property <string> leaving-app;
+    property <string> leaving-title;
     property <bool> pairing;
     property <bool> has-code: State.pairing != "";
     changed has-code => { root.pairing = false; }
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
-    changed open => { root.deleting = false; root.adding-agent = false; root.pairing = false; State.form-open = false; }
+    changed open => { root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; State.form-open = false; }
 
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -289,12 +380,19 @@ export component AppWindow inherits Window {
             ];
             footer-items: [{ text: Lang.t("Cài đặt", "Settings"), icon: Fluent.settings, selected-icon: Fluent.settings-filled }];
             if root.page == 0: Items { ask-delete => { root.deleting = true; } }
-            if root.page == 1: Agents { add => { root.adding-agent = true; } }
+            if root.page == 1: Agents {
+                add => { root.adding-agent = true; }
+                remove(agent, app, title) => {
+                    root.leaving = agent;
+                    root.leaving-app = app;
+                    root.leaving-title = title;
+                }
+            }
             if root.page == 2: Settings { pair => { State.error = ""; root.pairing = true; } }
         }
     }
 
-    if root.open && root.page == 0 && !State.form-open && State.error != "": NoticeStrip {
+    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.has-passkey && State.error != "": NoticeStrip {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - Theme.sp-4;
         width: min(440px, parent.width - 32px);
@@ -313,6 +411,7 @@ export component AppWindow inherits Window {
         close: Lang.t("Đóng", "Close");
         closed => { State.pairing = ""; }
     }
+    if root.open && State.has-passkey: Passkey { }
     if State.recovery != "": Once {
         title: Lang.t("Ghi lại mã khôi phục", "Write down your recovery code");
         body: Lang.t("Mã chỉ hiện lần này. Đây là cách duy nhất vào lại nếu bạn quên mật khẩu chính.", "It is shown only now. It is the only way back in if you forget the master password.");
@@ -326,6 +425,20 @@ export component AppWindow inherits Window {
         value: "HV_AGENT=" + State.ticket;
         close: Lang.t("Xong", "Done");
         closed => { State.ticket = ""; }
+    }
+    if root.leaving.id != "": Dialog {
+        heading: root.leaving-app != "" ? Lang.t("Ngắt kết nối " + root.leaving-title + "?", "Disconnect " + root.leaving-title + "?")
+            : Lang.t("Xóa agent " + root.leaving.name + "?", "Remove agent " + root.leaving.name + "?");
+        body: Lang.t("Tài khoản " + root.leaving.name + " và mọi quyền đã chia sẻ cho nó sẽ bị xóa. Các mục trong kho vẫn còn.", "The account " + root.leaving.name + " and everything that was shared with it go away. Your items stay.");
+        buttons: [Lang.t("Hủy", "Cancel"), root.leaving-app != "" ? Lang.t("Ngắt kết nối", "Disconnect") : Lang.t("Xóa", "Remove")];
+        answered(at) => {
+            if (at == 1) {
+                State.busy = true;
+                State.error = "";
+                if (root.leaving-app != "") { State.disconnect-app(root.leaving-app); } else { State.remove-agent(root.leaving.id); }
+            }
+            root.leaving = { id: "", name: "", items: "" };
+        }
     }
     if root.deleting: Dialog {
         heading: Lang.t("Xóa " + State.detail.name + "?", "Delete " + State.detail.name + "?");

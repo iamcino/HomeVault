@@ -59,6 +59,27 @@ Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, k�
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.
 
+### Kết nối AI trên máy
+
+Mở trang Agent. App tự tìm Claude Code, Claude Desktop, Google Antigravity (agy), Codex và OpenCode đã có trên máy. Bấm "Kết nối" ở AI bạn muốn, mở lại AI đó, rồi mở một mục trong kho để chọn nó được dùng. Không cần gõ lệnh.
+
+- Mỗi AI có tài khoản và khóa riêng, ghi trong cấu hình của chính nó. Vì vậy Claude Code luôn là `claude-code`, còn agy luôn là `agy`. Agent không phải tự chọn tài khoản.
+- Agent chỉ thấy mục bạn chia sẻ, kèm tên đăng nhập. Nếu hai mục cùng hợp, nó được dặn phải hỏi bạn.
+- Agent tìm mục, lấy mã 2FA và gọi API qua Home Vault, không nhận mật khẩu. Để chạy lệnh có bí mật trong terminal, dùng `hv run` như ở phần dưới.
+- App chỉ thêm mục `home-vault` vào tệp cấu hình của AI. "Ngắt kết nối" gỡ mục đó và xóa tài khoản của agent.
+
+### Gói cài cho Windows 11
+
+Trên Windows 11 (từ bản 24H2 đã cập nhật), Home Vault có thể giữ passkey cho cả hệ thống: trình duyệt và app nào hỏi passkey, Windows cũng cho bạn chọn Home Vault. Windows chỉ cho phép việc này khi app được cài bằng gói MSIX. Hiện gói chưa ký và chưa được thử trên máy thật.
+
+```powershell
+cargo build --release --bin hv --bin home-vault
+packaging/windows/pack.ps1
+Add-AppxPackage -AllowUnsigned target/package/home-vault.msix   # PowerShell chạy bằng quyền quản trị
+```
+
+Sau đó mở Cài đặt trong app và bật "Passkey của Windows".
+
 ## Dùng extension
 
 Extension điền mật khẩu, mã 2FA, lưu đăng nhập mới, tạo và dùng passkey. Có server thì chỉ cần extension: nó đăng nhập thẳng vào server và mở kho ngay trong trình duyệt, không cần cài app.
@@ -79,6 +100,8 @@ Sau khi cài, trang thiết lập tự mở để bạn đăng nhập hoặc t�
 Bấm biểu tượng Home Vault trên thanh công cụ rồi chọn "Mở kho" để xem, tìm, thêm, sửa và xóa mục, thêm agent và chọn mục nào agent được dùng. Mã cài agent dán vào `hv agent join` trên máy chạy agent. Yêu cầu của agent vẫn được duyệt trên máy chạy `hv`, chưa duyệt được từ trang này.
 
 - Mục chỉ được đưa ra ở đúng trang đã lưu, gồm các trang con cùng tên miền. Trang nhúng từ nơi khác không nhận được gì.
+- Mỗi địa chỉ của một mục có thể khớp cả trang web (mặc định), đúng một host, mọi trang dưới một đường dẫn, đúng một địa chỉ, hoặc không bao giờ. Một mục có thể có nhiều địa chỉ.
+- Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault rồi chọn quét mã. Ảnh chỉ được đọc trong trình duyệt của bạn.
 - Kho tự khóa sau 15 phút không dùng và khi thoát trình duyệt. "Luôn mở khóa trên máy này" giữ kho mở cho tới khi bạn tắt đi. Khi đó ai dùng được trình duyệt này đều mở được kho.
 - Muốn trình duyệt không giữ kho, ghép extension với app `home-vault` trên cùng máy: chọn "Không có server" khi thiết lập, rồi dán mã trong Cài đặt của app. Extension khi đó chỉ hỏi app.
 
@@ -97,7 +120,9 @@ hv list
 
 ### Cho AI agent
 
-Mỗi agent có tài khoản và khóa riêng, và chỉ thấy những mục bạn chia sẻ. Bạn cài một lần cho mỗi agent:
+Trên máy không có màn hình, `hv agent connect claude-code` làm như nút "Kết nối" trong app. `hv agent connect --help` liệt kê các AI được hỗ trợ.
+
+Mỗi agent có tài khoản và khóa riêng, và chỉ thấy những mục bạn chia sẻ. Với agent khác, bạn cài một lần cho mỗi agent:
 
 ```sh
 hv agent add claude            # in ra biến HV_AGENT, đặt cho riêng agent này

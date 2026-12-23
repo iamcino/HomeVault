@@ -18,7 +18,7 @@ use vault_api::{Blob, SharedItem, Use};
 use vault_client::{AgentLogin, Decision, Request};
 use vault_core::{
     code::{Code, Purpose},
-    item::{Item, Kind},
+    item::{Item, Kind, Rule},
     passkey::{Passkey, Registration, Signed},
     totp::Totp,
 };
@@ -171,6 +171,11 @@ impl Broker {
 
     fn answer(&self, ask: Ask, on_asking: impl FnMut() -> Result<()>) -> Result<Answer> {
         match ask {
+            Ask::Forget { ticket } => {
+                let id = Code::parse(&ticket)?.proof(Purpose::AgentTicket);
+                lock(&self.agents).remove(&id);
+                Ok(Answer::Done)
+            }
             Ask::Known { ticket } => self.agent(&ticket).map(|_| Answer::Done),
             Ask::Item { ticket, item } => {
                 let agent = self.agent(&ticket)?;
@@ -663,7 +668,10 @@ impl Agent {
     }
 
     fn hold(&self, shared: SharedItem) -> Option<Held> {
-        let item = self.login.open(&shared).ok()?;
+        let mut item = self.login.open(&shared).ok()?;
+        let rules = std::mem::take(&mut item.rules);
+        // Not even an agent logs in there.
+        item.urls.retain(|url| rules.get(url) != Some(&Rule::Never));
         let fields = Field::filled(&item);
         let username = Field::Username.of(&item).unwrap_or_default().into();
         let passkeys = passkeys(&item);

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use vault_core::{
-    item::{Item, Kind, Login},
+    item::{Item, Kind, Login, Rule},
     totp::Totp,
 };
 
@@ -96,8 +96,15 @@ pub struct Draft {
     pub username: String,
     pub password: String,
     pub totp: String,
-    pub url: String,
+    pub addresses: Vec<Address>,
     pub notes: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Address {
+    pub url: String,
+    #[serde(default)]
+    pub rule: Rule,
 }
 
 impl Draft {
@@ -106,7 +113,7 @@ impl Draft {
         let mut draft = Self {
             id: entry.id.to_string(),
             name: item.name.clone(),
-            url: item.urls.first().cloned().unwrap_or_default(),
+            addresses: addresses(item),
             notes: item.notes.clone(),
             ..Self::default()
         };
@@ -155,12 +162,17 @@ impl Draft {
         let draft = self;
         item.name = draft.name.trim().into();
         item.notes = draft.notes;
-        let url = draft.url.trim();
-        match (item.urls.is_empty(), url.is_empty()) {
-            (true, true) => {}
-            (true, false) => item.urls.push(url.into()),
-            (false, true) => drop(item.urls.remove(0)),
-            (false, false) => item.urls[0] = url.into(),
+        item.urls.clear();
+        item.rules.clear();
+        for Address { url, rule } in draft.addresses {
+            let url = url.trim();
+            if url.is_empty() || item.urls.iter().any(|one| one == url) {
+                continue;
+            }
+            item.urls.push(url.into());
+            if rule != Rule::default() {
+                item.rules.insert(url.into(), rule);
+            }
         }
         if let Kind::Login(login) = &mut item.kind {
             login.username = draft.username;
@@ -168,6 +180,14 @@ impl Draft {
             login.totp = draft.totp.trim().to_owned().into();
         }
     }
+}
+
+pub fn addresses(item: &Item) -> Vec<Address> {
+    let urls = item.urls.iter().map(|url| Address {
+        url: url.clone(),
+        rule: item.rule(url),
+    });
+    urls.collect()
 }
 
 /// What tells an item apart from others, next to its name.

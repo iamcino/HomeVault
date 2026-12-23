@@ -12,7 +12,7 @@ use std::{
 
 use interprocess::local_socket::{prelude::*, Stream};
 use serde_json::{json, Value};
-use vault_cli::{home::Home, wire, Result};
+use vault_cli::{connect, home::Home, wire, Result};
 
 use crate::browser::APP;
 
@@ -117,7 +117,7 @@ fn tell(out: &mut impl Write, message: &Value) -> Result<()> {
 
 /// Tells the browsers of this person where the program is.
 pub fn register(home: &Home) -> Result<()> {
-    let program = std::env::current_exe()?;
+    let program = connect::program()?;
     places(home, &|chromium| {
         let mut manifest = json!({
             "name": NAME,

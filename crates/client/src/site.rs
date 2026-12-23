@@ -11,8 +11,8 @@ use url::{Host, Url};
 use uuid::Uuid;
 use vault_core::{
     generator,
-    item::{Item, Kind, Login},
-    passkey::{client_data, may_use, Passkey},
+    item::{Item, Kind, Login, Rule},
+    passkey::{client_data, may_use, Passkey, Registration},
     totp::Totp,
 };
 
@@ -45,6 +45,14 @@ pub enum Call {
         id: Option<Uuid>,
         username: String,
         password: String,
+    },
+    /// The setup of one-time codes, as a page shows it in a QR code.
+    SaveCode {
+        url: Url,
+        /// The item to change. Without it, a new one.
+        id: Option<Uuid>,
+        username: String,
+        totp: String,
     },
     Passkeys {
         url: Url,
@@ -100,13 +108,8 @@ impl Call {
         let answer = match self {
             Call::Hello { .. } => json!({}),
             Call::Logins { url } => {
-                let mut found: Vec<_> = entries
-                    .iter()
-                    .filter_map(|entry| Some((nearness(&entry.item, &url)?, entry)))
-                    .filter_map(|(near, entry)| Some((near, entry, login(&entry.item)?)))
-                    .collect();
-                found.sort_by_key(|(near, ..)| *near);
-                let items = found.iter().map(|(_, entry, login)| {
+                let found = logins(entries, &url);
+                let items = found.iter().map(|(entry, login)| {
                     json!({
                         "id": entry.id,
                         "name": plain(&entry.item.name),
@@ -169,21 +172,41 @@ impl Call {
                 };
                 json!({ "id": id })
             }
+            Call::SaveCode {
+                url,
+                id,
+                username,
+                totp,
+            } => {
+                Totp::parse(&totp).map_err(|_| no("this is not a one-time code setup"))?;
+                changed = true;
+                let id = match id {
+                    Some(id) => {
+                        login_for(entries, &url, id)?;
+                        let entry = entries.iter_mut().find(|one| one.id == id);
+                        let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                        change(vault, entry, |login| login.totp = totp.into())?;
+                        id
+                    }
+                    None => {
+                        let login = Login {
+                            username,
+                            totp: totp.into(),
+                            ..Login::default()
+                        };
+                        vault.add(new_item(&url, "", login)?)?.id
+                    }
+                };
+                json!({ "id": id })
+            }
             Call::Passkeys { url, rp_id, allow } => {
                 check(&url, &rp_id)?;
-                let items = entries.iter().flat_map(|entry| {
-                    let passkeys = login(&entry.item).map_or(&[][..], |login| &login.passkeys);
-                    passkeys
-                        .iter()
-                        .filter(|one| one.rp_id == rp_id)
-                        .filter(|one| allow.is_empty() || allow.contains(&one.id))
-                        .map(|one| {
-                            json!({
-                                "id": one.id,
-                                "item": plain(&entry.item.name),
-                                "username": plain(&one.user_name),
-                            })
-                        })
+                let items = passkeys(entries, &rp_id, &allow).map(|(entry, one)| {
+                    json!({
+                        "id": one.id,
+                        "item": plain(&entry.item.name),
+                        "username": plain(&one.user_name),
+                    })
                 });
                 json!({ "items": items.collect::<Vec<_>>() })
             }
@@ -199,37 +222,17 @@ impl Call {
             } => {
                 check(&url, &rp_id)?;
                 let data = client_data("webauthn.create", &challenge, &origin(&url))?;
-                let mut known = entries.iter().filter_map(|entry| login(&entry.item));
-                if known.any(|login| login.passkeys.iter().any(|one| exclude.contains(&one.id))) {
-                    return Err(no("the vault has a passkey for this account already"));
-                }
-                let passkey = Passkey::generate(&rp_id, &user_id, &user_name)?;
-                let mut answer = value(passkey.register()?)?;
+                let site = NewPasskey {
+                    url: url.clone(),
+                    rp_id,
+                    rp_name,
+                    user_id,
+                    user_name,
+                    exclude,
+                };
+                let mut answer = value(site.make(vault, entries, id)?)?;
                 answer["client_data"] = BASE64URL_NOPAD.encode(data.as_bytes()).into();
                 changed = true;
-                match id {
-                    Some(id) => {
-                        let entry = entries.iter_mut().find(|one| one.id == id);
-                        let entry = entry.ok_or_else(|| no("the item is gone"))?;
-                        nearness(&entry.item, &url)
-                            .ok_or_else(|| no("this item belongs to another site"))?;
-                        change(vault, entry, |login| {
-                            // A site has one passkey for an account at a time.
-                            login
-                                .passkeys
-                                .retain(|one| one.rp_id != rp_id || one.user_id != user_id);
-                            login.passkeys.push(passkey);
-                        })?;
-                    }
-                    None => {
-                        let login = Login {
-                            username: user_name,
-                            passkeys: vec![passkey],
-                            ..Login::default()
-                        };
-                        vault.add(new_item(&url, &rp_name, login)?)?;
-                    }
-                }
                 answer
             }
             Call::SignPasskey {
@@ -240,14 +243,9 @@ impl Call {
             } => {
                 check(&url, &rp_id)?;
                 let data = client_data("webauthn.get", &challenge, &origin(&url))?;
-                let mut passkeys = entries
-                    .iter()
-                    .filter_map(|entry| login(&entry.item))
-                    .flat_map(|login| &login.passkeys);
-                let passkey = passkeys.find(|one| one.id == id && one.rp_id == rp_id);
-                let signed = passkey
-                    .ok_or_else(|| no("the item is gone"))?
-                    .sign(data.as_bytes())?;
+                let found = passkeys(entries, &rp_id, &[]).find(|(_, one)| one.id == id);
+                let (_, passkey) = found.ok_or_else(|| no("the item is gone"))?;
+                let signed = passkey.sign(data.as_bytes())?;
                 let mut answer = value(signed)?;
                 answer["client_data"] = BASE64URL_NOPAD.encode(data.as_bytes()).into();
                 answer
@@ -260,6 +258,92 @@ impl Call {
             copy,
         })
     }
+}
+
+/// The passkeys of a site, only those in `allow` unless it is empty.
+pub fn passkeys<'a>(
+    entries: &'a [Entry],
+    rp_id: &'a str,
+    allow: &'a [String],
+) -> impl Iterator<Item = (&'a Entry, &'a Passkey)> {
+    let all = entries.iter().flat_map(|entry| {
+        let login = login(&entry.item);
+        let passkeys = login.map_or(&[][..], |login| &login.passkeys);
+        passkeys.iter().map(move |one| (entry, one))
+    });
+    all.filter(move |(_, one)| one.rp_id == rp_id)
+        .filter(move |(_, one)| allow.is_empty() || allow.contains(&one.id))
+}
+
+/// What a site says about the account that a new passkey is for.
+pub struct NewPasskey {
+    /// Where the account is.
+    pub url: Url,
+    pub rp_id: String,
+    pub rp_name: String,
+    pub user_id: String,
+    pub user_name: String,
+    /// The account has these already.
+    pub exclude: Vec<String>,
+}
+
+impl NewPasskey {
+    /// Keeps it in the item `id`, or in a new one.
+    pub fn make(
+        self,
+        vault: &Vault,
+        entries: &mut [Entry],
+        id: Option<Uuid>,
+    ) -> Result<Registration> {
+        let Self {
+            url,
+            rp_id,
+            rp_name,
+            user_id,
+            user_name,
+            exclude,
+        } = self;
+        if passkeys(entries, &rp_id, &[]).any(|(_, one)| exclude.contains(&one.id)) {
+            return Err(no("the vault has a passkey for this account already"));
+        }
+        let passkey = Passkey::generate(&rp_id, &user_id, &user_name)?;
+        let made = passkey.register()?;
+        match id {
+            Some(id) => {
+                let entry = entries.iter_mut().find(|one| one.id == id);
+                let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                nearness(&entry.item, &url)
+                    .ok_or_else(|| no("this item belongs to another site"))?;
+                change(vault, entry, |login| {
+                    // A site has one passkey for an account at a time.
+                    login
+                        .passkeys
+                        .retain(|one| one.rp_id != rp_id || one.user_id != user_id);
+                    login.passkeys.push(passkey);
+                })?;
+            }
+            None => {
+                let login = Login {
+                    username: user_name,
+                    passkeys: vec![passkey],
+                    ..Login::default()
+                };
+                vault.add(new_item(&url, &rp_name, login)?)?;
+            }
+        }
+        Ok(made)
+    }
+}
+
+/// The logins of a site, the nearest first.
+pub fn logins<'a>(entries: &'a [Entry], url: &Url) -> Vec<(&'a Entry, &'a Login)> {
+    let near = |entry: &'a Entry| Some((nearness(&entry.item, url)?, entry, login(&entry.item)?));
+    let mut found: Vec<_> = entries.iter().filter_map(near).collect();
+    found.sort_by_key(|(near, ..)| *near);
+    found
+        .into_iter()
+        .map(|(_, entry, login)| (entry, login))
+        .collect()
 }
 
 fn no(why: &str) -> Error {
@@ -307,7 +391,7 @@ fn new_item(url: &Url, name: &str, login: Login) -> Result<Item> {
     })
 }
 
-fn login(item: &Item) -> Option<&Login> {
+pub fn login(item: &Item) -> Option<&Login> {
     match &item.kind {
         Kind::Login(login) => Some(login),
         _ => None,
@@ -328,20 +412,22 @@ fn check(url: &Url, rp_id: &str) -> Result<()> {
     }
 }
 
-/// How well an item fits a page: 0 for the very same place, 1 for another
-/// part of the same site. `None` when it is for another site.
+/// How well an item fits a page: 0 when it was saved for that very place, 1 for
+/// the same host, 2 for another part of the same site. `None` when it is for
+/// another site.
 fn nearness(item: &Item, page: &Url) -> Option<u8> {
     let near = item.urls.iter().filter_map(|saved| {
+        let rule = item.rule(saved);
         let saved = match saved.contains("://") {
             true => Url::parse(saved),
             false => Url::parse(&format!("{}://{saved}", page.scheme())),
         };
-        same_site(&saved.ok()?, page)
+        fits(&saved.ok()?, rule, page)
     });
     near.min()
 }
 
-fn same_site(saved: &Url, page: &Url) -> Option<u8> {
+fn fits(saved: &Url, rule: Rule, page: &Url) -> Option<u8> {
     if !matches!(page.scheme(), "http" | "https") {
         return None;
     }
@@ -349,24 +435,41 @@ fn same_site(saved: &Url, page: &Url) -> Option<u8> {
     if saved.scheme() == "https" && page.scheme() == "http" {
         return None;
     }
-    if saved.host_str()? == page.host_str()? {
-        // Without a domain, each port is a program of its own.
-        let whole = match page.host()? {
-            Host::Domain(name) => name.contains('.'),
-            _ => false,
-        };
-        let same_port = saved.port_or_known_default() == page.port_or_known_default();
-        return (whole || same_port).then_some(0);
+    let same_host = saved.host_str()? == page.host_str()?;
+    let same_port = saved.port_or_known_default() == page.port_or_known_default();
+    match rule {
+        Rule::Never => None,
+        Rule::Host => (same_host && same_port).then_some(1),
+        Rule::Path => {
+            // Not /photos2 for /photos.
+            let below = page.path().strip_prefix(saved.path().trim_end_matches('/'));
+            let below = below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            (same_host && same_port && below).then_some(0)
+        }
+        Rule::Exact => {
+            let same = saved.path() == page.path() && saved.query() == page.query();
+            (same_host && same_port && same).then_some(0)
+        }
+        Rule::Site if same_host => {
+            // Without a domain, each port is a program of its own.
+            let whole = match page.host()? {
+                Host::Domain(name) => name.contains('.'),
+                _ => false,
+            };
+            (whole || same_port).then_some(1)
+        }
+        Rule::Site => {
+            let site = |url: &Url| {
+                let host = url.domain()?;
+                // Such as example.co.uk. Without a known ending there is no
+                // telling where a site ends.
+                let site = psl::domain(host.as_bytes())?;
+                let known = site.suffix().is_known();
+                known.then(|| site.as_bytes().to_vec())
+            };
+            (site(saved)? == site(page)?).then_some(2)
+        }
     }
-    let site = |url: &Url| {
-        let host = url.domain()?;
-        // Such as example.co.uk. Without a known ending there is no telling
-        // where a site ends.
-        let site = psl::domain(host.as_bytes())?;
-        let known = site.suffix().is_known();
-        known.then(|| site.as_bytes().to_vec())
-    };
-    (site(saved)? == site(page)?).then_some(1)
 }
 
 #[cfg(test)]
@@ -384,16 +487,16 @@ mod tests {
         };
         assert_eq!(
             near("https://github.com", "https://github.com/login"),
-            Some(0)
+            Some(1)
         );
-        assert_eq!(near("github.com", "https://github.com/login"), Some(0));
+        assert_eq!(near("github.com", "https://github.com/login"), Some(1));
         assert_eq!(
             near("https://example.co.uk", "https://id.example.co.uk"),
-            Some(1)
+            Some(2)
         );
         assert_eq!(
             near("http://192.168.1.5:8080", "http://192.168.1.5:8080/x"),
-            Some(0)
+            Some(1)
         );
         for (saved, page) in [
             ("https://github.com", "http://github.com"),
@@ -406,6 +509,60 @@ mod tests {
             ("https://github.com", "file:///github.com"),
         ] {
             assert_eq!(near(saved, page), None, "{saved} {page}");
+        }
+    }
+
+    #[test]
+    fn an_address_can_stand_for_less_than_its_site() {
+        let fits = |saved: &str, rule, page: &str| {
+            let item = Item {
+                urls: vec![saved.into()],
+                rules: [(saved.into(), rule)].into(),
+                ..Item::default()
+            };
+            nearness(&item, &Url::parse(page).unwrap()).is_some()
+        };
+        for (saved, rule, yes, no) in [
+            (
+                "https://a.example.com",
+                Rule::Host,
+                &["https://a.example.com/x"][..],
+                &["https://example.com", "https://a.example.com:8443"][..],
+            ),
+            (
+                "nas.lan/photos",
+                Rule::Path,
+                &["http://nas.lan/photos", "http://nas.lan/photos/1?x=y"],
+                &[
+                    "http://nas.lan/photos2",
+                    "http://nas.lan/",
+                    "http://nas.lan/photos/../admin",
+                    "http://nas.lan:81/photos",
+                ],
+            ),
+            (
+                "https://example.com/login?team=a",
+                Rule::Exact,
+                &["https://example.com/login?team=a#top"],
+                &[
+                    "https://example.com/login",
+                    "https://example.com/login/?team=a",
+                    "http://example.com/login?team=a",
+                ],
+            ),
+            (
+                "https://example.com",
+                Rule::Never,
+                &[],
+                &["https://example.com/"],
+            ),
+        ] {
+            for page in yes {
+                assert!(fits(saved, rule, page), "{saved} {page}");
+            }
+            for page in no {
+                assert!(!fits(saved, rule, page), "{saved} {page}");
+            }
         }
     }
 }

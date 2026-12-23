@@ -157,6 +157,10 @@
     });
     const before = item.fields.filter(({ key }) => key === "username" || key === "password").length;
     if (item.code) fields.splice(before, 0, codeOf(item));
+    for (const { url, rule } of item.addresses) {
+      const words = make("div", {}, make("span", { textContent: `${text("url")} · ${text(`rule_${rule}`)}` }), make("span", { className: "value", textContent: url }));
+      fields.push(make("div", { className: "field" }, words, small("copy", `${text("copy")} ${text("url")}`, () => copy(url))));
+    }
     for (const site of item.passkeys) {
       fields.push(make("div", { className: "field" }, make("div", {}, make("span", { textContent: text("passkey") }), make("span", { className: "value", textContent: site }))));
     }
@@ -250,6 +254,17 @@
       const made = await manage({ call: "generate" });
       if (made) inputs.password.value = made.password;
     });
+    const addresses = make("div", { className: "fields addresses" });
+    const address = ({ url, rule } = { url: "", rule: "site" }) => {
+      const input = make("input", { type: "text", value: url, inputMode: "url", ariaLabel: text("url"), spellcheck: false, autocomplete: "off" });
+      const which = make("select", { ariaLabel: text("rule") });
+      for (const one of ["site", "host", "path", "exact", "never"]) {
+        which.append(make("option", { value: one, textContent: text(`rule_${one}`), selected: one === rule }));
+      }
+      addresses.append(make("div", { className: "with" }, input, which));
+      return input;
+    };
+    for (const one of draft.addresses?.length ? draft.addresses : [undefined]) address(one);
     const login = make(
       "div",
       { className: "fields", hidden: !draft.login },
@@ -270,7 +285,7 @@
       make("div", { className: "top" }, make("h1", { textContent: text(id ? "edit" : "addItem") }), id ? null : kind),
       field("name", "itemName", { required: true }),
       login,
-      field("url", "url", { inputMode: "url" }),
+      make("div", { className: "field" }, text("url"), addresses, make("div", {}, button("link", text("addAddress"), () => address().focus()))),
       field("notes", "notes", { tag: "textarea" }),
       make("div", { className: "end" }, button("wide", text("cancel"), () => show(id)), save),
     );
@@ -278,7 +293,8 @@
       event.preventDefault();
       save.disabled = true;
       const values = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value]));
-      const done = await manage({ call: "save", draft: { ...draft, ...values } });
+      const rows = [...addresses.children].map(({ children: [url, rule] }) => ({ url: url.value, rule: rule.value }));
+      const done = await manage({ call: "save", draft: { ...draft, ...values, addresses: rows } });
       save.disabled = false;
       if (!done) return;
       now.chosen = done.id;

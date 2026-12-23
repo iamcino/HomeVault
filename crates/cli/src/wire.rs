@@ -70,6 +70,10 @@ pub enum Ask {
     Known {
         ticket: String,
     },
+    /// This agent is gone, and what the broker holds of it must go too.
+    Forget {
+        ticket: String,
+    },
     /// One item, by name or id.
     Item {
         ticket: String,
