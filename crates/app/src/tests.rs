@@ -5,7 +5,9 @@ use std::{
     cell::RefCell, net::SocketAddr, path::PathBuf, rc::Rc, sync::Arc, thread, time::Duration,
 };
 
+use data_encoding::BASE64;
 use i_slint_backend_testing::ElementHandle;
+use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
 use uuid::Uuid;
 use vault_cli::{
@@ -15,6 +17,10 @@ use vault_cli::{
     Result,
 };
 use vault_client::Lasts;
+use vault_core::{
+    code::Code,
+    link::{greeting, Greeting, Link, To},
+};
 use vault_server::{
     http::{now, router, App as Server},
     mail::Outbox,
@@ -22,7 +28,8 @@ use vault_server::{
 };
 
 use crate::{
-    desk::{Clipboard, Cmd, Desk},
+    browser::{Asked, Question, Sealed},
+    desk::{Cmd, Computer, Desk},
     show::{self, *},
 };
 
@@ -31,7 +38,7 @@ const TOTP: &str = "JBSWY3DPEHPK3PXP";
 
 struct Copied(Rc<RefCell<String>>);
 
-impl Clipboard for Copied {
+impl Computer for Copied {
     fn set(&mut self, text: &str) -> Result<()> {
         self.0.replace(text.into());
         Ok(())
@@ -41,6 +48,9 @@ impl Clipboard for Copied {
         if *copied == text {
             copied.clear();
         }
+    }
+    fn tell_browsers(&self, _: &Home) -> Result<()> {
+        Ok(())
     }
 }
 
@@ -418,4 +428,151 @@ fn what_was_typed_for_one_request_does_not_count_for_the_next() {
     );
     app.click("Refuse");
     assert!(second.join().unwrap().is_err());
+}
+
+/// What the extension does, without a browser.
+struct Browser {
+    link: Link,
+    id: String,
+    greeting: Greeting,
+    number: u64,
+}
+
+impl Browser {
+    fn new(code: &str) -> Self {
+        let code = Code::parse(code).unwrap();
+        Self {
+            link: Link::new(&code),
+            id: Link::id(&code),
+            greeting: greeting().unwrap(),
+            number: 0,
+        }
+    }
+
+    /// The answer as the browser gets it, still sealed.
+    fn send(&mut self, app: &mut App, call: &Value) -> Value {
+        self.number += 1;
+        let call = call.to_string();
+        let sealed = self
+            .link
+            .seal(To::App, &self.greeting, self.number, call.as_bytes());
+        let message =
+            json!({ "id": self.id, "n": self.number, "box": BASE64.encode(&sealed.unwrap()) });
+        let message: Sealed = serde_json::from_value(message).unwrap();
+        let (answer, answers) = std::sync::mpsc::channel();
+        let asked = Asked::Sealed(self.greeting, message);
+        app.sent
+            .borrow_mut()
+            .push(Cmd::Browser(Question { asked, answer }));
+        app.settle();
+        answers.recv().unwrap()
+    }
+
+    fn ask(&mut self, app: &mut App, call: Value) -> Value {
+        let answer = self.send(app, &call);
+        let sealed = answer["box"].as_str().unwrap_or_else(|| panic!("{answer}"));
+        let sealed = BASE64.decode(sealed.as_bytes()).unwrap();
+        let plain = self
+            .link
+            .open(To::Browser, &self.greeting, self.number, &sealed);
+        serde_json::from_slice(&plain.unwrap()).unwrap()
+    }
+}
+
+#[test]
+fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "s3cret-of-github", TOTP);
+    app.add("Cloudflare", "cino", "s3cret-of-cloudflare", "");
+
+    // Pairing takes the master password.
+    app.click("Settings");
+    app.click("Pair a browser");
+    app.write("Master password", "not this one");
+    app.click("Continue");
+    assert_eq!(app.state().get_error(), "The master password is wrong");
+    assert_eq!(app.state().get_pairing(), "");
+    app.write("Master password", PASSWORD);
+    app.shot("pair");
+    app.click("Continue");
+    let code = app.state().get_pairing().to_string();
+    app.shot("pairing");
+    let mut browser = Browser::new(&code);
+    let hello = json!({ "call": "hello", "browser": "Firefox" });
+    assert_eq!(browser.ask(&mut app, hello.clone()), json!({}));
+    assert_eq!(app.state().get_pairing(), "", "the code is used up");
+    let row = app.state().get_browsers().row_data(0).unwrap();
+    assert_eq!(row.name, "Firefox");
+    app.shot("paired");
+
+    // Nobody else gets anything.
+    let mut stranger = Browser::new(&Code::generate().unwrap().to_text());
+    assert_eq!(stranger.send(&mut app, &hello)["error"], "unknown");
+    stranger.id = browser.id.clone();
+    assert_eq!(stranger.send(&mut app, &hello)["error"], "unreadable");
+
+    // Logins, only for the page.
+    let page = "https://github.com/login";
+    let found = browser.ask(&mut app, json!({ "call": "logins", "url": page }));
+    let items = found["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["username"], "cino");
+    assert!(!found.to_string().contains("s3cret"));
+    let id = items[0]["id"].clone();
+    let filled = browser.ask(&mut app, json!({ "call": "fill", "url": page, "id": id }));
+    assert_eq!(filled["password"], "s3cret-of-github");
+    assert_eq!(filled["code"]["value"].as_str().unwrap().len(), 6);
+    let other = "https://github.example.com";
+    let refused = browser.ask(&mut app, json!({ "call": "fill", "url": other, "id": id }));
+    assert_eq!(refused["failed"], "this item belongs to another site");
+    let copy = json!({ "call": "copy", "url": page, "id": id, "field": "password" });
+    assert_eq!(browser.ask(&mut app, copy), json!({}));
+    assert_eq!(*app.copied.borrow(), "s3cret-of-github");
+
+    // A passkey, kept with the password and used again.
+    let new = |url: &str, exclude: &[Value]| {
+        json!({
+            "call": "new_passkey", "url": url, "rp_id": "github.com", "rp_name": "GitHub",
+            "user_id": "dXNlcg", "user_name": "cino", "challenge": "Y2hhbGxlbmdl",
+            "exclude": exclude, "id": id,
+        })
+    };
+    let refused = browser.ask(&mut app, new("https://cloudflare.com", &[]));
+    assert!(refused["failed"].is_string());
+    let made = browser.ask(&mut app, new(page, &[]));
+    let passkey = made["id"].clone();
+    assert!(passkey.is_string(), "{made}");
+    let again = browser.ask(&mut app, new(page, std::slice::from_ref(&passkey)));
+    assert!(again["failed"].is_string());
+    let find = json!({ "call": "passkeys", "url": page, "rp_id": "github.com" });
+    let found = browser.ask(&mut app, find);
+    assert_eq!(found["items"][0]["id"], passkey);
+    assert_eq!(found["items"][0]["item"], "GitHub");
+    let signed = browser.ask(
+        &mut app,
+        json!({
+            "call": "sign_passkey", "url": page, "rp_id": "github.com",
+            "challenge": "Y2hhbGxlbmdl", "id": passkey,
+        }),
+    );
+    assert_eq!(signed["user_id"], "dXNlcg");
+    assert!(signed["signature"].is_string());
+
+    // A new login shows up in the window.
+    let site = "https://new.example.com/signup";
+    let save = json!({ "call": "save", "url": site, "username": "ann", "password": "fresh one" });
+    assert!(browser.ask(&mut app, save)["id"].is_string());
+    assert_eq!(app.state().get_total(), 3);
+
+    // Locked is locked for browsers too, and the pairing is still there after.
+    app.sent.borrow_mut().push(Cmd::Lock);
+    app.settle();
+    assert_eq!(browser.send(&mut app, &hello)["error"], "locked");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert_eq!(browser.ask(&mut app, hello.clone()), json!({}));
+    app.click("Settings");
+    app.click("Forget");
+    assert_eq!(browser.send(&mut app, &hello)["error"], "unknown");
 }

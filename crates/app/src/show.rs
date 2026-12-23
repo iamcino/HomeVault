@@ -73,6 +73,10 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         reply: reply.into(),
         password: password.into(),
     });
+    on!(on_pair_browser, |password| Cmd::PairBrowser(
+        password.into()
+    ));
+    on!(on_forget_browser, |id| Cmd::ForgetBrowser(id.into()));
     on!(on_stop, |agent, item| Cmd::Stop {
         agent: agent.into(),
         item: item.into(),
@@ -117,6 +121,8 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_ticket_agent(agent.into());
                 state.set_ticket(ticket.into());
             }
+            Update::Pairing(code) => state.set_pairing(code.into()),
+            Update::Front => cino_ui::window::bring_to_front(ui.window()),
             Update::Done(text) => {
                 state.set_error("".into());
                 state.set_form_open(false);
@@ -139,6 +145,7 @@ fn show(state: &State, view: View) {
     if stage != state.get_stage() {
         state.set_error("".into());
         state.set_draft(Draft::default());
+        state.set_pairing("".into());
     }
     state.set_server(view.server.into());
     state.set_account(view.account.into());
@@ -211,6 +218,14 @@ fn show(state: &State, view: View) {
             item_name: one.item_name.into(),
             lasts: words(one.lasts),
             changes: one.changes,
+        }),
+    );
+    set(
+        &state.get_browsers(),
+        |new| state.set_browsers(new),
+        rows(view.browsers, |one| BrowserRow {
+            id: one.id.into(),
+            name: one.name.into(),
         }),
     );
     state.set_stage(stage);

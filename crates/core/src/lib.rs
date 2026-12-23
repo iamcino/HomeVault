@@ -9,6 +9,7 @@ pub mod error;
 pub mod generator;
 pub mod item;
 pub mod keys;
+pub mod link;
 pub mod passkey;
 pub mod seal;
 pub mod share;

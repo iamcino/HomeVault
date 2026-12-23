@@ -1,14 +1,7 @@
-use std::{sync::OnceLock, time::Duration};
-
+use http::{Method, Request};
 use serde::{de::DeserializeOwned, Serialize};
-use ureq::{
-    http::{Method, Request},
-    tls::{RootCerts, TlsConfig},
-};
 
-use crate::{Error, Result};
-
-const MAX_ANSWER: u64 = 256 * 1024 * 1024;
+use crate::{transport, Error, Result};
 
 /// One server, and the token to use there.
 #[derive(Clone)]
@@ -70,53 +63,16 @@ impl Api {
         let request = request
             .body(body)
             .map_err(|_| Error::Invalid("the server address is not valid".into()))?;
-        let network = |error: ureq::Error| Error::Network(error.to_string());
-        let mut response = connections().run(request).map_err(network)?;
-        let status = response.status();
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_ANSWER)
-            .read_to_vec()
-            .map_err(network)?;
-        if status.is_success() {
+        let (status, body) = transport::run(request)?;
+        if (200..300).contains(&status) {
             return Ok(body);
         }
-        let message = match status.as_u16() {
+        let message = match status {
             409 if body.starts_with(b"{") => "the item was changed on another device".into(),
             _ => String::from_utf8_lossy(&body).chars().take(300).collect(),
         };
-        Err(Error::Refused {
-            status: status.as_u16(),
-            message,
-        })
+        Err(Error::Refused { status, message })
     }
-}
-
-/// For every request to the outside. Kept for the whole process, so later
-/// requests reuse open connections. Follows no redirects and reports an HTTP
-/// error status as an answer.
-pub fn connections() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        // Fails only when a provider is set already, which is just as good.
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        ureq::Agent::config_builder()
-            // The system's certificates, so a home server with a private
-            // authority works once the system trusts it.
-            .tls_config(
-                TlsConfig::builder()
-                    .root_certs(RootCerts::PlatformVerifier)
-                    .build(),
-            )
-            .http_status_as_error(false)
-            // The token must not follow a redirect to somewhere else.
-            .max_redirects(0)
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(60)))
-            .build()
-            .new_agent()
-    })
 }
 
 fn to_json(value: &impl Serialize) -> Result<Vec<u8>> {

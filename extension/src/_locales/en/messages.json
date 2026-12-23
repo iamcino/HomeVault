@@ -1,0 +1,270 @@
+{
+  "name": {
+    "message": "Home Vault"
+  },
+  "about": {
+    "message": "Passwords, one-time codes and passkeys from the Home Vault app on this computer"
+  },
+  "pairTitle": {
+    "message": "Pair with the Home Vault app"
+  },
+  "pairSteps": {
+    "message": "In the app, open Settings, press Pair a browser, and paste the code here."
+  },
+  "code": {
+    "message": "Pairing code"
+  },
+  "pair": {
+    "message": "Pair"
+  },
+  "badCode": {
+    "message": "This is not the code. Copy it from the app again."
+  },
+  "noHost": {
+    "message": "The browser cannot find the app. Open Pair a browser in the app first, then try again."
+  },
+  "unknown": {
+    "message": "The app no longer knows this browser. Pair it again."
+  },
+  "closed": {
+    "message": "Home Vault is not open"
+  },
+  "open": {
+    "message": "Open Home Vault"
+  },
+  "locked": {
+    "message": "Your vault is locked"
+  },
+  "lockedHint": {
+    "message": "Unlock it in the app, then come back here."
+  },
+  "unlock": {
+    "message": "Unlock Home Vault"
+  },
+  "noneHere": {
+    "message": "Nothing for this site yet"
+  },
+  "noneHint": {
+    "message": "When you log in, Home Vault asks whether to save it."
+  },
+  "fill": {
+    "message": "Fill in"
+  },
+  "copyPassword": {
+    "message": "Copy password of $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyCode": {
+    "message": "Copy one-time code of $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "copied": {
+    "message": "Copied. Cleared in 30 seconds"
+  },
+  "filled": {
+    "message": "Filled in"
+  },
+  "notFilled": {
+    "message": "There is no login field on the page"
+  },
+  "unpair": {
+    "message": "Unpair"
+  },
+  "usePasskey": {
+    "message": "Log in to $WHAT$ with a passkey",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "newPasskey": {
+    "message": "Create a passkey for $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "newPasskeyFor": {
+    "message": "Account: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "keepIn": {
+    "message": "Keep it in"
+  },
+  "newItem": {
+    "message": "A new item"
+  },
+  "login": {
+    "message": "Log in"
+  },
+  "create": {
+    "message": "Create passkey"
+  },
+  "other": {
+    "message": "Use something else"
+  },
+  "passkey": {
+    "message": "Passkey"
+  },
+  "noUser": {
+    "message": "No user name"
+  },
+  "generate": {
+    "message": "Create a strong password"
+  },
+  "generateHint": {
+    "message": "Home Vault asks to save it after you sign up"
+  },
+  "saveTitle": {
+    "message": "Save this login for $WHAT$?",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "changeTitle": {
+    "message": "Change the saved password of $WHAT$?",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "save": {
+    "message": "Save"
+  },
+  "change": {
+    "message": "Change"
+  },
+  "notNow": {
+    "message": "No"
+  },
+  "saved": {
+    "message": "Saved"
+  },
+  "failed": {
+    "message": "That did not work: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "show": {
+    "message": "Home Vault: accounts for this site"
+  },
+  "setupTitle": {
+    "message": "Log in to Home Vault"
+  },
+  "setupHint": {
+    "message": "The vault opens right here in this browser. The server never learns your master password."
+  },
+  "server": {
+    "message": "Server address"
+  },
+  "account": {
+    "message": "Account name"
+  },
+  "master": {
+    "message": "Master password"
+  },
+  "repeat": {
+    "message": "Master password again"
+  },
+  "invite": {
+    "message": "Invite code"
+  },
+  "newAccount": {
+    "message": "Create a new account"
+  },
+  "newAccountHint": {
+    "message": "Nobody can get your master password back, not even whoever runs the server. Choose a long phrase that you can remember."
+  },
+  "createAccount": {
+    "message": "Create account"
+  },
+  "haveAccount": {
+    "message": "I have an account"
+  },
+  "noServer": {
+    "message": "I have no server"
+  },
+  "haveServer": {
+    "message": "Use my server"
+  },
+  "notSame": {
+    "message": "The two passwords are not the same."
+  },
+  "tooShort": {
+    "message": "The master password needs at least 12 characters."
+  },
+  "recovery": {
+    "message": "Recovery code"
+  },
+  "recoveryHint": {
+    "message": "Keep this code somewhere safe away from the computer. It is shown only once, and it is the only way back in if you forget the master password."
+  },
+  "stored": {
+    "message": "I have stored it"
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "copiedShort": {
+    "message": "Copied"
+  },
+  "done": {
+    "message": "Home Vault is ready"
+  },
+  "doneHint": {
+    "message": "On a login page, press the Home Vault mark in the field. When a page asks for a passkey, Home Vault comes up by itself."
+  },
+  "wrongPassword": {
+    "message": "The master password is wrong"
+  },
+  "offline": {
+    "message": "The server cannot be reached"
+  },
+  "loggedOut": {
+    "message": "The name or password is wrong, or this device was logged out"
+  },
+  "unpaired": {
+    "message": "Home Vault is not set up yet"
+  },
+  "setUp": {
+    "message": "Set up"
+  },
+  "unlockButton": {
+    "message": "Unlock"
+  },
+  "lockNow": {
+    "message": "Lock"
+  },
+  "logout": {
+    "message": "Log out"
+  },
+  "sure": {
+    "message": "Press again to be sure"
+  },
+  "stay": {
+    "message": "Stay unlocked on this device"
+  },
+  "stayHint": {
+    "message": "Anyone who can use this browser can open the vault."
+  }
+}

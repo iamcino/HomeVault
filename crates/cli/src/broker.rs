@@ -5,7 +5,6 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs::{File, TryLockError},
     io::BufReader,
     process::exit,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -13,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use interprocess::local_socket::{prelude::*, ListenerOptions, Stream};
+use interprocess::local_socket::{prelude::*, Stream};
 use uuid::Uuid;
 use vault_api::{Blob, SharedItem, Use};
 use vault_client::{AgentLogin, Decision, Request};
@@ -122,23 +121,7 @@ struct Pending {
 }
 
 pub fn run(home: Home, idle_exit: bool) -> Result<()> {
-    let lock = File::create(home.path("broker.lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Err("a broker is already running".into()),
-        Err(TryLockError::Error(error)) => return Err(error.into()),
-    }
-    // Holding the lock means that a socket still here is a leftover.
-    #[cfg(unix)]
-    let _ = std::fs::remove_file(home.path("broker.sock"));
-    let listener = ListenerOptions::new()
-        .name(wire::name(&home)?)
-        .create_sync()?;
-    #[cfg(unix)]
-    std::fs::set_permissions(
-        home.path("broker.sock"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o600),
-    )?;
+    let listening = wire::listen(&home, wire::BROKER)?.ok_or("a broker is already running")?;
     let broker = Arc::new(Broker {
         home,
         agents: Mutex::default(),
@@ -156,7 +139,7 @@ pub fn run(home: Home, idle_exit: bool) -> Result<()> {
             }
         });
     }
-    for stream in listener.incoming() {
+    for stream in listening.listener.incoming() {
         match stream {
             Ok(stream) => {
                 let broker = broker.clone();
@@ -166,7 +149,6 @@ pub fn run(home: Home, idle_exit: bool) -> Result<()> {
             Err(_) => thread::sleep(Duration::from_millis(10)),
         }
     }
-    drop(lock);
     Ok(())
 }
 

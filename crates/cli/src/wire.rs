@@ -2,12 +2,13 @@
 //! socket that only exists on this machine.
 
 use std::{
+    fs::{File, TryLockError},
     io::{self, BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
-use interprocess::local_socket::{prelude::*, Name, Stream};
+use interprocess::local_socket::{prelude::*, Listener, ListenerOptions, Name, Stream};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use uuid::Uuid;
 use vault_api::Blob;
@@ -21,6 +22,7 @@ use crate::{
 };
 
 const MAX_LINE: u64 = 64 * 1024 * 1024;
+pub const BROKER: &str = "broker";
 const START: Duration = Duration::from_secs(5);
 
 #[derive(Serialize, Deserialize)]
@@ -227,7 +229,7 @@ pub fn ask(home: &Home, ask: Ask, on_asking: impl Fn()) -> Result<Answer> {
 
 /// Like `ask`, but `None` when no broker runs.
 pub fn ask_running(home: &Home, what: Ask) -> Result<Option<Answer>> {
-    match Stream::connect(name(home)?) {
+    match Stream::connect(name(home, BROKER)?) {
         Ok(_) => ask(home, what, || {}).map(Some),
         Err(_) => Ok(None),
     }
@@ -235,7 +237,7 @@ pub fn ask_running(home: &Home, what: Ask) -> Result<Option<Answer>> {
 
 /// Stops the broker, if one runs, the way a newer version would.
 pub fn stop(home: &Home) -> Result<()> {
-    if let Ok(stream) = Stream::connect(name(home)?) {
+    if let Ok(stream) = Stream::connect(name(home, BROKER)?) {
         let mut stream = BufReader::new(stream);
         let call = Call {
             version: "stop".into(),
@@ -245,7 +247,7 @@ pub fn stop(home: &Home) -> Result<()> {
         let _ = send(stream.get_mut(), &call).and_then(|()| receive::<Answer>(&mut stream));
     }
     // An update can only replace the program once it no longer runs.
-    let lock = std::fs::File::create(home.path("broker.lock"))?;
+    let lock = File::create(home.path("broker.lock"))?;
     let started = Instant::now();
     while lock.try_lock().is_err() {
         if started.elapsed() > START {
@@ -275,24 +277,61 @@ pub fn receive<T: DeserializeOwned>(stream: &mut impl BufRead) -> Result<Option<
     }
 }
 
+/// A program that others on this computer can talk to. It keeps its place as
+/// long as the file is open.
+pub struct Listening {
+    pub listener: Listener,
+    _lock: File,
+}
+
+/// `None` when another program has the place already.
+pub fn listen(home: &Home, who: &str) -> Result<Option<Listening>> {
+    let lock = File::create(home.path(&format!("{who}.lock")))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Ok(None),
+        Err(TryLockError::Error(error)) => return Err(error.into()),
+    }
+    let socket = home.path(&format!("{who}.sock"));
+    // Holding the lock means that a socket still here is a leftover.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&socket);
+    let listener = ListenerOptions::new()
+        .name(name(home, who)?)
+        .create_sync()?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    #[cfg(not(unix))]
+    let _ = socket;
+    Ok(Some(Listening {
+        listener,
+        _lock: lock,
+    }))
+}
+
 #[cfg(unix)]
-pub fn name(home: &Home) -> io::Result<Name<'static>> {
+pub fn name(home: &Home, who: &str) -> io::Result<Name<'static>> {
     use interprocess::local_socket::GenericFilePath;
-    home.path("broker.sock").to_fs_name::<GenericFilePath>()
+    home.path(&format!("{who}.sock"))
+        .to_fs_name::<GenericFilePath>()
 }
 
 /// Pipes on Windows share one list of names, so the folder is part of it.
 #[cfg(windows)]
-pub fn name(home: &Home) -> io::Result<Name<'static>> {
+pub fn name(home: &Home, who: &str) -> io::Result<Name<'static>> {
     use interprocess::local_socket::GenericNamespaced;
     use sha2::{Digest, Sha256};
     let folder = Sha256::digest(home.path("").as_os_str().as_encoded_bytes());
     let folder = data_encoding::HEXLOWER.encode(&folder[..16]);
-    format!("home-vault-{folder}").to_ns_name::<GenericNamespaced>()
+    let who = match who {
+        "broker" => String::new(),
+        other => format!("{other}-"),
+    };
+    format!("home-vault-{who}{folder}").to_ns_name::<GenericNamespaced>()
 }
 
 fn connect(home: &Home) -> Result<Stream> {
-    if let Ok(stream) = Stream::connect(name(home)?) {
+    if let Ok(stream) = Stream::connect(name(home, BROKER)?) {
         return Ok(stream);
     }
     let started = Instant::now();
@@ -304,7 +343,7 @@ fn connect(home: &Home) -> Result<Stream> {
             start_broker()?;
             next_start = Instant::now() + Duration::from_millis(500);
         }
-        match Stream::connect(name(home)?) {
+        match Stream::connect(name(home, BROKER)?) {
             Ok(stream) => return Ok(stream),
             Err(error) if started.elapsed() > START => {
                 return Err(format!("the broker did not start: {error}").into())

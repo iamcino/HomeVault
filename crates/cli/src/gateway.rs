@@ -18,7 +18,10 @@ use serde_json::{json, Value};
 use ureq::http::{Method, Request};
 use url::Url;
 use vault_client::Lasts;
-use vault_core::code::{Code, Purpose};
+use vault_core::{
+    code::{Code, Purpose},
+    passkey::{client_data, may_use},
+};
 
 use crate::{
     home::Home,
@@ -510,7 +513,8 @@ impl Gateway {
     fn new_passkey(&self, caller: &Caller, args: NewPasskeyArgs) -> Result<Value> {
         let asked = json!(["new", args.page.item, args.page.challenge]);
         let (item, place) = self.check_page(caller, &args.page)?;
-        let client_data = client_data("webauthn.create", &args.page.challenge, &place)?;
+        let client_data = client_data("webauthn.create", &args.page.challenge, &place)
+            .map_err(|_| "the challenge is not valid")?;
         let command = format!("make a passkey for {place}");
         self.use_passkey(caller, args.page, &item, command, asked, move |about| {
             let ask = Ask::NewPasskey {
@@ -526,7 +530,8 @@ impl Gateway {
     fn sign_passkey(&self, caller: &Caller, args: SignPasskeyArgs) -> Result<Value> {
         let asked = json!(["sign", args.page.item, args.page.challenge]);
         let (item, place) = self.check_page(caller, &args.page)?;
-        let client_data = client_data("webauthn.get", &args.page.challenge, &place)?;
+        let client_data = client_data("webauthn.get", &args.page.challenge, &place)
+            .map_err(|_| "the challenge is not valid")?;
         let command = format!("log in at {place} with the passkey");
         self.use_passkey(caller, args.page, &item, command, asked, move |about| {
             let ask = Ask::SignPasskey {
@@ -605,31 +610,9 @@ impl Gateway {
     }
 }
 
-/// What the page's own script would have been told by the browser. The browser
-/// writes this, not the page, so the origin in it can be trusted.
-fn client_data(kind: &str, challenge: &str, place: &str) -> Result<String> {
-    if BASE64URL_NOPAD.decode(challenge.as_bytes()).is_err() {
-        return Err("the challenge is not valid".into());
-    }
-    // In the order that the standard gives.
-    Ok(format!(
-        r#"{{"type":{},"challenge":{},"origin":{},"crossOrigin":false}}"#,
-        json!(kind),
-        json!(challenge),
-        json!(place)
-    ))
-}
-
 /// A page may use passkeys of its own domain and of those above it.
 fn check_rp_id(url: &Url, rp_id: &str) -> Result<()> {
-    let host = url.domain().unwrap_or_default();
-    let above = || {
-        rp_id.contains('.')
-            && host
-                .strip_suffix(rp_id)
-                .is_some_and(|rest| rest.ends_with('.'))
-    };
-    match !rp_id.is_empty() && (host == rp_id || above()) {
+    match may_use(url.domain().unwrap_or_default(), rp_id) {
         true => Ok(()),
         false => Err("the page asks for a passkey of another site".into()),
     }

@@ -17,6 +17,8 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/client` | Nối máy chủ và mở kho, dùng chung cho `hv` và các app |
 | `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
 | `crates/app` | App `home-vault` cho Windows và Linux |
+| `crates/web` | Kho chạy trong extension, biên dịch từ cùng mã sang WebAssembly |
+| `extension` | Extension cho Chrome, Edge, Brave, Firefox và các trình duyệt cùng họ |
 | `assets/logo` | Logo cho nền tối và nền sáng |
 
 ```sh
@@ -56,6 +58,27 @@ Trong app, bạn thêm và tìm mật khẩu, lấy mã 2FA, chọn agent nào �
 Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn được.
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.
+
+## Dùng extension
+
+Extension điền mật khẩu, mã 2FA, lưu đăng nhập mới, tạo và dùng passkey. Có server thì chỉ cần extension: nó đăng nhập thẳng vào server và mở kho ngay trong trình duyệt, không cần cài app.
+
+Để tự đóng gói:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+python3 extension/pack.py
+```
+
+- **Chrome, Edge, Brave:** mở `chrome://extensions`, bật chế độ nhà phát triển, chọn "Tải tiện ích đã giải nén" rồi chọn thư mục `extension/dist/chromium`.
+- **Firefox 140 trở lên:** mở `about:debugging#/runtime/this-firefox`, chọn "Tải tiện ích tạm thời" rồi chọn `extension/dist/home-vault-gecko.zip`. Firefox bỏ tiện ích tạm thời khi thoát, cho tới khi có bản được Mozilla ký.
+
+Sau khi cài, trang thiết lập tự mở để bạn đăng nhập hoặc tạo tài khoản bằng mã mời. Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hỏi passkey, Home Vault hiện cửa sổ riêng để bạn chọn, và "Dùng cách khác" trả lại cho trình duyệt.
+
+- Mục chỉ được đưa ra ở đúng trang đã lưu, gồm các trang con cùng tên miền. Trang nhúng từ nơi khác không nhận được gì.
+- Kho tự khóa sau 15 phút không dùng và khi thoát trình duyệt. "Luôn mở khóa trên máy này" giữ kho mở cho tới khi bạn tắt đi. Khi đó ai dùng được trình duyệt này đều mở được kho.
+- Muốn trình duyệt không giữ kho, ghép extension với app `home-vault` trên cùng máy: chọn "Không có server" khi thiết lập, rồi dán mã trong Cài đặt của app. Extension khi đó chỉ hỏi app.
 
 ## Dùng `hv`
 
@@ -136,7 +159,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App và `hv` chỉ kết nối tới máy chủ của bạn. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

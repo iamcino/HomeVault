@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""The extension in a real Chromium, against a real server and no desktop app.
+
+    python3 extension/pack.py
+    cargo build -p vault-server
+    python3 extension/tests/chromium.py [folder for pictures]
+
+Needs Playwright for Python with its Chromium.
+"""
+
+import json
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import time
+
+from playwright.sync_api import expect, sync_playwright
+
+import common
+
+HERE = pathlib.Path(__file__).resolve().parent
+EXTENSION = pathlib.Path(os.environ.get("HOME_VAULT_EXTENSION", HERE.parent / "dist" / "chromium"))
+ID = "mhifmhkbphedaepicmajcbobhaoeblmn"
+
+
+class Test:
+    def __init__(self, context, site, pictures):
+        self.context = context
+        self.site = site
+        self.pictures = pictures
+
+    def picture(self, page, name):
+        if self.pictures:
+            page.screenshot(path=f"{self.pictures}/{name}.png")
+
+    def own(self, path):
+        page = self.context.new_page()
+        page.goto(f"chrome-extension://{ID}/{path}")
+        return page
+
+    def tell(self, message):
+        """What the popup would ask. The popup itself cannot be opened here."""
+        page = self.own("setup.html")
+        result = page.evaluate("message => chrome.runtime.sendMessage(message)", message)
+        page.close()
+        return result
+
+    def out(self, page):
+        out = page.locator("#out")
+        expect(out).not_to_be_empty()
+        return out.inner_text()
+
+    def press_in_window(self, page, start, press, name=None):
+        with self.context.expect_page() as window:
+            page.evaluate(start)
+        window = window.value
+        window.wait_for_load_state()
+        if name:
+            window.get_by_role("button").first.wait_for()
+            self.picture(window, name)
+        press(window)
+        return self.out(page)
+
+    def set_up(self, server, invite):
+        page = self.own("setup.html")
+        expect(page.get_by_label("Server address")).to_be_visible()
+        self.picture(page, "setup")
+        page.get_by_role("button", name="Create a new account").click()
+        page.get_by_label("Server address").fill(server)
+        page.get_by_label("Invite code").fill(invite)
+        page.get_by_label("Account name").fill("ann")
+        page.get_by_label("Master password", exact=True).fill(common.MASTER)
+        page.get_by_label("Master password again").fill(common.MASTER + "x")
+        page.get_by_role("button", name="Create account").click()
+        expect(page.get_by_role("alert")).to_have_text("The two passwords are not the same.")
+        self.picture(page, "register")
+        page.get_by_label("Master password again").fill(common.MASTER)
+        page.get_by_role("button", name="Create account").click()
+        expect(page.locator(".code")).to_have_text(re.compile(r"^[A-Z2-7-]{30,}$"), timeout=20000)
+        self.picture(page, "recovery")
+        page.get_by_role("button", name="I have stored it").click()
+        expect(page.get_by_text("Home Vault is ready")).to_be_visible()
+        self.picture(page, "ready")
+        page.close()
+
+    def same_keys_as_the_app(self):
+        """The same numbers as in crates/core/src/link.rs."""
+        page = self.own("setup.html")
+        keys = page.evaluate("""async code => {
+            const { bytesOfCode, keysOfCode } = await import("./link.js");
+            const keys = await keysOfCode(bytesOfCode(code), true);
+            const hex = async key => [...new Uint8Array(await crypto.subtle.exportKey("raw", key))]
+                .map(byte => byte.toString(16).padStart(2, "0")).join("");
+            return [keys.id, await hex(keys.toApp), await hex(keys.toBrowser)];
+        }""", "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567")
+        assert keys == [
+            "abcf56b2209a5e9f",
+            "70062182c3a94ffbe62fdc7e5fe3b5ce93c6a764d8a9840195153a90d612728f",
+            "aeb416ad0063536c2637c17b6bc966cd756324af101dce6eea2c383a4a2644bd",
+        ], keys
+        page.close()
+
+    def save_login(self):
+        page = self.context.new_page()
+        page.goto(self.site)
+        page.locator("[name=user]").fill("ann@example.com")
+        page.locator("[name=password]").fill("first password")
+        page.get_by_role("button", name="Log in").click()
+        page.wait_for_url("**/welcome*")
+        bar = page.get_by_role("dialog", name="Save this login for localhost?")
+        expect(bar).to_be_visible()
+        time.sleep(0.4)
+        self.picture(page, "save")
+        bar.get_by_role("button", name="Save").click()
+        expect(page.get_by_role("status")).to_contain_text("Home Vault: Saved")
+        page.close()
+
+    def fill_login(self, path):
+        page = self.context.new_page()
+        page.goto(self.site + path)
+        marks = page.get_by_role("button", name="accounts for this site")
+        expect(marks).to_have_count(3)
+        marks.nth(1).click()
+        row = page.get_by_role("button", name="ann@example.com")
+        row.wait_for()
+        # A page cannot press it.
+        page.evaluate("document.querySelector('home-vault').shadowRoot.querySelector('.card button').click()")
+        assert page.locator("[name=password]").input_value() == ""
+        time.sleep(0.4)
+        self.picture(page, "list" + path.replace("/", "-"))
+        row.click()
+        expect(page.locator("[name=password]")).to_have_value("first password")
+        expect(page.locator("[name=user]")).to_have_value("ann@example.com")
+        expect(page.get_by_role("status")).to_contain_text("Filled in")
+        self.picture(page, "filled" + path.replace("/", "-"))
+        page.close()
+
+    def fill_code(self):
+        page = self.context.new_page()
+        page.goto(self.site)
+        code = {"type": "fill", "url": self.site, "values": {"code": {"value": "123456"}}}
+        send = "async code => { const [tab] = await chrome.tabs.query({url: code.url + '/*'}); await chrome.tabs.sendMessage(tab.id, code); }"
+        worker = self.context.service_workers[0]
+        page.get_by_role("button", name="accounts for this site").first.wait_for()
+        worker.evaluate(send, code)
+        expect(page.locator("[name=otp]")).to_have_value("123456")
+        # One box for each digit.
+        page.evaluate("document.getElementById('code').remove(); boxes.hidden = false")
+        worker.evaluate(send, code)
+        boxes = page.locator("#boxes input")
+        assert [boxes.nth(at).input_value() for at in range(6)] == list("123456")
+        # Not when the tab went on to another site meanwhile.
+        code["values"]["code"]["value"] = "999999"
+        worker.evaluate(send.replace("tab.id, code", "tab.id, {...code, url: 'https://example.com'}"), code)
+        assert boxes.first.input_value() == "1"
+        page.close()
+
+    def passkeys(self):
+        page = self.context.new_page()
+        page.goto(self.site)
+        create = lambda window: window.get_by_role("button", name="Create passkey").click()
+        log_in = lambda window: window.get_by_role("button", name="Log in").click()
+        made = self.press_in_window(page, "start(create())", create, "passkey-new")
+        assert made.startswith("done"), made
+        assert '"rk":true' in made, made
+        got = self.press_in_window(page, "start(login())", log_in, "passkey-use")
+        assert got == 'done "right"', got
+        # A second one for the same account is not made.
+        page.evaluate("start(create('ann@example.com', {excludeCredentials: [{type: 'public-key', id: known.id}]}))")
+        assert self.out(page).startswith("InvalidStateError"), self.out(page)
+        # Closing the window is a no.
+        got = self.press_in_window(page, "start(login())", lambda window: window.close())
+        assert got.startswith("NotAllowedError"), got
+        # From the list under the field, without a window.
+        page.evaluate("start(login({mediation: 'conditional'}))")
+        time.sleep(0.5)
+        page.get_by_role("button", name="accounts for this site").first.click()
+        row = page.get_by_role("button", name="Passkey")
+        row.wait_for()
+        time.sleep(0.4)
+        self.picture(page, "list-passkey")
+        row.click()
+        assert self.out(page) == 'done "right"', self.out(page)
+        # While locked, the window asks for the master password first.
+        self.tell({"type": "lock"})
+
+        def unlock(window):
+            window.get_by_label("Master password").fill("wrong password")
+            window.get_by_role("button", name="Unlock").click()
+            expect(window.get_by_role("alert")).to_have_text("The master password is wrong", timeout=20000)
+            window.get_by_label("Master password").fill(common.MASTER)
+            window.get_by_role("button", name="Unlock").click()
+            log_in(window)
+
+        got = self.press_in_window(page, "start(login())", unlock, "passkey-locked")
+        assert got == 'done "right"', got
+        page.close()
+
+    def other_sites_get_nothing(self):
+        url = "https://localhost.example.com/"
+        assert self.tell({"type": "logins", "url": url}) == {"items": []}
+        id = self.tell({"type": "logins", "url": self.site})["items"][0]["id"]
+        answer = self.tell({"type": "fill-page", "url": url, "id": id, "tab": 1})
+        assert "another site" in answer["failed"], answer
+
+    def stays_unlocked(self):
+        assert self.tell({"type": "change", "wanted": {"stay": True}}) == {}
+        worker = self.context.service_workers[0]
+        # As after a new start of the browser.
+        worker.evaluate("async () => { await chrome.storage.session.clear(); await chrome.offscreen.closeDocument(); }")
+        assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
+        self.tell({"type": "change", "wanted": {"stay": False}})
+        worker.evaluate("async () => { await chrome.storage.session.clear(); await chrome.offscreen.closeDocument(); }")
+        assert self.tell({"type": "status"}) == {"by": "server", "state": "locked"}
+
+    def popup(self):
+        page = self.own("popup.html")
+        page.set_viewport_size({"width": 360, "height": 420})
+        expect(page.get_by_label("Master password")).to_be_visible()
+        self.picture(page, "popup-locked")
+        page.get_by_label("Master password").fill(common.MASTER)
+        page.keyboard.press("Enter")
+        expect(page.get_by_text("Nothing for this site yet")).to_be_visible(timeout=20000)
+        self.picture(page, "popup-empty")
+        # As if it were over the site.
+        page.add_init_script(
+            "const query = chrome.tabs.query; chrome.tabs.query = async () => [{ id: 1, url: %s }];" % json.dumps(self.site)
+        )
+        page.reload()
+        row = page.get_by_role("button", name="Fill in: ann@example.com")
+        expect(row).to_be_visible()
+        page.get_by_role("button", name="Copy password").click()
+        expect(page.get_by_role("status")).to_have_text("Copied")
+        self.picture(page, "popup")
+        page.get_by_role("button", name="Log out").click()
+        page.get_by_role("button", name="Press again").click()
+        expect(page.get_by_text("Home Vault is not set up yet")).to_be_visible()
+        page.close()
+
+
+def main():
+    pictures = sys.argv[1] if len(sys.argv) > 1 else None
+    scheme = os.environ.get("HOME_VAULT_SCHEME", "light")
+    lang = os.environ.get("HOME_VAULT_LANG", "en-US")
+    with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
+        running, server, invite = common.serve_vault(folder)
+        context = playwright.chromium.launch_persistent_context(
+            f"{folder}/profile",
+            channel="chromium",
+            locale=lang,
+            color_scheme=scheme,
+            args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}"],
+        )
+        context.set_default_timeout(15000)
+        try:
+            if not context.service_workers:
+                context.wait_for_event("serviceworker")
+            test = Test(context, common.serve_site(), pictures)
+            test.set_up(server, invite)
+            for step in (
+                test.same_keys_as_the_app,
+                test.save_login,
+                lambda: test.fill_login("/"),
+                lambda: test.fill_login("/strict"),
+                test.fill_code,
+                test.passkeys,
+                test.other_sites_get_nothing,
+                test.stays_unlocked,
+                test.popup,
+            ):
+                step()
+        finally:
+            context.close()
+            running.terminate()
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()

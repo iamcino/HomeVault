@@ -1,0 +1,153 @@
+// The window under the button in the toolbar.
+
+(() => {
+  const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
+  const view = document.getElementById("window");
+  const status = make("div", { role: "status" });
+  document.documentElement.lang = chrome.i18n.getUILanguage();
+  let tab;
+
+  const say = (message) => (status.textContent = message);
+  const button = (className, words, press) =>
+    make("button", { type: "button", className, textContent: words, onclick: press });
+
+  const header = () => make("header", {}, logo(), make("h1", { textContent: "Home Vault" }));
+
+  const empty = (glyph, title, hint, action) =>
+    make("div", { className: "empty" }, icon(glyph), make("h2", { textContent: title }), make("p", { textContent: hint }), action);
+
+  /** Leaving is not a thing to do by accident. */
+  function leave(words) {
+    let sure = false;
+    const link = button("link", words, async () => {
+      if (!sure) {
+        sure = true;
+        link.textContent = text("sure");
+        return;
+      }
+      await ask({ type: "forget" });
+      refresh();
+    });
+    return link;
+  }
+
+  function footer(by) {
+    if (by === "server") {
+      const lock = button("link", text("lockNow"), async () => {
+        await ask({ type: "lock" });
+        refresh();
+      });
+      return make("footer", {}, lock, leave(text("logout")));
+    }
+    const open = button("link", text("open"), async () => {
+      await ask({ type: "show" });
+      window.close();
+    });
+    return make("footer", {}, open, leave(text("unpair")));
+  }
+
+  async function staying() {
+    const { stay } = await ask({ type: "settings" });
+    const box = make("input", { type: "checkbox", checked: stay });
+    box.addEventListener("change", () => ask({ type: "change", wanted: { stay: box.checked } }));
+    const words = make("div", {}, make("b", { textContent: text("stay") }), make("span", { textContent: text("stayHint") }));
+    return make("div", { className: "group" }, make("label", { className: "pick wraps" }, words, box));
+  }
+
+  function setUp(why = "") {
+    const go = button("wide main", text("setUp"), () => {
+      chrome.tabs.create({ url: "setup.html" });
+      window.close();
+    });
+    view.replaceChildren(header(), empty("lock", text("unpaired"), why, go));
+  }
+
+  const isPage = () => /^https?:/.test(tab?.url ?? "");
+
+  function rowOf(item) {
+    const name = item.username || item.name;
+    const copy = (field) => async () => {
+      const result = await ask({ type: "copy", url: tab.url, id: item.id, field });
+      const why = trouble(result);
+      if (why) return say(why);
+      // The app copies by itself, and clears it again.
+      if (result.copy === undefined) return say(text("copied"));
+      await navigator.clipboard.writeText(result.copy);
+      say(text("copiedShort"));
+    };
+    const pick = make(
+      "button",
+      {
+        type: "button",
+        className: "pick",
+        label: `${text("fill")}: ${name}`,
+        onclick: async () => {
+          const result = await ask({ type: "fill-page", url: tab.url, id: item.id, tab: tab.id });
+          if (result.filled) return window.close();
+          say(result.filled === false ? text("notFilled") : trouble(result));
+        },
+      },
+      icon("person"),
+      make("div", {}, make("b", { textContent: name }), make("span", { textContent: item.username ? item.name : text("noUser") })),
+    );
+    const small = (glyph, key, field) =>
+      make("button", { type: "button", className: "icon", label: text(key, name), onclick: copy(field) }, icon(glyph));
+    return make(
+      "div",
+      { className: "row" },
+      pick,
+      item.totp ? small("history", "copyCode", "code") : null,
+      item.password ? small("copy", "copyPassword", "password") : null,
+    );
+  }
+
+  let shown = 0;
+  async function refresh() {
+    const mine = ++shown;
+    const { state, by, ...rest } = await ask({ type: "status" });
+    if (mine !== shown) return;
+    if (state === "unpaired") return setUp();
+    if (state === "locked" && by === "server") {
+      const form = globalThis.homeVaultUnlock(refresh);
+      view.replaceChildren(header(), form, make("footer", {}, make("span"), leave(text("logout"))));
+      form.querySelector("input").focus();
+      return;
+    }
+    if (state === "locked" || state === "closed") {
+      const act = button("wide main", text(state === "locked" ? "unlock" : "open"), () => ask({ type: "show" }));
+      view.replaceChildren(header(), empty(state === "locked" ? "lock" : "open", text(state), text("lockedHint"), act), footer());
+      // It opens by itself once people unlocked it.
+      const again = async () => {
+        if (mine !== shown) return;
+        const now = await ask({ type: "status" });
+        if (now.state !== state) return refresh();
+        setTimeout(again, 1000);
+      };
+      setTimeout(again, 1000);
+      return;
+    }
+    if (state !== "open") {
+      view.replaceChildren(header(), empty("link", "Home Vault", trouble({ state, ...rest })), footer(by));
+      return;
+    }
+    // This was only opened for unlocking.
+    if (location.hash === "#window") return window.close();
+    const result = isPage() ? await ask({ type: "logins", url: tab.url }) : { items: [] };
+    if (result.state === "unknown") return setUp(text("unknown"));
+    if (!result.items) {
+      view.replaceChildren(header(), empty("dismiss", "Home Vault", trouble(result)), footer(by));
+      return;
+    }
+    const list = result.items.length
+      ? make("div", { className: "group scrolls" }, ...result.items.map(rowOf))
+      : empty("key", text("noneHere"), text("noneHint"));
+    const more = by === "server" ? [await staying()] : [];
+    say("");
+    view.replaceChildren(header(), list, ...more, ...(result.items.length ? [status] : []), footer(by));
+  }
+
+  chrome.tabs.query({ active: true, currentWindow: true }).then(([found]) => {
+    tab = found;
+    refresh();
+  });
+})();
