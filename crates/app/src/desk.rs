@@ -15,6 +15,7 @@ use uuid::Uuid;
 use vault_api::{GivenShare, Use};
 use vault_cli::{
     approve::{self, Reply},
+    connect::{self, App, Folders},
     device_name,
     home::Home,
     now,
@@ -99,6 +100,12 @@ pub enum Cmd {
         browser: bool,
     },
     AddAgent(String),
+    RemoveAgent(String),
+    /// By the id of an AI on this computer.
+    Connect(String),
+    Disconnect(String),
+    /// Looks for AIs again.
+    FindApps,
     Answer {
         request: String,
         reply: String,
@@ -175,6 +182,9 @@ pub struct View {
     pub total: usize,
     pub items: Vec<Row>,
     pub detail: Option<Detail>,
+    /// The AIs on this computer.
+    pub apps: Vec<AppRow>,
+    /// The agents that are none of those.
     pub agents: Vec<AgentRow>,
     pub waiting: Vec<WaitingRow>,
     pub plans: Vec<PlanRow>,
@@ -233,7 +243,16 @@ pub struct ShareRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct AppRow {
+    pub id: String,
+    pub title: String,
+    /// Who it is in the vault, once it is connected.
+    pub agent: Option<AgentRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct AgentRow {
+    pub id: String,
     pub name: String,
     pub items: Vec<String>,
 }
@@ -281,6 +300,10 @@ pub trait Computer {
     fn clear(&mut self, text: &str);
     /// So that browsers find this program.
     fn tell_browsers(&self, home: &Home) -> Result<()>;
+    /// Where the AIs here keep their settings.
+    fn folders(&self) -> Result<Folders> {
+        Folders::here()
+    }
 
     /// Whether Windows Hello is set up here.
     fn can_hello(&self) -> bool {
@@ -322,6 +345,8 @@ pub struct Desk {
     /// What Windows has in its list now.
     listed: Option<Vec<Listed>>,
     asked: Option<passkeys::Asked>,
+    /// The AIs on this computer, and which agent each one is.
+    apps: Vec<(App, Option<Uuid>)>,
 }
 
 struct Open {
@@ -350,6 +375,7 @@ impl Desk {
             offered: computer.offered(),
             listed: None,
             asked: None,
+            apps: Vec::new(),
             computer,
             settings: settings.unwrap_or_default(),
             open: None,
@@ -476,7 +502,42 @@ impl Desk {
                 let settings = serde_json::to_vec(&self.settings)?;
                 std::fs::write(self.home.path("app.json"), settings)?;
             }
-            Cmd::Refresh => self.opened()?.fetch()?,
+            Cmd::Refresh => {
+                self.find_apps();
+                self.opened()?.fetch()?;
+            }
+            Cmd::FindApps => self.find_apps(),
+            Cmd::Connect(id) => {
+                let app = App::parse(&id).ok_or("there is no such app")?;
+                let (home, folders) = (self.home.clone(), self.computer.folders()?);
+                let session = self.session.clone().ok_or("this device is not logged in")?;
+                let open = self.opened()?;
+                let (server, owner) = (&session.server, &session.name);
+                connect::connect(&home, &folders, server, owner, &open.vault, app)?;
+                open.fetch()?;
+                self.find_apps();
+                let title = app.title();
+                return Ok(vec![Update::Done(Text(
+                    format!("Đã kết nối. Hãy mở lại {title} để dùng"),
+                    format!("Connected. Start {title} again to use it"),
+                ))]);
+            }
+            Cmd::Disconnect(id) => {
+                let app = App::parse(&id).ok_or("there is no such app")?;
+                let (home, folders) = (self.home.clone(), self.computer.folders()?);
+                let open = self.opened()?;
+                let done = connect::disconnect(&home, &folders, &open.vault, app);
+                open.fetch()?;
+                self.find_apps();
+                done?;
+                return Ok(vec![Update::Done(text("Đã ngắt kết nối", "Disconnected"))]);
+            }
+            Cmd::RemoveAgent(id) => {
+                let open = self.opened()?;
+                open.vault.remove_agent(id.parse()?)?;
+                open.fetch()?;
+                return Ok(vec![Update::Done(text("Đã xóa agent", "Agent removed"))]);
+            }
             Cmd::Search(query) => self.opened()?.query = query,
             Cmd::Select(id) => {
                 let open = self.opened()?;
@@ -581,6 +642,21 @@ impl Desk {
         Ok(Vec::new())
     }
 
+    fn find_apps(&mut self) {
+        // Without a home folder there is nothing to find.
+        let Ok(folders) = self.computer.folders() else {
+            return;
+        };
+        if let Ok(program) = std::env::current_exe() {
+            folders.repair(&program);
+        }
+        self.apps = App::ALL
+            .into_iter()
+            .filter(|app| folders.has(*app))
+            .map(|app| (app, folders.agent(&self.home, app)))
+            .collect();
+    }
+
     fn check_password(&self, password: &str) -> Result<()> {
         let session = self
             .session
@@ -674,6 +750,7 @@ impl Desk {
         open.fetch()?;
         open.look_for_requests(&self.home)?;
         self.open = Some(open);
+        self.find_apps();
         Ok(())
     }
 
@@ -768,7 +845,7 @@ impl Desk {
         }
         if let Some(open) = &self.open {
             view.stage = Stage::Open;
-            open.show(&self.home, &mut view);
+            open.show(&self.home, &self.apps, &mut view);
             let browsers = open.browsers.paired.iter();
             view.browsers = browsers
                 .map(|one| BrowserRow {
@@ -871,7 +948,7 @@ impl Open {
         Ok(true)
     }
 
-    fn show(&self, home: &Home, view: &mut View) {
+    fn show(&self, home: &Home, apps: &[(App, Option<Uuid>)], view: &mut View) {
         let words: Vec<_> = self
             .query
             .split_whitespace()
@@ -903,6 +980,7 @@ impl Open {
             .agents
             .iter()
             .map(|agent| AgentRow {
+                id: agent.account.to_string(),
                 name: plain(&agent.name),
                 items: self
                     .shares
@@ -912,6 +990,18 @@ impl Open {
                     .collect(),
             })
             .collect();
+        for (app, account) in apps {
+            let account = account.map(|account| account.to_string());
+            let at = view
+                .agents
+                .iter()
+                .position(|one| Some(&one.id) == account.as_ref());
+            view.apps.push(AppRow {
+                id: app.id().into(),
+                title: app.title().into(),
+                agent: at.map(|at| view.agents.remove(at)),
+            });
+        }
         let agent = |id: &Uuid| {
             let known = self.agents.iter().find(|agent| agent.account == *id);
             known.map_or_else(|| "?".into(), |agent| plain(&agent.name))
@@ -1093,6 +1183,11 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "Đã đăng xuất ở đây, nhưng máy chủ chưa nhận được",
         ),
         ("the vault is locked", "Kho đang khóa"),
+        (
+            "cannot change",
+            "Không sửa được tệp cấu hình của AI này. Tệp vẫn nguyên như cũ",
+        ),
+        ("is already connected", "AI này đã được kết nối"),
         (
             "this device is not logged in",
             "Thiết bị này chưa đăng nhập",

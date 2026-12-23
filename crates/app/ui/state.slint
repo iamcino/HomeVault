@@ -8,7 +8,9 @@ export struct Words { vi: string, en: string }
 export struct ItemRow { id: string, name: string, about: string, initial: string }
 export struct FieldRow { key: string, label: Words, value: string, secret: bool }
 export struct ShareRow { agent: string, name: string, how: Sharing, browser: bool }
-export struct AgentRow { name: string, items: string }
+export struct AgentRow { id: string, name: string, items: string }
+// An AI on this computer, and who it is in the vault.
+export struct AppRow { id: string, title: string, connected: bool, agent: AgentRow }
 export struct WaitingRow {
     request: string,
     agent: string,
@@ -57,6 +59,8 @@ export global State {
     in property <string> code;
     in property <int> code-seconds;
     in property <int> code-period: 30;
+    in property <[AppRow]> apps;
+    // Those that are none of the apps.
     in property <[AgentRow]> agents;
     in property <[WaitingRow]> waiting;
     in property <[PlanRow]> plans;
@@ -114,6 +118,10 @@ export global State {
     callback delete();
     callback share(agent: string, how: Sharing, browser: bool);
     callback add-agent(name: string);
+    callback remove-agent(id: string);
+    callback connect-app(id: string);
+    callback disconnect-app(id: string);
+    callback find-apps();
     callback answer(request: string, reply: string, password: string);
     callback pair-browser(password: string);
     callback forget-browser(id: string);

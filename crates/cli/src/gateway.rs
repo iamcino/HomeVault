@@ -2,7 +2,13 @@
 //! speak MCP to this machine, where their keys and all secrets stay: the
 //! gateway uses a secret for them, and never gives one out.
 
-use std::{collections::BTreeMap, io::Read, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Write},
+    net::SocketAddr,
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     body::Bytes,
@@ -31,7 +37,7 @@ use crate::{
     prompt::plain,
     reference::{Field, Reference},
     wire::{self, Answer, Ask, FoundItem, PasskeyUse, What},
-    Error, Result,
+    Error, Result, TICKET,
 };
 
 /// Versions where each request stands alone.
@@ -43,18 +49,30 @@ const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 /// A plan is often made before the owner is awake.
 const PLAN_WAITS: u64 = 12 * 60 * 60;
 
+/// AIs give a local tool a minute or more.
+const ANSWER_HERE: Duration = Duration::from_secs(20);
+
 const SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/hv.py");
 
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_ANSWER: u64 = 200 * 1024;
 
+/// What every agent hears. The rest depends on where it runs.
 const INSTRUCTIONS: &str = "Uses the passwords, API keys and one-time codes that the owner shared \
 with you, without showing them to you. Start with find. For work with several uses, ask once with plan. Every use needs a purpose, in words the \
 owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
 pending, call status with that request_id every 10 seconds, less often after a minute. After a timeout or error, also call \
 status first, and never repeat a request under a new request_id unless you know that it did not \
-happen. To log in to a website, do not ask for a password: hv.py login does it in your own \
-browser, as the home-vault-gateway skill says. With a shell, hv.py can do all of this. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
+happen. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
+
+const ELSEWHERE: &str =
+    "To log in to a website, do not ask for a password: hv.py login does it in \
+your own browser, as the home-vault-gateway skill says. With a shell, hv.py can do all of this.";
+
+const HERE: &str =
+    "To log in to a website, use a browser where the owner is logged in, or let the \
+owner log in with the Home Vault extension. For a one-time code, use totp. The owner answers what \
+needs approval in the Home Vault app, or with hv approve.";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -73,6 +91,7 @@ struct Gateway {
     jobs: Arc<Jobs>,
     /// Apart from the others, so that no tool can show an agent a password.
     logins: Arc<Jobs>,
+    instructions: String,
 }
 
 pub fn run(home: Home, args: Args) -> Result<()> {
@@ -83,15 +102,9 @@ pub fn run(home: Home, args: Args) -> Result<()> {
                 .into(),
         );
     }
-    let jobs = |once| {
-        let answer_after = Duration::from_secs(args.answer_after);
-        Arc::new(Jobs::new(home.clone(), answer_after, once))
-    };
-    let gateway = Arc::new(Gateway {
-        jobs: jobs(false),
-        logins: jobs(true),
-        home,
-    });
+    let answer_after = Duration::from_secs(args.answer_after);
+    let instructions = format!("{INSTRUCTIONS} {ELSEWHERE}");
+    let gateway = Arc::new(Gateway::new(home, answer_after, instructions));
     let router = Router::new()
         .route("/mcp", post(serve))
         .route("/login", post(login))
@@ -113,12 +126,52 @@ pub fn run(home: Home, args: Args) -> Result<()> {
     })
 }
 
+/// The same for one agent on this machine, over standard input and output:
+/// one message on each line. The AI starts it, so it runs as long as the AI.
+pub fn serve_here(home: Home) -> Result<()> {
+    let ticket = std::env::var(TICKET).map_err(|_| format!("{TICKET} is not set"))?;
+    let code = Code::parse(&ticket).map_err(|_| format!("{TICKET} is not a ticket"))?;
+    let name = plain(home.agent(&code)?.name());
+    let instructions = format!(
+        "You are {name} in the owner's Home Vault, and see only what is shared with {name}. \
+         {INSTRUCTIONS} {HERE}"
+    );
+    let caller = Caller {
+        ticket,
+        id: code.proof(Purpose::AgentTicket),
+    };
+    let gateway = Gateway::new(home, ANSWER_HERE, instructions);
+    let answer = |line: &str| {
+        let message = gateway.answer(&caller, None, line.as_bytes());
+        if let Some((_, message)) = message {
+            let mut out = std::io::stdout().lock();
+            // When nobody reads any more, the input ends too.
+            let _ = writeln!(out, "{message}").and_then(|()| out.flush());
+        }
+    };
+    std::thread::scope(|scope| {
+        for line in std::io::stdin().lines() {
+            let line = line?;
+            if !line.trim().is_empty() {
+                // One that waits for the owner must not hold up the others.
+                scope.spawn(move || answer(&line));
+            }
+        }
+        Ok(())
+    })
+}
+
 type Shared = State<Arc<Gateway>>;
 
 async fn serve(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
-    for_agent(gateway, headers, move |gateway, caller, headers| {
-        gateway.answer(caller, headers, &body)
-    })
+    for_agent(
+        gateway,
+        headers,
+        move |gateway, caller, headers| match gateway.answer(caller, Some(headers), &body) {
+            Some((status, message)) => json_reply(status, &message),
+            None => StatusCode::ACCEPTED.into_response(),
+        },
+    )
     .await
 }
 
@@ -216,21 +269,39 @@ struct Caller {
 }
 
 impl Gateway {
-    fn answer(&self, caller: &Caller, headers: &HeaderMap, body: &[u8]) -> Response {
+    fn new(home: Home, answer_after: Duration, instructions: String) -> Self {
+        let jobs = |once| Arc::new(Jobs::new(home.clone(), answer_after, once));
+        Self {
+            jobs: jobs(false),
+            logins: jobs(true),
+            home,
+            instructions,
+        }
+    }
+
+    /// Nothing for a notification. Over HTTP, the headers have to fit.
+    fn answer(
+        &self,
+        caller: &Caller,
+        headers: Option<&HeaderMap>,
+        body: &[u8],
+    ) -> Option<(StatusCode, Value)> {
         let Ok(message) = serde_json::from_slice::<Value>(body) else {
             let refusal = Refusal::new(StatusCode::BAD_REQUEST, -32700, "this is not JSON");
-            return reply(Value::Null, Err(refusal));
+            return Some(reply(Value::Null, Err(refusal)));
         };
         let id = message["id"].clone();
         let Some(method) = message["method"].as_str() else {
             let why = "send one JSON-RPC request";
-            return reply(id, Err(Refusal::new(StatusCode::BAD_REQUEST, -32600, why)));
+            let refusal = Refusal::new(StatusCode::BAD_REQUEST, -32600, why);
+            return Some(reply(id, Err(refusal)));
         };
         if id.is_null() {
             // A notification. None of them needs anything done.
-            return StatusCode::ACCEPTED.into_response();
+            return None;
         }
-        reply(id, self.method(caller, headers, method, &message["params"]))
+        let result = self.method(caller, headers, method, &message["params"]);
+        Some(reply(id, result))
     }
 
     fn caller(&self, headers: &HeaderMap) -> Option<Caller> {
@@ -251,7 +322,7 @@ impl Gateway {
     fn method(
         &self,
         caller: &Caller,
-        headers: &HeaderMap,
+        headers: Option<&HeaderMap>,
         method: &str,
         params: &Value,
     ) -> std::result::Result<Value, Refusal> {
@@ -264,14 +335,14 @@ impl Gateway {
                     "protocolVersion": version.unwrap_or(&LEGACY[0]),
                     "capabilities": { "tools": {} },
                     "serverInfo": server_info(),
-                    "instructions": INSTRUCTIONS,
+                    "instructions": self.instructions,
                 })
             }
             "ping" if !modern => json!({}),
             "server/discover" if modern => json!({
                 "supportedVersions": supported(),
                 "capabilities": { "tools": {} },
-                "instructions": INSTRUCTIONS,
+                "instructions": self.instructions,
                 "ttlMs": 3_600_000,
                 "cacheScope": "private",
             }),
@@ -1122,11 +1193,11 @@ fn server_info() -> Value {
 /// Tells the two generations of MCP apart, and checks what the newer one
 /// demands: that the headers say the same as the body.
 fn is_modern(
-    headers: &HeaderMap,
+    headers: Option<&HeaderMap>,
     method: &str,
     params: &Value,
 ) -> std::result::Result<bool, Refusal> {
-    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let header = |name: &str| headers?.get(name).and_then(|value| value.to_str().ok());
     let stated = header("mcp-protocol-version");
     let version = match (params["_meta"][VERSION_KEY].as_str(), stated) {
         (Some(version), _) => version,
@@ -1146,6 +1217,9 @@ fn is_modern(
         );
         refusal.3 = json!({ "supported": supported(), "requested": version });
         return Err(refusal);
+    }
+    if headers.is_none() {
+        return Ok(true);
     }
     if stated != Some(version) {
         return Err(mismatch("MCP-Protocol-Version is missing or different"));
@@ -1184,8 +1258,8 @@ fn json_reply(status: StatusCode, value: &Value) -> Response {
     (status, kind, value.to_string()).into_response()
 }
 
-fn reply(id: Value, result: std::result::Result<Value, Refusal>) -> Response {
-    let (status, message) = match result {
+fn reply(id: Value, result: std::result::Result<Value, Refusal>) -> (StatusCode, Value) {
+    match result {
         Ok(result) => (
             StatusCode::OK,
             json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -1200,6 +1274,5 @@ fn reply(id: Value, result: std::result::Result<Value, Refusal>) -> Response {
                 json!({ "jsonrpc": "2.0", "id": id, "error": error }),
             )
         }
-    };
-    json_reply(status, &message)
+    }
 }

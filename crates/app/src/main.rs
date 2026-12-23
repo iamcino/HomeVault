@@ -19,7 +19,7 @@ use std::{
 };
 
 use slint::ComponentHandle;
-use vault_cli::{broker, home::Home, Result};
+use vault_cli::{broker, gateway, home::Home, Result};
 
 use desk::{Cmd, Computer, Desk};
 use show::*;
@@ -30,6 +30,10 @@ fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "broker") {
         return broker::run(home, true);
+    }
+    // An AI that is connected starts it to reach its vault.
+    if args.first().is_some_and(|arg| arg == "mcp") {
+        return gateway::serve_here(home);
     }
     if host::is_wanted(&args) {
         return host::run(&home);

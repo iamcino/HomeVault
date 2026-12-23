@@ -2,7 +2,7 @@ import {
     Theme, Lang, Fluent, Icon, Page, PageHeader, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
     EmptyState, GlassSurface, NoticeStrip, NoticeKind,
 } from "@cino-ui";
-import { State, WaitingRow } from "state.slint";
+import { State, WaitingRow, AgentRow } from "state.slint";
 import { SecretField, Labelled } from "parts.slint";
 
 component Request {
@@ -109,6 +109,11 @@ export component Agents {
     horizontal-stretch: 1;
     vertical-stretch: 1;
     callback add();
+    callback remove(agent: AgentRow, app: string, title: string);
+    init => { State.find-apps(); }
+    pure function may-use(items: string) -> string {
+        return items != "" ? Lang.t("Được dùng: ", "May use: ") + items : Lang.t("Chưa được chia sẻ mục nào", "Nothing is shared with it yet");
+    }
     VerticalLayout {
         PageHeader {
             title: "Agent";
@@ -132,17 +137,46 @@ export component Agents {
                     }
                 }
             }
+            if State.apps.length > 0: GroupBox {
+                title: Lang.t("AI trên máy này", "AIs on this computer");
+                for app[at] in State.apps: VerticalLayout {
+                    if at > 0: RowSeparator { }
+                    Row {
+                        title: app.title;
+                        subtitle: app.connected ? Lang.t("Đã kết nối với tên ", "Connected as ") + app.agent.name + ". " + root.may-use(app.agent.items)
+                            : Lang.t("Chưa kết nối", "Not connected");
+                        if app.connected: PillButton {
+                            text: Lang.t("Ngắt kết nối", "Disconnect");
+                            accessible-label: self.text + " " + app.title;
+                            enabled: !State.busy;
+                            clicked => { root.remove(app.agent, app.id, app.title); }
+                        }
+                        if !app.connected: PillButton {
+                            text: Lang.t("Kết nối", "Connect");
+                            accessible-label: self.text + " " + app.title;
+                            enabled: !State.busy;
+                            clicked => { State.busy = true; State.error = ""; State.connect-app(app.id); }
+                        }
+                    }
+                }
+            }
             if State.agents.length > 0: GroupBox {
-                title: Lang.t("Agent của bạn", "Your agents");
+                title: Lang.t("Agent khác", "Other agents");
                 for agent[at] in State.agents: VerticalLayout {
                     if at > 0: RowSeparator { }
                     Row {
                         title: agent.name;
-                        subtitle: agent.items != "" ? agent.items : Lang.t("Chưa được chia sẻ mục nào", "Nothing is shared with it yet");
+                        subtitle: root.may-use(agent.items);
+                        PillButton {
+                            text: Lang.t("Xóa", "Remove");
+                            accessible-label: self.text + " " + agent.name;
+                            enabled: !State.busy;
+                            clicked => { root.remove(agent, "", ""); }
+                        }
                     }
                 }
             }
-            if State.agents.length == 0: EmptyState {
+            if State.agents.length == 0 && State.apps.length == 0: EmptyState {
                 icon: Fluent.apps;
                 title: Lang.t("Chưa có agent nào", "No agents yet");
                 body: Lang.t("Thêm một agent, rồi mở một mục để chọn agent nào được dùng.", "Add an agent, then open an item to choose who may use it.");

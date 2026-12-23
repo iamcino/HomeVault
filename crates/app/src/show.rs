@@ -117,6 +117,10 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         browser,
     });
     on!(on_add_agent, |name| Cmd::AddAgent(name.into()));
+    on!(on_remove_agent, |id| Cmd::RemoveAgent(id.into()));
+    on!(on_connect_app, |id| Cmd::Connect(id.into()));
+    on!(on_disconnect_app, |id| Cmd::Disconnect(id.into()));
+    on!(on_find_apps, || Cmd::FindApps);
     on!(on_answer, |request, reply, password| Cmd::Answer {
         request: request.into(),
         reply: reply.into(),
@@ -254,9 +258,16 @@ fn show(state: &State, view: View) {
     set(
         &state.get_agents(),
         |new| state.set_agents(new),
-        rows(view.agents, |one| AgentRow {
-            name: one.name.into(),
-            items: one.items.join(", ").into(),
+        rows(view.agents, agent),
+    );
+    set(
+        &state.get_apps(),
+        |new| state.set_apps(new),
+        rows(view.apps, |one| AppRow {
+            id: one.id.into(),
+            title: one.title.into(),
+            connected: one.agent.is_some(),
+            agent: one.agent.map(agent).unwrap_or_default(),
         }),
     );
     set(
@@ -338,6 +349,14 @@ fn item(row: desk::Row) -> ItemRow {
         initial: first.into(),
         name: row.name.into(),
         about: row.about.into(),
+    }
+}
+
+fn agent(one: desk::AgentRow) -> AgentRow {
+    AgentRow {
+        id: one.id.into(),
+        name: one.name.into(),
+        items: one.items.join(", ").into(),
     }
 }
 

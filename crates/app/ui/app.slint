@@ -3,7 +3,7 @@ import {
     AppearanceGroup, Dialog, DialogFrame, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Segmented, Toast, LinkText,
 } from "@cino-ui";
-import { State, Stage, Draft, Offered } from "state.slint";
+import { State, Stage, Draft, Offered, AgentRow } from "state.slint";
 import { SecretField, LongField, Labelled } from "parts.slint";
 import { Welcome } from "welcome.slint";
 import { Items } from "items.slint";
@@ -347,12 +347,16 @@ export component AppWindow inherits Window {
     function colours() { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
     property <bool> deleting;
     property <bool> adding-agent;
+    // The agent to remove, and its app when it is connected.
+    property <AgentRow> leaving;
+    property <string> leaving-app;
+    property <string> leaving-title;
     property <bool> pairing;
     property <bool> has-code: State.pairing != "";
     changed has-code => { root.pairing = false; }
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
-    changed open => { root.deleting = false; root.adding-agent = false; root.pairing = false; State.form-open = false; }
+    changed open => { root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; State.form-open = false; }
 
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -376,7 +380,14 @@ export component AppWindow inherits Window {
             ];
             footer-items: [{ text: Lang.t("Cài đặt", "Settings"), icon: Fluent.settings, selected-icon: Fluent.settings-filled }];
             if root.page == 0: Items { ask-delete => { root.deleting = true; } }
-            if root.page == 1: Agents { add => { root.adding-agent = true; } }
+            if root.page == 1: Agents {
+                add => { root.adding-agent = true; }
+                remove(agent, app, title) => {
+                    root.leaving = agent;
+                    root.leaving-app = app;
+                    root.leaving-title = title;
+                }
+            }
             if root.page == 2: Settings { pair => { State.error = ""; root.pairing = true; } }
         }
     }
@@ -414,6 +425,20 @@ export component AppWindow inherits Window {
         value: "HV_AGENT=" + State.ticket;
         close: Lang.t("Xong", "Done");
         closed => { State.ticket = ""; }
+    }
+    if root.leaving.id != "": Dialog {
+        heading: root.leaving-app != "" ? Lang.t("Ngắt kết nối " + root.leaving-title + "?", "Disconnect " + root.leaving-title + "?")
+            : Lang.t("Xóa agent " + root.leaving.name + "?", "Remove agent " + root.leaving.name + "?");
+        body: Lang.t("Tài khoản " + root.leaving.name + " và mọi quyền đã chia sẻ cho nó sẽ bị xóa. Các mục trong kho vẫn còn.", "The account " + root.leaving.name + " and everything that was shared with it go away. Your items stay.");
+        buttons: [Lang.t("Hủy", "Cancel"), root.leaving-app != "" ? Lang.t("Ngắt kết nối", "Disconnect") : Lang.t("Xóa", "Remove")];
+        answered(at) => {
+            if (at == 1) {
+                State.busy = true;
+                State.error = "";
+                if (root.leaving-app != "") { State.disconnect-app(root.leaving-app); } else { State.remove-agent(root.leaving.id); }
+            }
+            root.leaving = { id: "", name: "", items: "" };
+        }
     }
     if root.deleting: Dialog {
         heading: Lang.t("Xóa " + State.detail.name + "?", "Delete " + State.detail.name + "?");

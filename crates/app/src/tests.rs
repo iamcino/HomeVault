@@ -18,6 +18,7 @@ use slint::{ComponentHandle, Model};
 use uuid::Uuid;
 use vault_cli::{
     broker,
+    connect::Folders,
     home::Home,
     wire::{self, Answer, Ask, What},
     Result,
@@ -53,6 +54,8 @@ struct Fake {
     here: Cell<bool>,
     asked: Cell<u32>,
     listed: RefCell<Vec<Listed>>,
+    /// Where the AIs of this computer would be.
+    apps: RefCell<PathBuf>,
 }
 
 struct Copied(Rc<Fake>);
@@ -99,6 +102,9 @@ impl Computer for Copied {
     }
     fn tell_browsers(&self, _: &Home) -> Result<()> {
         Ok(())
+    }
+    fn folders(&self) -> Result<Folders> {
+        Ok(Folders::at(&self.0.apps.borrow()))
     }
 }
 
@@ -157,7 +163,8 @@ impl App {
         let queue = sent.clone();
         show::connect(&ui, move |cmd| queue.borrow_mut().push(cmd));
         ui.show().unwrap();
-        let computer = Rc::default();
+        let computer: Rc<Fake> = Rc::default();
+        computer.apps.replace(folder.join("apps"));
         let mut app = Self {
             desk: Desk::new(home.clone(), Box::new(Copied(Rc::clone(&computer)))),
             ui,
@@ -435,6 +442,65 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.shot("delete");
     app.click("Delete");
     assert_eq!(app.state().get_total(), 1);
+}
+
+#[test]
+fn an_ai_on_this_computer_is_connected_with_one_button() {
+    let mut app = App::new();
+    let apps = app.folder.join("apps");
+    for folder in [".claude", ".codex", ".config/opencode", "config/Claude"] {
+        std::fs::create_dir_all(apps.join(folder)).unwrap();
+    }
+    app.register();
+    app.add("GitHub", "cino", "s3cret-of-github", "");
+    app.click("Agent");
+    assert_eq!(app.state().get_apps().row_count(), 4);
+    app.shot("apps");
+    let settings = apps.join("config/Claude/claude_desktop_config.json");
+    std::fs::write(&settings, "{ broken").unwrap();
+    app.click("Connect Claude Desktop");
+    assert!(app.state().get_error().contains("Cannot change"));
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{ broken");
+    std::fs::remove_file(&settings).unwrap();
+    app.click("Connect Claude Desktop");
+    assert_eq!(app.state().get_error(), "");
+    let row = |app: &App| app.state().get_apps().row_data(1).unwrap();
+    assert_eq!(row(&app).agent.name, "claude-desktop");
+    assert_eq!(
+        app.state().get_agents().row_count(),
+        0,
+        "it is not there twice"
+    );
+
+    app.click("Passwords");
+    app.click("GitHub");
+    app.click("Ask");
+    app.click("Agent");
+    assert_eq!(row(&app).agent.items, "GitHub");
+    app.shot("connected");
+    let text = std::fs::read_to_string(&settings).unwrap();
+    let text: Value = serde_json::from_str(&text).unwrap();
+    let entry = &text["mcpServers"]["home-vault"];
+    let ticket = entry["env"]["HV_AGENT"].as_str().unwrap().to_string();
+    let find = Ask::Known { ticket };
+    assert!(wire::ask(&app.home, find, || {}).is_ok());
+
+    app.click("Disconnect Claude Desktop");
+    app.shot("disconnect");
+    app.click("Disconnect");
+    assert!(!row(&app).connected);
+    assert!(!std::fs::read_to_string(&settings)
+        .unwrap()
+        .contains("home-vault"));
+
+    // One that was added by hand can be removed as well.
+    app.click("Add agent");
+    app.write("Agent name", "muse");
+    app.click("Add");
+    app.click("Done");
+    app.click("Remove muse");
+    app.click("Remove");
+    assert_eq!(app.state().get_agents().row_count(), 0);
 }
 
 #[test]

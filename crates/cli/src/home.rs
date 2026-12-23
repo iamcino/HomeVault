@@ -96,6 +96,13 @@ impl Home {
         Ok(serde_json::from_slice(&plain)?)
     }
 
+    pub fn forget_agent(&self, ticket: &Code) -> Result<()> {
+        match fs::remove_file(self.agent_file(ticket)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
+
     fn agent_file(&self, ticket: &Code) -> PathBuf {
         let name = HEXLOWER.encode(&ticket.proof(Purpose::AgentTicket));
         self.path("agents").join(name)
@@ -157,7 +164,7 @@ fn private_options() -> fs::OpenOptions {
 }
 
 /// Never leaves a half-written file behind.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let new = path.with_extension(format!("{}.new", std::process::id()));
     let mut file = private_options().write(true).create_new(true).open(&new)?;
     io::Write::write_all(&mut file, bytes)?;

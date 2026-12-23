@@ -16,6 +16,7 @@ use vault_core::{
 
 use crate::{
     approve::{self, Reply},
+    connect::{self, App, Folders},
     device_name,
     home::{Home, SavedPlan},
     now,
@@ -107,6 +108,10 @@ pub enum AgentCommand {
         #[arg(long)]
         elsewhere: bool,
     },
+    /// Give an AI on this machine an account, and write it into its settings
+    Connect { app: App },
+    /// Delete that account, and what was written
+    Disconnect { app: App },
     /// Set up an existing agent again. Where it was before, it stops working
     Move {
         name: String,
@@ -241,6 +246,20 @@ impl Owner {
                 let session = self.home.session()?;
                 let code = self.vault()?.add_agent(&name)?;
                 self.set_up(&session.server, &code, elsewhere)
+            }
+            AgentCommand::Connect { app } => {
+                let session = self.home.session()?;
+                let (vault, folders) = (self.vault()?, Folders::here()?);
+                let (server, owner) = (&session.server, &session.name);
+                let name = connect::connect(&self.home, &folders, server, owner, &vault, app)?;
+                println!("{} is connected as {}.", app.title(), plain(&name));
+                println!("Start it again, and share items with: hv share ITEM {name}");
+                Ok(())
+            }
+            AgentCommand::Disconnect { app } => {
+                connect::disconnect(&self.home, &Folders::here()?, &self.vault()?, app)?;
+                println!("{} is disconnected.", app.title());
+                Ok(())
             }
             AgentCommand::Move { name, elsewhere } => {
                 let session = self.home.session()?;

@@ -171,6 +171,11 @@ impl Broker {
 
     fn answer(&self, ask: Ask, on_asking: impl FnMut() -> Result<()>) -> Result<Answer> {
         match ask {
+            Ask::Forget { ticket } => {
+                let id = Code::parse(&ticket)?.proof(Purpose::AgentTicket);
+                lock(&self.agents).remove(&id);
+                Ok(Answer::Done)
+            }
             Ask::Known { ticket } => self.agent(&ticket).map(|_| Answer::Done),
             Ask::Item { ticket, item } => {
                 let agent = self.agent(&ticket)?;

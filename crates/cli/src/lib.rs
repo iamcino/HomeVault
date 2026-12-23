@@ -4,7 +4,8 @@
 mod agent;
 pub mod approve;
 pub mod broker;
-mod gateway;
+pub mod connect;
+pub mod gateway;
 mod guide;
 pub mod home;
 mod jobs;
@@ -47,6 +48,9 @@ enum Command {
     Run(agent::Run),
     /// Agent: print a one-time code
     Totp(agent::Totp),
+    /// Agent: speak MCP on standard input and output. `hv agent connect` sets
+    /// this up
+    Mcp,
     /// Agent: how to use all this. Read it first
     Guide {
         /// Save it as a skill for the agents of this user instead, so that
@@ -125,6 +129,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Find(find) => return agent::find(&home, find),
         Command::Run(run) => return agent::run(&home, run),
         Command::Totp(totp) => return agent::totp(&home, totp),
+        Command::Mcp => {
+            gateway::serve_here(home)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Command::Broker(args) => {
             match args.stop {
                 true => wire::stop(&home)?,
@@ -160,6 +168,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         | Command::Find(_)
         | Command::Run(_)
         | Command::Totp(_)
+        | Command::Mcp
         | Command::Broker(_) => {
             unreachable!("handled above")
         }

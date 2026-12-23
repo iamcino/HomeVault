@@ -59,6 +59,15 @@ Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, k�
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.
 
+### Kết nối AI trên máy
+
+Mở trang Agent. App tự tìm Claude Code, Claude Desktop, Google Antigravity (agy), Codex và OpenCode đã có trên máy. Bấm "Kết nối" ở AI bạn muốn, mở lại AI đó, rồi mở một mục trong kho để chọn nó được dùng. Không cần gõ lệnh.
+
+- Mỗi AI có tài khoản và khóa riêng, ghi trong cấu hình của chính nó. Vì vậy Claude Code luôn là `claude-code`, còn agy luôn là `agy`. Agent không phải tự chọn tài khoản.
+- Agent chỉ thấy mục bạn chia sẻ, kèm tên đăng nhập. Nếu hai mục cùng hợp, nó được dặn phải hỏi bạn.
+- Agent tìm mục, lấy mã 2FA và gọi API qua Home Vault, không nhận mật khẩu. Để chạy lệnh có bí mật trong terminal, dùng `hv run` như ở phần dưới.
+- App chỉ thêm mục `home-vault` vào tệp cấu hình của AI. "Ngắt kết nối" gỡ mục đó và xóa tài khoản của agent.
+
 ## Dùng extension
 
 Extension điền mật khẩu, mã 2FA, lưu đăng nhập mới, tạo và dùng passkey. Có server thì chỉ cần extension: nó đăng nhập thẳng vào server và mở kho ngay trong trình duyệt, không cần cài app.
@@ -97,7 +106,9 @@ hv list
 
 ### Cho AI agent
 
-Mỗi agent có tài khoản và khóa riêng, và chỉ thấy những mục bạn chia sẻ. Bạn cài một lần cho mỗi agent:
+Trên máy không có màn hình, `hv agent connect claude-code` làm như nút "Kết nối" trong app. `hv agent connect --help` liệt kê các AI được hỗ trợ.
+
+Mỗi agent có tài khoản và khóa riêng, và chỉ thấy những mục bạn chia sẻ. Với agent khác, bạn cài một lần cho mỗi agent:
 
 ```sh
 hv agent add claude            # in ra biến HV_AGENT, đặt cho riêng agent này
