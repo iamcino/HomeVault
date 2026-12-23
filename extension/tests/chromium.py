@@ -215,6 +215,88 @@ class Test:
         worker.evaluate("async () => { await chrome.storage.session.clear(); await chrome.offscreen.closeDocument(); }")
         assert self.tell({"type": "status"}) == {"by": "server", "state": "locked"}
 
+    def vault_page(self):
+        page = self.own("vault.html")
+        page.set_viewport_size({"width": 1100, "height": 720})
+        status = page.get_by_role("status")
+        page.locator(".pick").first.click()
+        # Secrets are not on the page before they are asked for.
+        password = page.locator("div.field").filter(has=page.get_by_text("Password", exact=True))
+        expect(password).to_contain_text("••••")
+        password.get_by_role("button", name="Show").click()
+        expect(password).not_to_contain_text("••••")
+        password.get_by_role("button", name="Copy Password").click()
+        expect(status).to_have_text("Copied")
+
+        page.get_by_role("button", name="Add item").first.click()
+        page.get_by_label("Name", exact=True).fill("Router")
+        page.get_by_label("User name").fill("admin")
+        page.get_by_role("button", name="Create a strong password").click()
+        expect(page.get_by_label("Password", exact=True)).to_have_value(re.compile(".{16,}"))
+        page.get_by_label("One-time code setup").fill("not a code!")
+        page.get_by_label("Website").fill("https://router.example")
+        page.get_by_role("button", name="Save").click()
+        expect(status).to_have_text("This is not a one-time code setup")
+        page.get_by_label("One-time code setup").fill("JBSWY3DPEHPK3PXP")
+        page.get_by_role("button", name="Save").click()
+        expect(page.get_by_role("heading", name="Router")).to_be_visible()
+        expect(page.locator(".code-now")).to_have_text(re.compile(r"^\d{3} \d{3}$"))
+
+        page.get_by_role("button", name="Agents").click()
+        self.picture(page, "vault-no-agents")
+        page.get_by_label("Agent name").fill("Claude")
+        page.get_by_role("button", name="Add agent").click()
+        expect(page.get_by_text("hv agent join --server")).to_be_visible()
+        self.picture(page, "vault-agent-code")
+        page.get_by_role("button", name="Done").click()
+
+        page.get_by_role("button", name="Passwords").click()
+        page.get_by_label("Search the vault").fill("router")
+        expect(page.locator(".pick")).to_have_count(1)
+        page.locator(".pick").click()
+        share = page.get_by_label("claude", exact=True)
+        expect(share).to_have_value("no")
+        share.select_option("ask")
+        browser = page.get_by_label("Log in to websites")
+        expect(browser).to_be_enabled()
+        browser.click()
+        expect(browser).to_be_checked()
+        expect(share).to_have_value("ask")
+        page.get_by_label("Search the vault").fill("")
+        expect(browser).to_be_enabled()
+        self.picture(page, "vault")
+        page.get_by_role("button", name="Edit").click()
+        expect(page.get_by_role("heading", name="Edit")).to_be_visible()
+        self.picture(page, "vault-edit")
+        page.get_by_label("Name", exact=True).fill("Router at home")
+        page.get_by_role("button", name="Save").click()
+        expect(page.get_by_role("heading", name="Router at home")).to_be_visible()
+        page.set_viewport_size({"width": 420, "height": 720})
+        self.picture(page, "vault-narrow")
+        page.set_viewport_size({"width": 1100, "height": 720})
+
+        page.get_by_role("button", name="Agents").click()
+        expect(page.get_by_text("Items it may use: 1")).to_be_visible()
+        self.picture(page, "vault-agents")
+        page.get_by_role("button", name="Delete").click()
+        page.get_by_role("button", name="Press again").click()
+        expect(page.get_by_text("No agents yet")).to_be_visible()
+        page.get_by_role("button", name="Passwords").click()
+        page.locator(".pick").filter(has_text="Router").click()
+        page.get_by_role("button", name="Delete").click()
+        page.get_by_role("button", name="Press again").click()
+        expect(page.get_by_text("Router")).to_have_count(0)
+
+        # Nothing of the vault stays on the page once it is locked.
+        page.get_by_role("button", name="Lock", exact=True).click()
+        password = page.get_by_label("Master password")
+        expect(password).to_be_visible()
+        expect(page.get_by_text("ann@example.com")).to_have_count(0)
+        password.fill(common.MASTER)
+        page.keyboard.press("Enter")
+        expect(page.locator(".pick").first).to_be_visible(timeout=20000)
+        page.close()
+
     def popup(self):
         page = self.own("popup.html")
         page.set_viewport_size({"width": 360, "height": 420})
@@ -267,6 +349,7 @@ def main():
                 test.fill_code,
                 test.passkeys,
                 test.other_sites_get_nothing,
+                test.vault_page,
                 test.stays_unlocked,
                 test.popup,
             ):

@@ -266,5 +266,165 @@
   },
   "stayHint": {
     "message": "Ai dùng được trình duyệt này đều mở được kho."
+  },
+  "openVault": {
+    "message": "Mở kho"
+  },
+  "passwords": {
+    "message": "Mật khẩu"
+  },
+  "agents": {
+    "message": "Agent"
+  },
+  "search": {
+    "message": "Tìm trong kho"
+  },
+  "addItem": {
+    "message": "Thêm mục"
+  },
+  "noItems": {
+    "message": "Kho còn trống"
+  },
+  "noItemsHint": {
+    "message": "Thêm mục đầu tiên, hoặc đăng nhập một trang để Home Vault hỏi lưu."
+  },
+  "noMatch": {
+    "message": "Không tìm thấy mục nào"
+  },
+  "chooseItem": {
+    "message": "Chọn một mục để xem"
+  },
+  "edit": {
+    "message": "Sửa"
+  },
+  "delete": {
+    "message": "Xóa"
+  },
+  "cancel": {
+    "message": "Hủy"
+  },
+  "back": {
+    "message": "Quay lại"
+  },
+  "reveal": {
+    "message": "Hiện"
+  },
+  "hide": {
+    "message": "Ẩn"
+  },
+  "itemName": {
+    "message": "Tên"
+  },
+  "kindLogin": {
+    "message": "Đăng nhập"
+  },
+  "kindNote": {
+    "message": "Ghi chú"
+  },
+  "totpSetup": {
+    "message": "Mã thiết lập 2FA"
+  },
+  "username": {
+    "message": "Tên đăng nhập"
+  },
+  "password": {
+    "message": "Mật khẩu"
+  },
+  "totp": {
+    "message": "Mã một lần"
+  },
+  "url": {
+    "message": "Trang web"
+  },
+  "notes": {
+    "message": "Ghi chú"
+  },
+  "holder": {
+    "message": "Chủ thẻ"
+  },
+  "number": {
+    "message": "Số thẻ"
+  },
+  "expiry_month": {
+    "message": "Tháng hết hạn"
+  },
+  "expiry_year": {
+    "message": "Năm hết hạn"
+  },
+  "security": {
+    "message": "Mã bảo mật"
+  },
+  "passkeys": {
+    "message": "Passkey"
+  },
+  "canUse": {
+    "message": "Agent được dùng mục này"
+  },
+  "shareNo": {
+    "message": "Không"
+  },
+  "shareAsk": {
+    "message": "Hỏi trước"
+  },
+  "shareAuto": {
+    "message": "Tự dùng"
+  },
+  "shareBrowser": {
+    "message": "Đăng nhập web"
+  },
+  "noAgents": {
+    "message": "Chưa có agent nào"
+  },
+  "noAgentsHint": {
+    "message": "Mỗi agent có tài khoản và khóa riêng, và chỉ dùng được những mục bạn cho phép."
+  },
+  "addAgent": {
+    "message": "Thêm agent"
+  },
+  "agentName": {
+    "message": "Tên agent"
+  },
+  "agentItems": {
+    "message": "Số mục được dùng: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveAgent": {
+    "message": "Cài lại trên máy khác"
+  },
+  "agentCode": {
+    "message": "Cài $WHAT$ trên máy của nó",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "agentCodeHint": {
+    "message": "Chạy lệnh này trên máy chạy agent, rồi dán mã. Mã chỉ dùng được một lần và chỉ hiện lúc này."
+  },
+  "doneButton": {
+    "message": "Xong"
+  },
+  "useApp": {
+    "message": "Kho đang mở trong app"
+  },
+  "useAppHint": {
+    "message": "Trình duyệt này ghép với app Home Vault. Hãy quản lý kho ở đó."
+  },
+  "changedElsewhere": {
+    "message": "Mục này vừa được đổi trên thiết bị khác. Hãy thử lại."
+  },
+  "badTotp": {
+    "message": "Mã thiết lập 2FA không đúng"
+  },
+  "noName": {
+    "message": "Hãy đặt tên"
+  },
+  "kind": {
+    "message": "Loại mục"
   }
 }

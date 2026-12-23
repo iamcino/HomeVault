@@ -16,13 +16,12 @@ use vault_cli::{
     home::Home,
     now,
     prompt::plain,
-    reference::Field,
     wire::{self, Answer, Ask},
 };
-use vault_client::{site::Call, Agent, Entry, Lasts, Request, Session, Vault};
+use vault_client::{about, site::Call, Agent, Draft, Entry, Field, Lasts, Request, Session, Vault};
 use vault_core::{
     generator,
-    item::{Item, Kind, Login, Secret},
+    item::{Item, Kind, Secret},
     totp::Totp,
 };
 
@@ -229,19 +228,6 @@ pub struct PlanRow {
     pub changes: bool,
 }
 
-/// What the form for an item holds. Without an id it is a new one.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Draft {
-    pub id: String,
-    pub login: bool,
-    pub name: String,
-    pub username: String,
-    pub password: String,
-    pub totp: String,
-    pub url: String,
-    pub notes: String,
-}
-
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
@@ -423,7 +409,7 @@ impl Desk {
                         login: true,
                         ..Draft::default()
                     },
-                    false => draft(self.opened()?.chosen()?),
+                    false => Draft::of(self.opened()?.chosen()?),
                 };
                 return Ok(vec![Update::Form(draft)]);
             }
@@ -695,32 +681,7 @@ impl Open {
     }
 
     fn save(&mut self, draft: Draft) -> Result<()> {
-        if draft.name.trim().is_empty() {
-            return Err("give the item a name".into());
-        }
-        if draft.login && !draft.totp.trim().is_empty() {
-            Totp::parse(draft.totp.trim()).map_err(|_| "this is not a one-time code setup")?;
-        }
-        match draft.id.parse::<Uuid>() {
-            Err(_) => {
-                let mut item = Item::default();
-                if draft.login {
-                    item.kind = Kind::Login(Login::default());
-                }
-                fill(&mut item, draft);
-                self.chosen = Some(self.vault.add(item)?.id);
-            }
-            Ok(id) => {
-                let known = self.entries.iter_mut().find(|entry| entry.id == id);
-                let entry = known.ok_or("the item is gone")?;
-                let before = entry.item.clone();
-                fill(&mut entry.item, draft);
-                if let Err(error) = self.vault.update(entry) {
-                    entry.item = before;
-                    return Err(error.into());
-                }
-            }
-        }
+        self.chosen = Some(draft.save(&self.vault, &mut self.entries)?);
         self.revealed.clear();
         self.fetch()
     }
@@ -940,14 +901,6 @@ fn row(entry: &Entry) -> Row {
     }
 }
 
-fn about(item: &Item) -> &str {
-    match &item.kind {
-        Kind::Login(login) if !login.username.is_empty() => &login.username,
-        Kind::Card(card) => &card.holder,
-        _ => item.urls.first().map_or("", String::as_str),
-    }
-}
-
 fn code(item: &Item) -> Option<Code> {
     let totp = Totp::parse(Field::Totp.of(item)?).ok()?;
     let time = now();
@@ -956,42 +909,6 @@ fn code(item: &Item) -> Option<Code> {
         seconds: totp.period() - time % totp.period(),
         period: totp.period(),
     })
-}
-
-fn draft(entry: &Entry) -> Draft {
-    let item = &entry.item;
-    let mut draft = Draft {
-        id: entry.id.to_string(),
-        name: item.name.clone(),
-        url: item.urls.first().cloned().unwrap_or_default(),
-        notes: item.notes.clone(),
-        ..Draft::default()
-    };
-    if let Kind::Login(login) = &item.kind {
-        draft.login = true;
-        draft.username = login.username.clone();
-        draft.password = login.password.as_str().into();
-        draft.totp = login.totp.as_str().into();
-    }
-    draft
-}
-
-/// Leaves alone what the form does not show.
-fn fill(item: &mut Item, draft: Draft) {
-    item.name = draft.name.trim().into();
-    item.notes = draft.notes;
-    let url = draft.url.trim();
-    match (item.urls.is_empty(), url.is_empty()) {
-        (true, true) => {}
-        (true, false) => item.urls.push(url.into()),
-        (false, true) => drop(item.urls.remove(0)),
-        (false, false) => item.urls[0] = url.into(),
-    }
-    if let Kind::Login(login) = &mut item.kind {
-        login.username = draft.username;
-        login.password = draft.password.into();
-        login.totp = draft.totp.trim().to_owned().into();
-    }
 }
 
 fn field(key: &str) -> Result<Field> {

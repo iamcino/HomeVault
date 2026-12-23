@@ -37,7 +37,11 @@
         await ask({ type: "lock" });
         refresh();
       });
-      return make("footer", {}, lock, leave(text("logout")));
+      const all = button("link", text("openVault"), () => {
+        chrome.tabs.create({ url: "vault.html" });
+        window.close();
+      });
+      return make("footer", {}, all, lock, leave(text("logout")));
     }
     const open = button("link", text("open"), async () => {
       await ask({ type: "show" });

@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use vault_api::Changes;
-use vault_client::{site::Call, Entry, Error, Result, Session, Vault};
+use vault_client::{manage, site::Call, Entry, Error, Result, Session, Vault};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -53,6 +53,10 @@ fn text(of: &impl Serialize) -> Result<String> {
 
 fn read<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).map_err(|_| Error::Answer)
+}
+
+fn now() -> u64 {
+    (js_sys::Date::now() / 1000.0) as u64
 }
 
 #[wasm_bindgen]
@@ -150,15 +154,30 @@ impl Keeper {
     pub fn ask(&mut self, call: &str) -> std::result::Result<String, JsError> {
         let open = self.opened().map_err(trouble)?;
         let call: Call = read(call).map_err(trouble)?;
-        let time = (js_sys::Date::now() / 1000.0) as u64;
         let done = call
-            .run(&open.vault, &mut open.entries, time)
+            .run(&open.vault, &mut open.entries, now())
             .map_err(trouble)?;
         let answer = Answer {
             answer: done.answer,
             changed: done.changed,
             in_use: done.in_use,
             copy: done.copy,
+        };
+        text(&answer).map_err(trouble)
+    }
+
+    /// Answers one of the questions in `vault_client::manage`.
+    pub fn manage(&mut self, call: &str) -> std::result::Result<String, JsError> {
+        let open = self.opened().map_err(trouble)?;
+        let call: manage::Call = read(call).map_err(trouble)?;
+        let done = call
+            .run(&open.vault, &mut open.entries, now())
+            .map_err(trouble)?;
+        let answer = Answer {
+            answer: done.answer,
+            changed: done.changed,
+            in_use: true,
+            copy: None,
         };
         text(&answer).map_err(trouble)
     }

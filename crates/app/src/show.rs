@@ -47,7 +47,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_reveal, |key| Cmd::Reveal(key.into()));
     on!(on_edit, |new| Cmd::Edit { new });
     on!(on_generate, || Cmd::Generate);
-    on!(on_save, |draft| Cmd::Save(desk::Draft {
+    on!(on_save, |draft| Cmd::Save(vault_client::Draft {
         id: draft.id.into(),
         login: draft.login,
         name: draft.name.into(),

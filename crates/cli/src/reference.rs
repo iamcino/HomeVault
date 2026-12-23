@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use vault_core::item::{Item, Kind};
+pub use vault_client::Field;
 
 pub const SCHEME: &str = "hv://";
 
@@ -13,84 +13,6 @@ pub struct Reference {
     /// A name or an id.
     pub item: String,
     pub field: Field,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Field {
-    Username,
-    Password,
-    Totp,
-    Url,
-    Notes,
-    Holder,
-    Number,
-    ExpiryMonth,
-    ExpiryYear,
-    Code,
-}
-
-impl Field {
-    const ALL: [Field; 10] = [
-        Field::Username,
-        Field::Password,
-        Field::Totp,
-        Field::Url,
-        Field::Notes,
-        Field::Holder,
-        Field::Number,
-        Field::ExpiryMonth,
-        Field::ExpiryYear,
-        Field::Code,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Field::Username => "username",
-            Field::Password => "password",
-            Field::Totp => "totp",
-            Field::Url => "url",
-            Field::Notes => "notes",
-            Field::Holder => "holder",
-            Field::Number => "number",
-            Field::ExpiryMonth => "expiry_month",
-            Field::ExpiryYear => "expiry_year",
-            Field::Code => "code",
-        }
-    }
-
-    /// Whether the value must be hidden in the output of a command.
-    pub fn is_secret(self) -> bool {
-        matches!(
-            self,
-            Field::Password | Field::Totp | Field::Notes | Field::Number | Field::Code
-        )
-    }
-
-    /// The raw value, which for `Totp` is the secret behind the codes.
-    pub fn of(self, item: &Item) -> Option<&str> {
-        let value = match (self, &item.kind) {
-            (Field::Url, _) => item.urls.first()?.as_str(),
-            (Field::Notes, _) => &item.notes,
-            (Field::Username, Kind::Login(login)) => &login.username,
-            (Field::Password, Kind::Login(login)) => login.password.as_str(),
-            (Field::Totp, Kind::Login(login)) => login.totp.as_str(),
-            (Field::Holder, Kind::Card(card)) => &card.holder,
-            (Field::Number, Kind::Card(card)) => card.number.as_str(),
-            (Field::ExpiryMonth, Kind::Card(card)) => &card.expiry_month,
-            (Field::ExpiryYear, Kind::Card(card)) => &card.expiry_year,
-            (Field::Code, Kind::Card(card)) => card.code.as_str(),
-            _ => return None,
-        };
-        (!value.is_empty()).then_some(value)
-    }
-
-    pub fn filled(item: &Item) -> Vec<Field> {
-        Self::ALL
-            .into_iter()
-            .filter(|field| field.of(item).is_some())
-            .collect()
-    }
 }
 
 impl FromStr for Reference {

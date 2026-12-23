@@ -266,5 +266,165 @@
   },
   "stayHint": {
     "message": "Anyone who can use this browser can open the vault."
+  },
+  "openVault": {
+    "message": "Open vault"
+  },
+  "passwords": {
+    "message": "Passwords"
+  },
+  "agents": {
+    "message": "Agents"
+  },
+  "search": {
+    "message": "Search the vault"
+  },
+  "addItem": {
+    "message": "Add item"
+  },
+  "noItems": {
+    "message": "The vault is empty"
+  },
+  "noItemsHint": {
+    "message": "Add the first item, or log in somewhere and Home Vault asks to save it."
+  },
+  "noMatch": {
+    "message": "Nothing found"
+  },
+  "chooseItem": {
+    "message": "Choose an item to see it"
+  },
+  "edit": {
+    "message": "Edit"
+  },
+  "delete": {
+    "message": "Delete"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "back": {
+    "message": "Back"
+  },
+  "reveal": {
+    "message": "Show"
+  },
+  "hide": {
+    "message": "Hide"
+  },
+  "itemName": {
+    "message": "Name"
+  },
+  "kindLogin": {
+    "message": "Login"
+  },
+  "kindNote": {
+    "message": "Note"
+  },
+  "totpSetup": {
+    "message": "One-time code setup"
+  },
+  "username": {
+    "message": "User name"
+  },
+  "password": {
+    "message": "Password"
+  },
+  "totp": {
+    "message": "One-time code"
+  },
+  "url": {
+    "message": "Website"
+  },
+  "notes": {
+    "message": "Notes"
+  },
+  "holder": {
+    "message": "Cardholder"
+  },
+  "number": {
+    "message": "Card number"
+  },
+  "expiry_month": {
+    "message": "Expiry month"
+  },
+  "expiry_year": {
+    "message": "Expiry year"
+  },
+  "security": {
+    "message": "Security code"
+  },
+  "passkeys": {
+    "message": "Passkeys"
+  },
+  "canUse": {
+    "message": "Agents that may use this item"
+  },
+  "shareNo": {
+    "message": "No"
+  },
+  "shareAsk": {
+    "message": "Ask first"
+  },
+  "shareAuto": {
+    "message": "Without asking"
+  },
+  "shareBrowser": {
+    "message": "Log in to websites"
+  },
+  "noAgents": {
+    "message": "No agents yet"
+  },
+  "noAgentsHint": {
+    "message": "Each agent has an account and keys of its own, and can use only what you allow."
+  },
+  "addAgent": {
+    "message": "Add agent"
+  },
+  "agentName": {
+    "message": "Agent name"
+  },
+  "agentItems": {
+    "message": "Items it may use: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "moveAgent": {
+    "message": "Set up on another machine"
+  },
+  "agentCode": {
+    "message": "Set $WHAT$ up on its machine",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "agentCodeHint": {
+    "message": "Run this command on the machine of the agent, then paste the code. The code works once and is shown only now."
+  },
+  "doneButton": {
+    "message": "Done"
+  },
+  "useApp": {
+    "message": "The vault is in the app"
+  },
+  "useAppHint": {
+    "message": "This browser is paired with the Home Vault app. Manage the vault there."
+  },
+  "changedElsewhere": {
+    "message": "The item was changed on another device. Try again."
+  },
+  "badTotp": {
+    "message": "This is not a one-time code setup"
+  },
+  "noName": {
+    "message": "Give it a name"
+  },
+  "kind": {
+    "message": "Kind of item"
   }
 }
