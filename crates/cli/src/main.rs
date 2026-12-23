@@ -3,8 +3,10 @@
 
 mod agent;
 mod broker;
+mod gateway;
 mod guide;
 mod home;
+mod jobs;
 mod mask;
 mod owner;
 mod prompt;
@@ -50,6 +52,9 @@ enum Command {
         /// they find it by themselves
         #[arg(long)]
         install: bool,
+        /// Print the one for agents that reach you through the gateway
+        #[arg(long, conflicts_with = "install")]
+        gateway: bool,
     },
     /// Make an account on a server
     Register(owner::Register),
@@ -76,6 +81,8 @@ enum Command {
     Approve(owner::Approve),
     /// Show what agents used on this machine
     Log,
+    /// Serve this machine's agents that run elsewhere, over MCP
+    Gateway(gateway::Args),
     /// Hold the keys of this machine's agents. Starts by itself when needed
     Broker(BrokerArgs),
 }
@@ -106,8 +113,8 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
-    if let Command::Guide { install } = cli.command {
-        guide::run(install)?;
+    if let Command::Guide { install, gateway } = cli.command {
+        guide::run(install, gateway)?;
         return Ok(ExitCode::SUCCESS);
     }
     let home = Home::open()?;
@@ -144,6 +151,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Unshare { item, agent } => owner.unshare(&item, &agent),
         Command::Approve(args) => owner.approve(args),
         Command::Log => owner.log(),
+        Command::Gateway(args) => gateway::run(owner.home, args),
         Command::Guide { .. }
         | Command::Find(_)
         | Command::Run(_)

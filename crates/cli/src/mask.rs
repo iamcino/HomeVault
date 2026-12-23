@@ -28,6 +28,12 @@ impl Mask {
         self.secrets.dedup();
     }
 
+    /// Cleans text that is held whole. When it was `cut` off, a piece of a
+    /// secret at the end is left out too.
+    pub fn text(&self, input: &[u8], cut: bool) -> String {
+        String::from_utf8_lossy(&self.clean(input, !cut).0).into_owned()
+    }
+
     /// Copies everything, holding back only what may be the start of a secret.
     pub fn copy(&self, mut from: impl Read, mut to: impl Write) -> io::Result<()> {
         let mut chunk = Zeroizing::new(vec![0; 64 * 1024]);
@@ -107,6 +113,17 @@ mod tests {
         for step in 1..=text.len() {
             assert_eq!(masked(&secrets, text, step), want, "step {step}");
         }
+    }
+
+    #[test]
+    fn hides_what_is_left_of_a_secret_that_was_cut_off() {
+        let mut mask = Mask::default();
+        mask.add("hunter22");
+        assert_eq!(mask.text(b"x hunter22 hunt", true), "x [hidden by hv] ");
+        assert_eq!(
+            mask.text(b"x hunter22 hunt", false),
+            "x [hidden by hv] hunt"
+        );
     }
 
     #[test]

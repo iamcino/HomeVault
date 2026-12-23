@@ -28,9 +28,22 @@ pub struct Call {
     pub ask: Ask,
 }
 
+/// How a request fails when the owner says no, or says nothing.
+pub const SAID_NO: &str = "the owner said no";
+pub const NO_ANSWER: &str = "the owner did not answer in time";
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
+    /// Whether the ticket belongs to an agent of this machine.
+    Known {
+        ticket: String,
+    },
+    /// One item, by name or id.
+    Item {
+        ticket: String,
+        item: String,
+    },
     Find {
         ticket: String,
         query: String,
@@ -45,6 +58,8 @@ pub enum Ask {
         command: String,
         /// How many seconds to wait for the owner.
         wait: u64,
+        /// Ask the owner even for items that the agent may use by itself.
+        always_ask: bool,
     },
     /// Requests that wait for the owner.
     Waiting,
@@ -57,6 +72,7 @@ pub enum Ask {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
+    Item(FoundItem),
     Found(Found),
     Filled(Vec<Filled>),
     /// Comes before the real answer when the owner has to approve.
@@ -82,6 +98,8 @@ fn is_zero(number: &usize) -> bool {
 
 #[derive(Serialize, Deserialize)]
 pub struct FoundItem {
+    #[serde(default, skip_serializing_if = "Uuid::is_nil")]
+    pub id: Uuid,
     #[serde(rename = "ref")]
     pub reference: String,
     pub name: String,

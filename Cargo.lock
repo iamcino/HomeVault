@@ -1954,6 +1954,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "ureq",
+ "url",
  "uuid",
  "vault-api",
  "vault-client",

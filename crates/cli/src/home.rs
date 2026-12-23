@@ -38,6 +38,10 @@ impl Home {
                 .ok_or("no home folder found. Set HOME_VAULT_HOME")?
                 .join("home-vault"),
         };
+        Self::at(path)
+    }
+
+    pub fn at(path: PathBuf) -> Result<Self> {
         create_private_dir(&path)
             .map_err(|error| format!("cannot use {}: {error}", path.display()))?;
         Ok(Self(fs::canonicalize(path)?))
@@ -96,9 +100,13 @@ impl Home {
             serde_json::to_writer(&mut lines, one)?;
             lines.push(b'\n');
         }
+        self.append("uses.jsonl", &lines)
+    }
+
+    pub fn append(&self, name: &str, bytes: &[u8]) -> Result<()> {
         let mut options = private_options();
-        io::Write::write_all(&mut options.append(true).create(true).open(path)?, &lines)?;
-        Ok(())
+        let mut file = options.append(true).create(true).open(self.path(name))?;
+        Ok(io::Write::write_all(&mut file, bytes)?)
     }
 
     pub fn uses(&self) -> Vec<UseRecord> {

@@ -2,15 +2,19 @@
 
 use std::{
     fs,
-    io::Write,
+    io::{BufRead, BufReader, Write},
     net::SocketAddr,
     path::PathBuf,
-    process::{Command, Output, Stdio},
-    sync::Arc,
+    process::{Child, Command, Output, Stdio},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
+use serde_json::{json, Value};
 use uuid::Uuid;
 use vault_api::Use;
 use vault_client::Session;
@@ -427,12 +431,292 @@ fn agents_find_out_how_it_works() {
     };
     let text = guide(&["guide"]);
     assert!(text.starts_with("---\nname: home-vault\n"));
+    let gateway = guide(&["guide", "--gateway"]);
+    assert!(gateway.starts_with("---\nname: home-vault-gateway\n"));
     guide(&["guide", "--install"]);
     for place in [".claude", ".agents"] {
         let file = folder.join(place).join("skills/home-vault/SKILL.md");
         assert_eq!(fs::read_to_string(file).unwrap(), text);
     }
     let _ = fs::remove_dir_all(&folder);
+}
+
+/// The gateway of a world, as an agent far away sees it.
+struct Gateway {
+    child: Child,
+    url: String,
+}
+
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Gateway {
+    fn start(world: &World) -> Self {
+        let args = ["gateway", "--listen", "127.0.0.1:0", "--answer-after", "3"];
+        let mut child = world.hv(&args).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let url = line.trim().strip_prefix("Listening on ").unwrap().into();
+        Self { child, url }
+    }
+
+    fn post(&self, ticket: &str, headers: &[(&str, &str)], body: &Value) -> (u16, Value) {
+        let mut request = ureq::http::Request::post(&self.url)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {ticket}"));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(body.to_string()).unwrap();
+        let mut response = vault_client::connections().run(request).unwrap();
+        let text = response.body_mut().read_to_string().unwrap();
+        let value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        (response.status().as_u16(), value)
+    }
+
+    /// Calls a tool the way current clients do. An error has a reason.
+    fn call(&self, ticket: &str, tool: &str, arguments: Value) -> Value {
+        let headers = [
+            ("mcp-protocol-version", "2026-07-28"),
+            ("mcp-method", "tools/call"),
+            ("mcp-name", tool),
+        ];
+        let params = json!({ "name": tool, "arguments": arguments, "_meta": modern() });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+        let (status, answer) = self.post(ticket, &headers, &body);
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["result"]["resultType"], "complete", "{answer}");
+        let result = answer["result"]["structuredContent"].clone();
+        let failed = answer["result"]["isError"].as_bool().unwrap();
+        let fine = ["done", "pending"].contains(&result["status"].as_str().unwrap_or_default());
+        assert_eq!(failed, !fine, "{answer}");
+        result
+    }
+}
+
+fn modern() -> Value {
+    json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28" })
+}
+
+/// A service that repeats what it is sent, and counts the requests.
+fn echo(world: &World) -> (String, Arc<AtomicU32>) {
+    let count = Arc::new(AtomicU32::new(0));
+    let counter = count.clone();
+    let answer = move |request: axum::extract::Request| async move {
+        counter.fetch_add(1, Ordering::SeqCst);
+        let (parts, body) = request.into_parts();
+        let body = axum::body::to_bytes(body, 1_000_000).await.unwrap();
+        let text = format!(
+            "{} {} {:?} {body:?}",
+            parts.method, parts.uri, parts.headers
+        );
+        let status = match parts.uri.path() {
+            "/away" => 302,
+            _ => 200,
+        };
+        axum::response::Response::builder()
+            .status(status)
+            .header("location", "/elsewhere")
+            .header("set-cookie", "session=1")
+            .body(axum::body::Body::from(text))
+            .unwrap()
+    };
+    let runtime = world.runtime.as_ref().unwrap();
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let router = axum::Router::new().fallback(answer);
+    runtime.spawn(async move { axum::serve(listener, router).await });
+    (url, count)
+}
+
+#[test]
+fn an_agent_elsewhere_uses_a_secret_without_seeing_it() {
+    let world = World::new();
+    let (service, count) = echo(&world);
+    let muse = world.agent("muse");
+    let add = ["add", "Api", "--username", "cino", "--url", &service];
+    world.owner(&add, &["key-of/the api"]);
+    world.owner(&["share", "Api", "muse", "--auto"], &[]);
+    world.owner(&["share", "GitHub", "muse", "--auto"], &[]);
+    let gateway = Gateway::start(&world);
+
+    let found = gateway.call(&muse, "find", json!({ "query": "api" }));
+    assert_eq!(found["items"][0]["name"], "Api", "{found}");
+    assert!(!found.to_string().contains("key-of"));
+
+    let ask = |id: &str, more: Value| {
+        let mut arguments = json!({
+            "item": "Api", "method": "GET", "url": format!("{service}/things"),
+            "headers": { "X-Note": "hello" }, "purpose": "list my things", "request_id": id,
+        });
+        for (name, value) in more.as_object().unwrap() {
+            arguments[name] = value.clone();
+        }
+        gateway.call(&muse, "call_api", arguments)
+    };
+    let done = ask("request-1", json!({}));
+    let body = done["body"].as_str().unwrap();
+    assert_eq!(done["http_status"], 200, "{done}");
+    assert!(body.contains("Bearer [hidden by hv]"), "{body}");
+    assert!(body.contains("hello") && !done.to_string().contains("key-of"));
+    assert!(!done.to_string().contains("session=1"));
+    assert_eq!(ask("request-1", json!({})), done);
+    assert_eq!(count.load(Ordering::SeqCst), 1, "sent once");
+
+    let basic = ask("request-2", json!({ "auth": "basic" }));
+    let body = basic["body"].as_str().unwrap();
+    assert!(body.contains("Basic [hidden by hv]"), "{body}");
+    let own = ask("request-3", json!({ "auth": "header:X-Api-Key" }));
+    let body = own["body"].as_str().unwrap();
+    assert!(body.contains(r#""x-api-key": "[hidden by hv]""#), "{body}");
+    let away = ask("request-4", json!({ "url": format!("{service}/away") }));
+    assert_eq!(away["http_status"], 302, "{away}");
+    assert_eq!(count.load(Ordering::SeqCst), 4, "no redirect is followed");
+
+    let refused = [
+        (json!({ "url": "https://evil.example/" }), "only be used at"),
+        (
+            json!({ "url": service.replace("http://", "http://a:b@") }),
+            "login",
+        ),
+        (
+            json!({ "url": service.replace("127.0.0.1", "localhost") }),
+            "only be used at",
+        ),
+        (
+            json!({ "headers": { "Host": "evil.example" } }),
+            "cannot be set",
+        ),
+        (json!({ "auth": "header:Cookie" }), "auth must be"),
+        (json!({ "item": "GitHub" }), "no address"),
+        (json!({ "item": "My shop" }), ""),
+        (json!({ "purpose": " " }), "purpose"),
+        (json!({ "body": "hello" }), "cannot have a body"),
+        (json!({ "reveal": true }), "unknown field"),
+    ];
+    for (number, (change, why)) in refused.into_iter().enumerate() {
+        let answer = ask(&format!("refused-{number}"), change.clone());
+        let reason = answer["reason"].as_str().unwrap_or_default();
+        assert_eq!(answer["status"], "failed", "{change}: {answer}");
+        assert!(reason.contains(why), "{change}: {answer}");
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 4);
+
+    // A change needs approval, even for an item that is shared with --auto.
+    let change = ask("request-5", json!({ "method": "post", "body": "new" }));
+    assert_eq!(change["waiting_for"], "owner", "{change}");
+    assert_eq!(count.load(Ordering::SeqCst), 4);
+
+    let totp = json!({ "item": "GitHub", "purpose": "log in", "request_id": "code-number-1" });
+    let code = gateway.call(&muse, "totp", totp);
+    assert_eq!(code["code"].as_str().unwrap().len(), 6, "{code}");
+    let log = world.owner(&["log"], &[]);
+    assert!(log.contains("list my things"), "{log}");
+}
+
+#[test]
+fn an_agent_elsewhere_asks_again_until_the_owner_answers() {
+    let world = World::new();
+    let (service, count) = echo(&world);
+    let muse = world.agent("muse");
+    world.owner(&["add", "Api", "--url", &service], &["key-of-the-api"]);
+    world.owner(&["share", "Api", "muse"], &[]);
+    let gateway = Gateway::start(&world);
+    let ask = |id: &str| {
+        let arguments = json!({
+            "item": "Api", "method": "DELETE", "url": format!("{service}/things/7"),
+            "purpose": "tidy up", "request_id": id,
+        });
+        gateway.call(&muse, "call_api", arguments)
+    };
+    let end = |id: &str| loop {
+        let answer = gateway.call(&muse, "status", json!({ "request_id": id }));
+        if answer["status"] != "pending" {
+            return answer;
+        }
+    };
+
+    let pending = ask("request-1");
+    assert_eq!(pending["status"], "pending", "{pending}");
+    assert_eq!(pending["waiting_for"], "owner", "{pending}");
+    assert_eq!(pending["about"]["item"], "Api", "{pending}");
+    assert_eq!(pending["about"]["purpose"], "tidy up", "{pending}");
+    assert!(pending["expires_in_seconds"].as_u64().unwrap() > 500);
+    let asked = stderr(&world.approve("once"));
+    assert!(
+        asked.contains(&format!("DELETE {service}/things/7")),
+        "{asked}"
+    );
+    assert_eq!(end("request-1")["http_status"], 200);
+    assert_eq!(ask("request-1")["http_status"], 200);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+
+    assert_eq!(ask("request-2")["status"], "pending");
+    world.approve("no");
+    let no = end("request-2");
+    assert_eq!(no["status"], "denied", "{no}");
+    assert!(no["reason"].as_str().unwrap().contains("said no"), "{no}");
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+
+    drop(gateway);
+    let gateway = Gateway::start(&world);
+    let lost = gateway.call(&muse, "status", json!({ "request_id": "request-1" }));
+    assert!(
+        lost["reason"].as_str().unwrap().contains("restarted"),
+        "{lost}"
+    );
+}
+
+#[test]
+fn the_gateway_speaks_both_generations_of_mcp() {
+    let world = World::new();
+    let muse = world.agent("muse");
+    let gateway = Gateway::start(&world);
+    let body = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+
+    let hello = body("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let (status, answer) = gateway.post(&muse, &[], &hello);
+    assert_eq!((status, &answer["id"]), (200, &json!(7)));
+    assert_eq!(answer["result"]["protocolVersion"], "2025-06-18");
+    let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    assert_eq!(gateway.post(&muse, &[], &ready).0, 202);
+    let old = [("mcp-protocol-version", "2025-06-18")];
+    let (_, list) = gateway.post(&muse, &old, &body("tools/list", json!({})));
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
+    assert!(list["result"]["resultType"].is_null());
+
+    let new = [
+        ("mcp-protocol-version", "2026-07-28"),
+        ("mcp-method", "server/discover"),
+    ];
+    let discover = body("server/discover", json!({ "_meta": modern() }));
+    let (status, answer) = gateway.post(&muse, &new, &discover);
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["result"]["supportedVersions"][0], "2026-07-28");
+    let (status, answer) = gateway.post(&muse, &new[..1], &discover);
+    assert_eq!((status, &answer["error"]["code"]), (400, &json!(-32020)));
+    let future = json!({ "_meta": { "io.modelcontextprotocol/protocolVersion": "2099-01-01" } });
+    let (status, answer) = gateway.post(&muse, &[], &body("tools/list", future));
+    assert_eq!((status, &answer["error"]["code"]), (400, &json!(-32022)));
+
+    let list = body("tools/list", json!({}));
+    let stranger = world.agent("other").replace(char::is_alphanumeric, "A");
+    assert_eq!(gateway.post(&stranger, &[], &list).0, 401);
+    let page = [("origin", "https://evil.example")];
+    assert_eq!(gateway.post(&muse, &page, &list).0, 403);
+    let out = world
+        .hv(&["gateway", "--listen", "0.0.0.0:0"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success() && stderr(&out).contains("only listens on this machine"));
 }
 
 /// `cargo test --release -p vault-cli -- --ignored --nocapture`

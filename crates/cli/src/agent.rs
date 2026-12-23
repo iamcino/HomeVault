@@ -189,6 +189,7 @@ fn fill(
         purpose: asking.purpose,
         command,
         wait: asking.wait,
+        always_ask: false,
     };
     let wait = asking.wait;
     let on_asking = || {
