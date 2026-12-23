@@ -297,7 +297,7 @@ fn the_owner_is_asked_once_for_everything_a_command_needs() {
     let child = ask("60").spawn().unwrap();
     let asked = stderr(&world.approve("no"));
     assert!(asked.contains("claude wants to use"), "{asked}");
-    assert!(asked.contains("GitHub") && asked.contains("My shop"));
+    assert!(asked.contains("GitHub  cino") && asked.contains("My shop"));
     assert!(asked.contains("says: ship [2J it"), "{asked:?}");
     let out = child.wait_with_output().unwrap();
     assert!(stderr(&out).contains("said no") && stdout(&out).is_empty());

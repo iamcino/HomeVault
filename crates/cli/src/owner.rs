@@ -330,7 +330,7 @@ impl Owner {
         let items: HashMap<_, _> = vault
             .items()?
             .into_iter()
-            .map(|entry| (entry.id, entry.item.name))
+            .map(|entry| (entry.id, describe(&entry.item)))
             .collect();
         if args.watch {
             eprintln!("Waiting for requests. Press Ctrl+C to stop.");
@@ -365,19 +365,13 @@ impl Owner {
             return Ok(());
         };
         let request = vault.read_request(agent, one.request, &one.sealed)?;
-        let wanted: Vec<_> = request
-            .items
-            .iter()
-            .map(|id| match items.get(id) {
-                Some(name) => plain(name),
-                None => id.to_string(),
-            })
-            .collect();
-        eprintln!(
-            "\n{} wants to use {}",
-            plain(&agent.name),
-            wanted.join(", ")
-        );
+        eprintln!("\n{} wants to use", plain(&agent.name));
+        for id in &request.items {
+            match items.get(id) {
+                Some(item) => eprintln!("  {item}"),
+                None => eprintln!("  {id}"),
+            }
+        }
         eprintln!("  runs: {}", plain(&request.command));
         if !request.purpose.is_empty() {
             eprintln!("  says: {}", plain(&request.purpose));
@@ -443,6 +437,18 @@ fn decision(text: &str) -> std::result::Result<Decision, String> {
         return Err("at most 8h".into());
     }
     Ok(Decision { allow, seconds })
+}
+
+/// Two accounts on one site often share a name, so show what sets them apart.
+fn describe(item: &Item) -> String {
+    let account = Field::Username.of(item);
+    let site = Field::Url.of(item);
+    let parts: Vec<_> = [Some(item.name.as_str()), account, site]
+        .into_iter()
+        .flatten()
+        .map(plain)
+        .collect();
+    parts.join("  ")
 }
 
 fn find_item(vault: &Vault, wanted: &str) -> Result<Entry> {
