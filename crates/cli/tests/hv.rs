@@ -1,0 +1,542 @@
+//! The real `hv` program against a real server, as an owner and as agents.
+
+use std::{
+    fs,
+    io::Write,
+    net::SocketAddr,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use uuid::Uuid;
+use vault_api::Use;
+use vault_client::Session;
+use vault_core::item::{Item, Kind, Login};
+use vault_server::{
+    http::{now, router, App},
+    mail::Outbox,
+    store::Store,
+};
+
+const PASSWORD: &str = "correct horse battery";
+const SECRET: &str = "s3cret-of-github";
+/// Codes change every 5 seconds, so that the tests need not wait long.
+const TOTP: &str = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=5";
+
+struct World {
+    folder: PathBuf,
+    server: String,
+    runtime: Option<tokio::runtime::Runtime>,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = self.hv(&["broker", "--stop"]).output();
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+impl World {
+    /// A server, and an owner with two items.
+    fn new() -> Self {
+        let store = Store::in_memory().unwrap();
+        let invite = store.invite(None, now()).unwrap().code;
+        let app = Arc::new(App {
+            store,
+            limit: Default::default(),
+            mail: Outbox::off(),
+            behind_proxy: false,
+        });
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let listener = runtime
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let server = format!("http://{}", listener.local_addr().unwrap());
+        runtime.spawn(async move {
+            let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, service).await
+        });
+        let id = Uuid::new_v4().simple().to_string();
+        let world = Self {
+            folder: std::env::temp_dir().join(format!("hv-{}", &id[..8])),
+            server,
+            runtime: Some(runtime),
+        };
+        let mut register = vec!["register", "--name", "cino", "--invite", &invite];
+        register.extend(["--server", &world.server]);
+        assert!(world.owner(&register, &[]).contains("recovery code"));
+        let github = ["add", "GitHub", "--username", "cino", "--totp"];
+        world.owner(&github, &[SECRET, TOTP]);
+        world.owner(&["add", "My shop"], &["other-secret"]);
+        world
+    }
+
+    fn hv(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hv"));
+        command
+            .args(args)
+            .env("HOME_VAULT_HOME", &self.folder)
+            .env_remove("HV_AGENT");
+        command
+    }
+
+    fn try_owner(&self, args: &[&str], answers: &[&str]) -> Output {
+        let mut child = self
+            .hv(args)
+            .arg("--password-stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = [&[PASSWORD], answers].concat().join("\n") + "\n";
+        // Fails when the command needs no input and is done already.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap()
+    }
+
+    fn owner(&self, args: &[&str], answers: &[&str]) -> String {
+        let out = self.try_owner(args, answers);
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        stdout(&out)
+    }
+
+    /// Makes an agent and gives back its ticket.
+    fn agent(&self, name: &str) -> String {
+        let out = self.owner(&["agent", "add", name], &[]);
+        ticket(&out)
+    }
+
+    fn as_agent(&self, ticket: &str, args: &[&str]) -> Command {
+        let mut command = self.hv(args);
+        command.env("HV_AGENT", ticket);
+        command
+    }
+
+    fn run_as(&self, ticket: &str, args: &[&str]) -> Output {
+        self.as_agent(ticket, args).output().unwrap()
+    }
+
+    /// Answers the next request, once there is one.
+    fn approve(&self, answer: &str) -> Output {
+        let started = Instant::now();
+        loop {
+            let out = self.try_owner(&["approve"], &[answer]);
+            assert!(out.status.success(), "{}", stderr(&out));
+            if !stdout(&out).contains("No agent") {
+                return out;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "no request");
+        }
+    }
+}
+
+fn ticket(out: &str) -> String {
+    let (_, ticket) = out.split_once("HV_AGENT=").expect("a ticket");
+    ticket.lines().next().unwrap().trim().into()
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+/// `hv run` arguments that print the variable `X`.
+fn print_x(value: &str) -> Vec<String> {
+    let shell = match cfg!(windows) {
+        true => ["cmd", "/C", "echo it is %X%"],
+        false => ["sh", "-c", "echo it is $X"],
+    };
+    ["run", "--env", &format!("X={value}"), "--"]
+        .into_iter()
+        .chain(shell)
+        .map(Into::into)
+        .collect()
+}
+
+fn args(owned: &[String]) -> Vec<&str> {
+    owned.iter().map(String::as_str).collect()
+}
+
+#[test]
+fn an_owner_keeps_items() {
+    let world = World::new();
+    let list = world.owner(&["list"], &[]);
+    assert!(list.contains("GitHub  [username,password,totp]"), "{list}");
+    assert!(!list.contains(SECRET));
+    let get = |what: &str| world.owner(&["get", what], &[]);
+    assert_eq!(get("hv://github/password").trim(), SECRET);
+    assert_eq!(get("hv://GitHub/totp").trim().len(), 6);
+
+    let mut wrong = world.hv(&["list", "--password-stdin"]);
+    let mut child = wrong
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"wrong one\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(stderr(&out).contains("master password is wrong"));
+
+    world.owner(&["rm", "My shop"], &[]);
+    assert!(!world.owner(&["list"], &[]).contains("My shop"));
+    world.owner(&["logout"], &[]);
+    assert!(stderr(&world.try_owner(&["list"], &[])).contains("not logged in"));
+    world.owner(&["login", "--server", &world.server, "--name", "cino"], &[]);
+    assert!(world.owner(&["list"], &[]).contains("GitHub"));
+}
+
+#[test]
+fn an_agent_uses_only_what_is_shared_and_never_prints_it() {
+    let world = World::new();
+    let claude = world.agent("claude");
+    // This starts the broker, which must not keep our output pipe open.
+    let started = Instant::now();
+    assert!(stderr(&world.run_as(&claude, &["find"])).contains("nothing found"));
+    assert!(started.elapsed() < Duration::from_secs(20));
+
+    world.owner(&["share", "GitHub", "claude", "--auto"], &[]);
+    // Known right away, although the last look at the server is recent.
+    thread::sleep(Duration::from_secs(1));
+    let use_github = print_x("hv://GitHub/password");
+    let out = world.run_as(&claude, &args(&use_github));
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out).trim(), "it is [hidden by hv]");
+    let out = world.run_as(&claude, &args(&print_x("hv://GitHub/username")));
+    assert_eq!(stdout(&out).trim(), "it is cino");
+
+    let found = world.run_as(&claude, &["find", "git"]);
+    assert_eq!(
+        stdout(&found).trim(),
+        "hv://GitHub  cino  [username,password,totp]"
+    );
+    let json = stdout(&world.run_as(&claude, &["find", "--json"]));
+    assert!(json.contains(r#""ref":"hv://GitHub""#) && !json.contains(SECRET));
+
+    for refused in [
+        "hv://My shop/password",
+        "hv://GitHub/seed",
+        "hv://GitHub/notes",
+    ] {
+        let out = world.run_as(&claude, &args(&print_x(refused)));
+        assert_eq!(out.status.code(), Some(125), "{refused}");
+        assert!(stdout(&out).is_empty());
+    }
+    let get = world.run_as(&claude, &["get", "hv://GitHub/password"]);
+    assert!(!get.status.success() && stdout(&get).is_empty());
+
+    // Another agent, and someone with a made-up ticket, get nothing.
+    let codex = world.agent("codex");
+    let out = world.run_as(&codex, &args(&use_github));
+    assert!(stderr(&out).contains("nothing named"), "{}", stderr(&out));
+    let fake = codex.replace(&codex[..4], "ABCD");
+    let out = world.run_as(&fake, &["find"]);
+    assert!(stderr(&out).contains("ticket"), "{}", stderr(&out));
+
+    let log = world.owner(&["log"], &[]);
+    assert!(log.contains("claude  GitHub/password"), "{log}");
+
+    // No secret, item name or key is on the disk in the clear.
+    for file in files(&world.folder) {
+        let bytes = fs::read(&file).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains(SECRET), "{}", file.display());
+        let ticket = claude.replace('-', "");
+        assert!(!text.contains(&claude) && !text.contains(&ticket));
+        assert!(!text.contains("GitHub"), "{}", file.display());
+    }
+}
+
+fn files(folder: &std::path::Path) -> Vec<PathBuf> {
+    fs::read_dir(folder)
+        .unwrap()
+        .flat_map(|entry| {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => files(&path),
+                false => vec![path],
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_owner_is_asked_once_for_everything_a_command_needs() {
+    let world = World::new();
+    let claude = world.agent("claude");
+    world.owner(&["share", "GitHub", "claude"], &[]);
+    world.owner(&["share", "My shop", "claude"], &[]);
+    let mut both = print_x("hv://GitHub/password");
+    both.splice(1..1, ["--env", "Y=hv://My shop/password"].map(String::from));
+    both.splice(1..1, ["--purpose", "ship\u{1b}[2J it"].map(String::from));
+
+    let ask = |wait: &str| {
+        let mut args = both.clone();
+        args.splice(1..1, ["--wait", wait].map(String::from));
+        let mut command = world.as_agent(&claude, &[]);
+        command
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    };
+    let out = ask("0").output().unwrap();
+    assert!(stderr(&out).contains("did not answer"), "{}", stderr(&out));
+
+    let child = ask("60").spawn().unwrap();
+    let asked = stderr(&world.approve("no"));
+    assert!(asked.contains("claude wants to use"), "{asked}");
+    assert!(asked.contains("GitHub  cino") && asked.contains("My shop"));
+    assert!(asked.contains("says: ship [2J it"), "{asked:?}");
+    let out = child.wait_with_output().unwrap();
+    assert!(stderr(&out).contains("said no") && stdout(&out).is_empty());
+
+    let child = ask("60").spawn().unwrap();
+    world.approve("once");
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(stdout(&out).trim(), "it is [hidden by hv]");
+    let out = ask("0").output().unwrap();
+    assert!(stderr(&out).contains("did not answer"), "once means once");
+
+    let child = ask("60").spawn().unwrap();
+    world.approve("5m");
+    assert!(child.wait_with_output().unwrap().status.success());
+    let out = ask("0").output().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(world.owner(&["log"], &[]).contains("says: ship [2J it"));
+}
+
+#[test]
+fn agents_never_get_the_same_one_time_code() {
+    let world = World::new();
+    let tickets = [world.agent("one"), world.agent("two"), world.agent("three")];
+    for name in ["one", "two", "three"] {
+        world.owner(&["share", "GitHub", name, "--auto"], &[]);
+    }
+    let children = tickets.each_ref().map(|ticket| {
+        let mut command = world.as_agent(ticket, &["totp", "GitHub"]);
+        command.stdout(Stdio::piped()).spawn().unwrap()
+    });
+    let codes = children.map(|child| stdout(&child.wait_with_output().unwrap()));
+    assert!(codes.iter().all(|code| code.trim().len() == 6), "{codes:?}");
+    assert!(codes[0] != codes[1] && codes[1] != codes[2] && codes[0] != codes[2]);
+}
+
+#[test]
+fn taking_back_moving_and_stopping_work_at_once() {
+    let world = World::new();
+    let old = world.agent("claude");
+    world.owner(&["share", "GitHub", "claude", "--auto"], &[]);
+    let use_github = print_x("hv://GitHub/password");
+    assert!(world.run_as(&old, &args(&use_github)).status.success());
+
+    let out = world.owner(&["agent", "move", "claude", "--elsewhere"], &[]);
+    let code = out.lines().last().unwrap().trim().to_string();
+    let join = ["agent", "join", "--server", &world.server];
+    let mut child = world
+        .hv(&join)
+        .arg("--password-stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let line = format!("{code}\n");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(line.as_bytes())
+        .unwrap();
+    let new = ticket(&stdout(&child.wait_with_output().unwrap()));
+    assert!(world.run_as(&new, &args(&use_github)).status.success());
+
+    // A new broker has nothing cached, so it hears from the server at once.
+    world.hv(&["broker", "--stop"]).output().unwrap();
+    let out = world.run_as(&old, &["find"]);
+    assert!(
+        stderr(&out).contains("moved it elsewhere"),
+        "{}",
+        stderr(&out)
+    );
+
+    world.owner(&["unshare", "GitHub", "claude"], &[]);
+    let started = Instant::now();
+    while world.run_as(&new, &args(&use_github)).status.success() {
+        assert!(started.elapsed() < Duration::from_secs(25));
+        thread::sleep(Duration::from_millis(500));
+    }
+    world.owner(&["agent", "stop"], &[]);
+    world.hv(&["broker", "--stop"]).output().unwrap();
+    assert!(!world.run_as(&new, &["find"]).status.success());
+}
+
+#[test]
+fn a_short_outage_of_the_server_goes_unnoticed() {
+    let mut world = World::new();
+    let claude = world.agent("claude");
+    world.owner(&["share", "GitHub", "claude", "--auto"], &[]);
+    let use_github = print_x("hv://GitHub/password");
+    assert!(world.run_as(&claude, &args(&use_github)).status.success());
+    world.runtime.take().unwrap().shutdown_background();
+    assert!(world.run_as(&claude, &args(&use_github)).status.success());
+    // Nothing is kept on the disk for later.
+    world.hv(&["broker", "--stop"]).output().unwrap();
+    let out = world.run_as(&claude, &args(&use_github));
+    assert!(
+        stderr(&out).contains("cannot be reached"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn the_exit_code_and_the_ticket_stay_where_they_belong() {
+    let world = World::new();
+    let claude = world.agent("claude");
+    let shell = |unix: &'static str, windows: &'static str| match cfg!(windows) {
+        true => ["run", "--", "cmd", "/C", windows],
+        false => ["run", "--", "sh", "-c", unix],
+    };
+    let out = world.run_as(&claude, &shell("exit 7", "exit 7"));
+    assert_eq!(out.status.code(), Some(7));
+    let out = world.run_as(&claude, &shell("env", "set"));
+    assert!(!stdout(&out).contains("HV_AGENT"));
+}
+
+#[test]
+fn agents_find_out_how_it_works() {
+    let folder = std::env::temp_dir().join(format!("hv-guide-{}", Uuid::new_v4().simple()));
+    fs::create_dir(&folder).unwrap();
+    let guide = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hv"));
+        command.args(args).env("HOME_VAULT_SKILLS", &folder);
+        let out = command.output().unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        stdout(&out)
+    };
+    let text = guide(&["guide"]);
+    assert!(text.starts_with("---\nname: home-vault\n"));
+    guide(&["guide", "--install"]);
+    for place in [".claude", ".agents"] {
+        let file = folder.join(place).join("skills/home-vault/SKILL.md");
+        assert_eq!(fs::read_to_string(file).unwrap(), text);
+    }
+    let _ = fs::remove_dir_all(&folder);
+}
+
+/// `cargo test --release -p vault-cli -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, not a check"]
+fn how_fast_it_is_with_many_agents() {
+    const AGENTS: usize = 100;
+    const ITEMS: usize = 5_000;
+    let world = World::new();
+    let session = Session::login(&world.server, "cino", PASSWORD, "test").unwrap();
+    let vault = session.unlock(PASSWORD).unwrap();
+    let mut tickets = Vec::new();
+    for number in 0..AGENTS {
+        let name = format!("agent-{number}");
+        let code = vault.add_agent(&name).unwrap();
+        let args = [
+            "agent",
+            "join",
+            "--server",
+            &world.server,
+            "--password-stdin",
+        ];
+        let mut child = world
+            .hv(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let line = format!("{}\n", *code.to_text());
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(line.as_bytes())
+            .unwrap();
+        tickets.push(ticket(&stdout(&child.wait_with_output().unwrap())));
+    }
+    let agents = vault.agents().unwrap();
+    // The first agent gets everything, the others share it out.
+    for number in 0..ITEMS {
+        let item = Item {
+            name: format!("item-{number}"),
+            kind: Kind::Login(Login {
+                password: format!("password-{number}").into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let entry = vault.add(item).unwrap();
+        let share = |agent: usize| {
+            let name = format!("agent-{agent}");
+            let agent = agents.iter().find(|agent| agent.name == name).unwrap();
+            vault.share(&entry, agent, Use::Auto, None).unwrap();
+        };
+        share(0);
+        share(1 + number % (AGENTS - 1));
+    }
+
+    let time = |ticket: &str, args: &[&str]| {
+        let started = Instant::now();
+        let out = world.run_as(ticket, args);
+        assert!(out.status.success(), "{}", stderr(&out));
+        started.elapsed()
+    };
+    println!(
+        "first find, {ITEMS} items: {:?}",
+        time(&tickets[0], &["find"])
+    );
+    println!("first find, 50 items: {:?}", time(&tickets[1], &["find"]));
+    let report = |what: &str, mut times: Vec<Duration>| {
+        times.sort();
+        let at = |share: usize| times[(times.len() - 1) * share / 100];
+        println!("{what}: p50 {:?}, p95 {:?}", at(50), at(95));
+    };
+    let find = ["find", "item-49", "--json"];
+    let fill = print_x("hv://item-0/password");
+    report(
+        "hv --version",
+        (0..100)
+            .map(|_| time(&tickets[0], &["--version"]))
+            .collect(),
+    );
+    report(
+        "hv find, 5000 items",
+        (0..100).map(|_| time(&tickets[0], &find)).collect(),
+    );
+    report(
+        "hv find, 50 items",
+        (0..100).map(|_| time(&tickets[1], &find)).collect(),
+    );
+    report(
+        "hv run",
+        (0..100).map(|_| time(&tickets[1], &args(&fill))).collect(),
+    );
+    let started = Instant::now();
+    let times = thread::scope(|scope| {
+        let all: Vec<_> = tickets
+            .iter()
+            .map(|ticket| scope.spawn(|| (0..5).map(|_| time(ticket, &find)).collect::<Vec<_>>()))
+            .collect();
+        all.into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect()
+    });
+    report("hv find, all agents at once", times);
+    println!("500 calls in {:?}", started.elapsed());
+}

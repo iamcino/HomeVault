@@ -1,0 +1,174 @@
+//! The agent's side: an account made by its owner.
+
+use serde::{Deserialize, Serialize};
+use ureq::http::Method;
+use uuid::Uuid;
+use vault_api::*;
+use vault_core::{
+    code::{Code, Purpose},
+    item::{Item, Place},
+    keys::VaultKey,
+    share::{Identity, PublicKey, Share},
+};
+use zeroize::Zeroizing;
+
+use crate::{Api, Error, Result};
+
+/// Everything secret about an agent. The owner makes it and keeps a copy.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct AgentKeys {
+    name: String,
+    identity: Blob,
+    vault_key: Blob,
+    /// So the agent knows its owner without having to trust the server.
+    owner_key: PublicKey,
+}
+
+impl AgentKeys {
+    pub fn generate(name: &str, owner_key: PublicKey) -> Result<Self> {
+        Ok(Self {
+            name: name.into(),
+            identity: Blob(Identity::generate()?.to_bytes().to_vec()),
+            vault_key: Blob(VaultKey::generate()?.as_bytes().to_vec()),
+            owner_key,
+        })
+    }
+
+    pub fn identity(&self) -> Result<Identity> {
+        let bytes = self.identity.0.as_slice().try_into();
+        Ok(Identity::from_bytes(bytes.map_err(|_| Error::Answer)?)?)
+    }
+
+    pub fn to_json(&self) -> Result<Zeroizing<Vec<u8>>> {
+        serde_json::to_vec(self)
+            .map(Zeroizing::new)
+            .map_err(|_| Error::Answer)
+    }
+
+    pub fn setup(&self, code: &Code, account: Uuid) -> Result<AgentSetup> {
+        let keys = code.seal(Purpose::AgentSetup, account.as_bytes(), &self.to_json()?)?;
+        Ok(AgentSetup {
+            proof: Blob(code.proof(Purpose::AgentSetup).to_vec()),
+            keys: Blob(keys),
+        })
+    }
+}
+
+/// An agent that is set up on this machine. Whoever reads this is the agent.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AgentLogin {
+    pub server: String,
+    pub account: Uuid,
+    owner: Uuid,
+    token: String,
+    keys: AgentKeys,
+}
+
+/// What an agent asks its owner for. Sealed, so that others on the machine
+/// cannot read which items are wanted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Request {
+    pub items: Vec<Uuid>,
+    /// The agent's own words. Nobody checked them.
+    pub purpose: String,
+    pub command: String,
+}
+
+/// The owner's answer to a request, sealed for the agent it is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decision {
+    pub allow: bool,
+    /// How long the same items may be used without asking again.
+    pub seconds: u64,
+}
+
+pub(crate) fn request_context(request: Uuid, agent: Uuid) -> Vec<u8> {
+    [
+        b"home-vault/request/v1".as_slice(),
+        request.as_bytes(),
+        agent.as_bytes(),
+    ]
+    .concat()
+}
+
+pub(crate) fn approval_context(request: Uuid, agent: Uuid) -> Vec<u8> {
+    [
+        b"home-vault/approval/v1".as_slice(),
+        request.as_bytes(),
+        agent.as_bytes(),
+    ]
+    .concat()
+}
+
+impl AgentLogin {
+    /// Turns a setup code into this machine's login. Works once per code.
+    pub fn redeem(server: &str, code: &Code, device_name: &str) -> Result<Self> {
+        let api = Api::new(server, None)?;
+        let redeem = AgentRedeem {
+            proof: Blob(code.proof(Purpose::AgentSetup).to_vec()),
+            device_name: device_name.into(),
+        };
+        let ready: AgentReady = api.call(Method::POST, "/api/agents/setup", &redeem)?;
+        let keys = code.open(Purpose::AgentSetup, ready.account.as_bytes(), &ready.keys.0)?;
+        Ok(Self {
+            server: api.server().into(),
+            account: ready.account,
+            owner: ready.owner,
+            token: ready.token,
+            keys: serde_json::from_slice(&keys).map_err(|_| Error::Answer)?,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.keys.name
+    }
+
+    /// What the owner shares now, or `items: None` when nothing changed.
+    pub fn shared(&self, after: Option<u64>) -> Result<SharedItems> {
+        let api = Api::new(&self.server, Some(&self.token))?;
+        match after {
+            Some(after) => api.get(&format!("/api/shared?after={after}")),
+            None => api.get("/api/shared"),
+        }
+    }
+
+    /// Fails for anything the owner did not share with this agent.
+    pub fn open(&self, shared: &SharedItem) -> Result<Item> {
+        let share = Share {
+            from: self.owner,
+            to: self.account,
+            item: shared.item,
+        };
+        let key = self
+            .keys
+            .identity()?
+            .accept(&shared.sealed.0, &self.keys.owner_key, share)?;
+        let place = Place {
+            account: self.owner,
+            item: shared.item,
+            revision: shared.revision,
+        };
+        Ok(Item::open(&shared.content.0, &key, place)?)
+    }
+
+    /// Seals a request so that only the owner can read it.
+    pub fn ask(&self, id: Uuid, request: &Request) -> Result<Blob> {
+        let plain = serde_json::to_vec(request).map_err(|_| Error::Answer)?;
+        let context = request_context(id, self.account);
+        let sealed = self
+            .keys
+            .identity()?
+            .send(&self.keys.owner_key, &context, &plain)?;
+        Ok(Blob(sealed))
+    }
+
+    /// Reads the owner's answer to `request`. Nobody else can make one.
+    pub fn decision(&self, request: Uuid, sealed: &Blob) -> Result<Decision> {
+        let context = approval_context(request, self.account);
+        let plain = self
+            .keys
+            .identity()?
+            .receive(&self.keys.owner_key, &context, &sealed.0)?;
+        serde_json::from_slice(&plain).map_err(|_| Error::Answer)
+    }
+}

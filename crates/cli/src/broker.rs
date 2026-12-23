@@ -1,0 +1,580 @@
+//! The broker holds the keys of this machine's agents and decides what each
+//! one gets. One broker serves all agents.
+//!
+//! Item contents stay sealed in memory and are opened one at a time.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{File, TryLockError},
+    io::BufReader,
+    process::exit,
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    thread,
+    time::{Duration, Instant},
+};
+
+use interprocess::local_socket::{prelude::*, ListenerOptions, Stream};
+use uuid::Uuid;
+use vault_api::{Blob, SharedItem, Use};
+use vault_client::{AgentLogin, Decision, Request};
+use vault_core::{
+    code::{Code, Purpose},
+    item::Item,
+    totp::Totp,
+};
+
+use crate::{
+    home::{Home, UseRecord},
+    now,
+    reference::{pick, Field, Reference, SCHEME},
+    wire::{self, Answer, Ask, Call, Filled, Found, FoundItem, Waiting},
+    Result,
+};
+
+/// How old the list of shares may be before the server is asked again. It is
+/// also how long a share can outlive being taken back.
+const FRESH: u64 = 15;
+/// After this long without the server, nothing is handed out.
+const OFFLINE: u64 = 15 * 60;
+/// Longest time that one approval can last.
+pub const LONGEST_GRANT: u64 = 8 * 60 * 60;
+const MOST_WAITING: usize = 10;
+const IDLE: u64 = 60 * 60;
+/// A code that runs out sooner than this is not worth handing out.
+const CODE_MARGIN: u64 = 5;
+const LONGEST_CODE_WAIT: u64 = 180;
+
+struct Broker {
+    home: Home,
+    agents: Mutex<HashMap<[u8; 32], Arc<Agent>>>,
+    waiting: Mutex<HashMap<Uuid, Pending>>,
+    answered: Condvar,
+    /// The last period whose code was handed out, for each item. Sites accept
+    /// a code only once, so two agents must not get the same one.
+    codes: Mutex<HashMap<Uuid, u64>>,
+    last_use: Mutex<u64>,
+}
+
+struct Agent {
+    login: AgentLogin,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    seq: Option<u64>,
+    items: HashMap<Uuid, Arc<Held>>,
+    damaged: usize,
+    /// When the server was last asked, and when it last answered.
+    asked: u64,
+    answered: u64,
+    /// Until when an item may be used without asking the owner again.
+    grants: HashMap<Uuid, u64>,
+}
+
+struct Held {
+    shared: SharedItem,
+    name: String,
+    username: String,
+    urls: Vec<String>,
+    fields: Vec<Field>,
+}
+
+struct Pending {
+    agent: Arc<Agent>,
+    sealed: Blob,
+    decision: Option<Decision>,
+}
+
+pub fn run(home: Home, idle_exit: bool) -> Result<()> {
+    let lock = File::create(home.path("broker.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Err("a broker is already running".into()),
+        Err(TryLockError::Error(error)) => return Err(error.into()),
+    }
+    // Holding the lock means that a socket still here is a leftover.
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(home.path("broker.sock"));
+    let listener = ListenerOptions::new()
+        .name(wire::name(&home)?)
+        .create_sync()?;
+    #[cfg(unix)]
+    std::fs::set_permissions(
+        home.path("broker.sock"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )?;
+    let broker = Arc::new(Broker {
+        home,
+        agents: Mutex::default(),
+        waiting: Mutex::default(),
+        answered: Condvar::new(),
+        codes: Mutex::default(),
+        last_use: Mutex::new(now()),
+    });
+    if idle_exit {
+        let broker = broker.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(60));
+            if broker.is_idle() {
+                exit(0);
+            }
+        });
+    }
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => {
+                let broker = broker.clone();
+                // Failing here means that the caller went away.
+                thread::spawn(move || broker.serve(stream));
+            }
+            Err(_) => thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    drop(lock);
+    Ok(())
+}
+
+impl Broker {
+    fn serve(&self, stream: Stream) -> Result<()> {
+        let mut stream = BufReader::new(stream);
+        while let Some(call) = wire::receive::<Call>(&mut stream)? {
+            if call.version != env!("CARGO_PKG_VERSION") {
+                wire::send(stream.get_mut(), &Answer::OtherVersion)?;
+                exit(0);
+            }
+            *lock(&self.last_use) = now();
+            let answer = self
+                .answer(call.ask, || wire::send(stream.get_mut(), &Answer::Asking))
+                .unwrap_or_else(|error| Answer::Failed(error.to_string()));
+            wire::send(stream.get_mut(), &answer)?;
+        }
+        Ok(())
+    }
+
+    fn answer(&self, ask: Ask, on_asking: impl FnMut() -> Result<()>) -> Result<Answer> {
+        match ask {
+            Ask::Find {
+                ticket,
+                query,
+                skip,
+                limit,
+            } => {
+                let agent = self.agent(&ticket)?;
+                agent.refresh(FRESH)?;
+                Ok(Answer::Found(agent.find(&query, skip, limit)))
+            }
+            Ask::Fill {
+                ticket,
+                references,
+                purpose,
+                command,
+                wait,
+            } => {
+                let agent = self.agent(&ticket)?;
+                let request = Request {
+                    items: Vec::new(),
+                    purpose,
+                    command,
+                };
+                self.fill(&agent, &references, request, wait, on_asking)
+                    .map(Answer::Filled)
+            }
+            Ask::Waiting => {
+                let waiting = lock(&self.waiting);
+                let open = waiting.iter().filter(|(_, one)| one.decision.is_none());
+                Ok(Answer::Waiting(
+                    open.map(|(id, one)| Waiting {
+                        request: *id,
+                        agent: one.agent.login.account,
+                        sealed: one.sealed.clone(),
+                    })
+                    .collect(),
+                ))
+            }
+            Ask::Decide { request, sealed } => {
+                let mut waiting = lock(&self.waiting);
+                let one = waiting
+                    .get_mut(&request)
+                    .ok_or("the agent is no longer waiting")?;
+                // Fails unless the owner's key made it, for this request.
+                one.decision = Some(one.agent.login.decision(request, &sealed)?);
+                self.answered.notify_all();
+                Ok(Answer::Done)
+            }
+        }
+    }
+
+    fn agent(&self, ticket: &str) -> Result<Arc<Agent>> {
+        let ticket = Code::parse(ticket).map_err(|_| "HV_AGENT is not a valid ticket")?;
+        let id = ticket.proof(Purpose::AgentTicket);
+        if let Some(agent) = lock(&self.agents).get(&id) {
+            return Ok(agent.clone());
+        }
+        let login = self.home.agent(&ticket)?;
+        let mut agents = lock(&self.agents);
+        let agent = agents.entry(id).or_insert_with(|| {
+            Arc::new(Agent {
+                login,
+                state: Mutex::default(),
+            })
+        });
+        Ok(agent.clone())
+    }
+
+    fn fill(
+        &self,
+        agent: &Arc<Agent>,
+        references: &[Reference],
+        mut request: Request,
+        wait: u64,
+        on_asking: impl FnMut() -> Result<()>,
+    ) -> Result<Vec<Filled>> {
+        agent.refresh(FRESH)?;
+        // Check everything first, so the owner is not asked in vain.
+        let mut ids = Vec::new();
+        for reference in references {
+            let held = agent.pick(&reference.item)?;
+            if !held.fields.contains(&reference.field) {
+                return Err(format!("\"{}\" has no {}", held.name, reference.field.name()).into());
+            }
+            ids.push(held.shared.item);
+        }
+        let log = |request: &Request| {
+            let uses: Vec<_> = references
+                .iter()
+                .zip(&ids)
+                .map(|(reference, id)| UseRecord {
+                    at: now(),
+                    agent: agent.login.name().into(),
+                    item: *id,
+                    field: reference.field.name().into(),
+                    command: request.command.chars().take(200).collect(),
+                    purpose: request.purpose.chars().take(200).collect(),
+                })
+                .collect();
+            self.home.log_uses(&uses)
+        };
+        let approved = agent.needs_approval(&ids);
+        if !approved.is_empty() {
+            request.items = approved.iter().copied().collect();
+            self.wait_for_owner(agent, &request, wait, on_asking)?;
+            // The owner may have changed their mind about sharing meanwhile.
+            agent.refresh(0)?;
+        }
+        // Nothing is handed out that is not in the log.
+        log(&request)?;
+        references
+            .iter()
+            .zip(&ids)
+            .map(|(reference, id)| {
+                let (held, item) = agent.open(*id, &approved)?;
+                let value = reference
+                    .field
+                    .of(&item)
+                    .ok_or("the item was just changed. Try again")?;
+                if reference.field != Field::Totp {
+                    return Ok(Filled {
+                        value: value.into(),
+                        seconds: None,
+                    });
+                }
+                let totp = Totp::parse(value)
+                    .map_err(|_| format!("\"{}\" has no valid one-time code setup", held.name))?;
+                self.one_time_code(*id, &totp)
+            })
+            .collect()
+    }
+
+    fn wait_for_owner(
+        &self,
+        agent: &Arc<Agent>,
+        request: &Request,
+        wait: u64,
+        mut on_asking: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        let id = Uuid::new_v4();
+        let sealed = agent.login.ask(id, request)?;
+        let mut waiting = lock(&self.waiting);
+        let own = waiting
+            .values()
+            .filter(|one| Arc::ptr_eq(&one.agent, agent));
+        if own.count() >= MOST_WAITING {
+            return Err("too many requests are waiting for the owner already".into());
+        }
+        waiting.insert(
+            id,
+            Pending {
+                agent: agent.clone(),
+                sealed,
+                decision: None,
+            },
+        );
+        drop(waiting);
+        // If the agent is gone already, the wait below just runs out.
+        let _ = on_asking();
+        let end = Instant::now() + Duration::from_secs(wait);
+        let mut waiting = lock(&self.waiting);
+        let decision = loop {
+            if let Some(decision) = waiting.get(&id).and_then(|one| one.decision) {
+                break Some(decision);
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break None;
+            }
+            waiting = self
+                .answered
+                .wait_timeout(waiting, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        };
+        waiting.remove(&id);
+        drop(waiting);
+        match decision {
+            None => Err("the owner did not answer in time".into()),
+            Some(Decision { allow: false, .. }) => Err("the owner said no".into()),
+            Some(Decision { seconds, .. }) => {
+                let until = now() + seconds.min(LONGEST_GRANT);
+                let mut state = lock(&agent.state);
+                if seconds > 0 {
+                    let grants = request.items.iter().map(|item| (*item, until));
+                    state.grants.extend(grants);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Waits for the next code when the current one is about to run out, or
+    /// was handed out before.
+    fn one_time_code(&self, item: Uuid, totp: &Totp) -> Result<Filled> {
+        let period = totp.period();
+        let (start, wait) = {
+            let mut codes = lock(&self.codes);
+            let step = next_step(now(), period, codes.get(&item).copied());
+            let start = step * period;
+            let wait = start.saturating_sub(now());
+            if wait > LONGEST_CODE_WAIT {
+                return Err("too many agents want a code for this item. Try again later".into());
+            }
+            codes.insert(item, step);
+            (start, wait)
+        };
+        thread::sleep(Duration::from_secs(wait));
+        while now() < start {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let (value, _) = totp.code(start);
+        Ok(Filled {
+            value,
+            seconds: Some((start + period).saturating_sub(now())),
+        })
+    }
+
+    fn is_idle(&self) -> bool {
+        let time = now();
+        let granted = |agent: &Arc<Agent>| lock(&agent.state).grants.values().any(|&u| u > time);
+        time.saturating_sub(*lock(&self.last_use)) > IDLE
+            && lock(&self.waiting).is_empty()
+            && !lock(&self.agents).values().any(granted)
+    }
+}
+
+/// Which period's code to hand out at `now`.
+fn next_step(now: u64, period: u64, last: Option<u64>) -> u64 {
+    let current = if period - now % period <= CODE_MARGIN.min(period / 2) {
+        now / period + 1
+    } else {
+        now / period
+    };
+    last.map_or(current, |last| current.max(last + 1))
+}
+
+impl Agent {
+    /// Asks the server for changes when the last time was `age` seconds ago.
+    fn refresh(&self, age: u64) -> Result<()> {
+        let mut state = lock(&self.state);
+        let time = now();
+        // A clock that was set back must not make old data look fresh.
+        if time.abs_diff(state.asked) >= age {
+            state.asked = time;
+            match self.login.shared(state.seq) {
+                Ok(shared) => {
+                    state.answered = time;
+                    state.seq = Some(shared.seq);
+                    if let Some(items) = shared.items {
+                        self.take(&mut state, items);
+                    }
+                }
+                Err(error) if error.is_logged_out() => {
+                    *state = State::default();
+                    return Err("the owner stopped this agent, or moved it elsewhere".into());
+                }
+                Err(error) if time.abs_diff(state.answered) > OFFLINE => {
+                    return Err(error.into());
+                }
+                Err(_) => {}
+            }
+        } else if time.abs_diff(state.answered) > OFFLINE {
+            return Err("the server cannot be reached. Try again in a moment".into());
+        }
+        Ok(())
+    }
+
+    fn take(&self, state: &mut State, items: Vec<SharedItem>) {
+        let old = std::mem::take(&mut state.items);
+        let total = items.len();
+        state.items = items
+            .into_iter()
+            .filter_map(|shared| {
+                let id = shared.item;
+                let known = old.get(&id).filter(|held| held.shared == shared);
+                let held = match known {
+                    Some(held) => held.clone(),
+                    None => Arc::new(self.hold(shared)?),
+                };
+                Some((id, held))
+            })
+            .collect();
+        state.damaged = total - state.items.len();
+        let State { grants, items, .. } = state;
+        grants.retain(|id, _| items.contains_key(id));
+    }
+
+    fn hold(&self, shared: SharedItem) -> Option<Held> {
+        let item = self.login.open(&shared).ok()?;
+        let fields = Field::filled(&item);
+        let username = Field::Username.of(&item).unwrap_or_default().into();
+        Some(Held {
+            shared,
+            name: item.name,
+            username,
+            urls: item.urls,
+            fields,
+        })
+    }
+
+    fn usable(&self) -> Vec<Arc<Held>> {
+        let time = now() as i64;
+        lock(&self.state)
+            .items
+            .values()
+            .filter(|held| held.shared.expires.is_none_or(|end| end > time))
+            .cloned()
+            .collect()
+    }
+
+    fn pick(&self, wanted: &str) -> Result<Arc<Held>> {
+        let find = || {
+            pick(wanted, self.usable(), |held| {
+                (held.shared.item, held.name.clone())
+            })
+        };
+        if let Some(held) = find()? {
+            return Ok(held);
+        }
+        // It may have been shared a moment ago.
+        self.refresh(1)?;
+        find()?.ok_or_else(|| {
+            format!("nothing named \"{wanted}\" is shared with this agent. Try: hv find").into()
+        })
+    }
+
+    fn find(&self, query: &str, skip: usize, limit: usize) -> Found {
+        let words: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
+        let items = self.usable();
+        let mut names: HashMap<String, usize> = HashMap::new();
+        for held in &items {
+            *names.entry(held.name.to_lowercase()).or_default() += 1;
+        }
+        let mut found: Vec<_> = items
+            .into_iter()
+            .filter(|held| {
+                let text = [&held.name, &held.username, &held.urls.join(" ")]
+                    .map(|text| text.to_lowercase())
+                    .join("\n");
+                words.iter().all(|word| text.contains(word))
+            })
+            .collect();
+        found.sort_by_cached_key(|held| (held.name.to_lowercase(), held.shared.item));
+        let total = found.len();
+        let items = found
+            .into_iter()
+            .skip(skip)
+            .take(limit)
+            .map(|held| {
+                let simple = !held.name.is_empty()
+                    && names[&held.name.to_lowercase()] == 1
+                    && held
+                        .name
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || "-_.@+".contains(c));
+                FoundItem {
+                    reference: match simple {
+                        true => format!("{SCHEME}{}", held.name),
+                        false => format!("{SCHEME}{}", held.shared.item),
+                    },
+                    name: held.name.clone(),
+                    username: held.username.clone(),
+                    urls: held.urls.clone(),
+                    fields: held.fields.clone(),
+                    asks: held.shared.usage == Use::Ask,
+                }
+            })
+            .collect();
+        Found {
+            items,
+            total,
+            damaged: lock(&self.state).damaged,
+        }
+    }
+
+    fn needs_approval(&self, ids: &[Uuid]) -> HashSet<Uuid> {
+        let state = lock(&self.state);
+        let time = now();
+        ids.iter()
+            .copied()
+            .filter(|id| {
+                let asks = |held: &Arc<Held>| held.shared.usage == Use::Ask;
+                state.items.get(id).is_none_or(asks)
+                    && state.grants.get(id).is_none_or(|until| *until <= time)
+            })
+            .collect()
+    }
+
+    /// Opens an item for use. `approved` are those the owner just allowed.
+    fn open(&self, id: Uuid, approved: &HashSet<Uuid>) -> Result<(Arc<Held>, Item)> {
+        let held = self
+            .usable()
+            .into_iter()
+            .find(|held| held.shared.item == id)
+            .ok_or("the owner took the item back")?;
+        if !approved.contains(&id) && !self.needs_approval(&[id]).is_empty() {
+            return Err("the owner now wants to approve this item. Try again".into());
+        }
+        let item = self.login.open(&held.shared)?;
+        Ok((held, item))
+    }
+}
+
+/// A thread that crashed must not take the broker down with it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_is_fresh_and_never_handed_out_twice() {
+        assert_eq!(next_step(60, 30, None), 2);
+        assert_eq!(next_step(84, 30, None), 2);
+        assert_eq!(next_step(85, 30, None), 3);
+        assert_eq!(next_step(61, 30, Some(2)), 3);
+        assert_eq!(next_step(61, 30, Some(5)), 6);
+        assert_eq!(next_step(300, 30, Some(5)), 10);
+        assert_eq!(next_step(7, 1, None), 7);
+    }
+}

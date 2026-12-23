@@ -27,6 +27,8 @@ pub enum Purpose {
     Recovery,
     /// Gives an agent's machine its keys, once.
     AgentSetup,
+    /// Tells the agents on one machine apart, and seals each one's keys there.
+    AgentTicket,
 }
 
 impl Purpose {
@@ -34,6 +36,7 @@ impl Purpose {
         match self {
             Purpose::Recovery => b"home-vault/recovery/v1",
             Purpose::AgentSetup => b"home-vault/agent-setup/v1",
+            Purpose::AgentTicket => b"home-vault/agent-ticket/v1",
         }
     }
 }

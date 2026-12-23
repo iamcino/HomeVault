@@ -1,0 +1,174 @@
+//! `hv`, the command line tool of Home Vault. The owner manages the vault with
+//! it, and agents use what the owner shares with them.
+
+mod agent;
+mod broker;
+mod guide;
+mod home;
+mod mask;
+mod owner;
+mod prompt;
+mod reference;
+mod wire;
+
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand};
+
+use crate::{home::Home, prompt::Prompt};
+
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// The variable that holds an agent's ticket.
+pub const TICKET: &str = "HV_AGENT";
+
+/// Like `env` and `docker run`: tells a failure of `hv` from one of the command.
+const HV_FAILED: u8 = 125;
+
+#[derive(Parser)]
+#[command(name = "hv", version, about = "Home Vault on the command line")]
+struct Cli {
+    /// Read the master password from the first line of standard input
+    #[arg(long, global = true)]
+    password_stdin: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Agent: list what the owner shared, without showing any secret
+    Find(agent::Find),
+    /// Agent: run a command with hv:// values filled in
+    Run(agent::Run),
+    /// Agent: print a one-time code
+    Totp(agent::Totp),
+    /// Agent: how to use all this. Read it first
+    Guide {
+        /// Save it as a skill for the agents of this user instead, so that
+        /// they find it by themselves
+        #[arg(long)]
+        install: bool,
+    },
+    /// Make an account on a server
+    Register(owner::Register),
+    /// Log this device in
+    Login(owner::Login),
+    /// Log this device out
+    Logout,
+    /// Add an item to the vault
+    Add(owner::Add),
+    /// List the items in the vault
+    List { query: Option<String> },
+    /// Print one value, such as hv://GitHub/password
+    Get { reference: String },
+    /// Delete an item
+    Rm { item: String },
+    /// Set up and manage agents
+    #[command(subcommand)]
+    Agent(owner::AgentCommand),
+    /// Let an agent use an item
+    Share(owner::Share),
+    /// Take an item back from an agent
+    Unshare { item: String, agent: String },
+    /// Answer agents that are waiting for permission on this machine
+    Approve(owner::Approve),
+    /// Show what agents used on this machine
+    Log,
+    /// Hold the keys of this machine's agents. Starts by itself when needed
+    Broker(BrokerArgs),
+}
+
+#[derive(Args)]
+struct BrokerArgs {
+    /// Stop after an hour without requests
+    #[arg(long)]
+    idle_exit: bool,
+    /// Stop the broker that is running, for example before an update
+    #[arg(long, conflicts_with = "idle_exit")]
+    stop: bool,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let failed = match cli.command {
+        Command::Run(_) => HV_FAILED,
+        _ => 1,
+    };
+    match run(cli) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("hv: {error}");
+            ExitCode::from(failed)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
+    if let Command::Guide { install } = cli.command {
+        guide::run(install)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let home = Home::open()?;
+    let command = match cli.command {
+        Command::Find(find) => return agent::find(&home, find),
+        Command::Run(run) => return agent::run(&home, run),
+        Command::Totp(totp) => return agent::totp(&home, totp),
+        Command::Broker(args) => {
+            match args.stop {
+                true => wire::stop(&home)?,
+                false => broker::run(home, args.idle_exit)?,
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        other => other,
+    };
+    if std::env::var_os(TICKET).is_some() {
+        return Err("this command is for the owner. Agents use: hv find, hv run, hv totp".into());
+    }
+    let mut owner = owner::Owner {
+        home,
+        prompt: Prompt::new(cli.password_stdin),
+    };
+    match command {
+        Command::Register(args) => owner.register(args),
+        Command::Login(args) => owner.login(args),
+        Command::Logout => owner.logout(),
+        Command::Add(args) => owner.add(args),
+        Command::List { query } => owner.list(query.as_deref().unwrap_or_default()),
+        Command::Get { reference } => owner.get(&reference),
+        Command::Rm { item } => owner.remove(&item),
+        Command::Agent(command) => owner.agent(command),
+        Command::Share(args) => owner.share(args),
+        Command::Unshare { item, agent } => owner.unshare(&item, &agent),
+        Command::Approve(args) => owner.approve(args),
+        Command::Log => owner.log(),
+        Command::Guide { .. }
+        | Command::Find(_)
+        | Command::Run(_)
+        | Command::Totp(_)
+        | Command::Broker(_) => {
+            unreachable!("handled above")
+        }
+    }?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_invite_code_may_start_with_a_dash() {
+        let line = "hv register --server x --name cino --invite -kM7XVN5";
+        let cli = Cli::try_parse_from(line.split(' ')).map_err(|error| error.to_string());
+        assert!(matches!(cli.unwrap().command, Command::Register(_)));
+    }
+}

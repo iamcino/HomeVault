@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/api", "crates/core", "crates/server"]
+members = ["crates/api", "crates/cli", "crates/client", "crates/core", "crates/server"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.95"
-license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license = "LicenseRef-PolyForm-Shield-1.0.0"
 publish = false
 
 [profile.dev.package."*"]

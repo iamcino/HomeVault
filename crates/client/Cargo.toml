@@ -1,0 +1,20 @@
+[package]
+name = "vault-client"
+description = "What the command line tool and the apps share: talking to the server, opening vaults"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+data-encoding = "2.11"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+ureq = { version = "3", default-features = false, features = ["json", "platform-verifier", "rustls-no-provider"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+vault-api = { path = "../api" }
+vault-core = { path = "../core" }
+zeroize = "1.9"
