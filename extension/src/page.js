@@ -165,7 +165,11 @@
     });
     const can = await nativeConditional?.call(PublicKeyCredential).catch(() => false);
     if (!can) return ours;
-    const theirs = goNative({ ...options, signal: AbortSignal.any(signals) });
+    const theirs = goNative({ ...options, signal: AbortSignal.any(signals) }).catch((why) => {
+      // It ended because people chose from our list.
+      if (stop.signal.aborted) return ours;
+      throw why;
+    });
     return Promise.race([ours, theirs]);
   }
 
