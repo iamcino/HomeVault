@@ -23,11 +23,12 @@ python3 -m venv ~/hv && curl -fsS -H "Authorization: Bearer $HOME_VAULT_TOKEN" "
 - `HOME_VAULT_GATEWAY` is the address of the gateway without `/mcp`.
 - `HOME_VAULT_TOKEN` is your token, or the stand-in that your platform swaps for it on the way out.
 - `HOME_VAULT_PROXY` is only needed when the gateway is behind another proxy than the web, such as a tunnel. The `curl` above then needs `--proxy "$HOME_VAULT_PROXY"`.
+- `HOME_VAULT_CA` is only needed when your web proxy uses its own certificate. It names a file with that certificate, and only the browser of `hv.py` will trust it. It needs `certutil` (`apt install libnss3-tools`). If that browser is open already, close it first.
 
 ```sh
 ~/hv/bin/python ~/hv/hv.py find github
 ~/hv/bin/python ~/hv/hv.py call GitHub GET https://api.github.com/notifications --purpose "list my notifications"
-~/hv/bin/python ~/hv/hv.py plan GitHub Jira --purpose "the report each morning"
+~/hv/bin/python ~/hv/hv.py plan GitHub Jira --hours 8 --purpose "sort the open issues"
 ~/hv/bin/python ~/hv/hv.py totp GitHub --purpose "log in"
 ~/hv/bin/python ~/hv/hv.py login GitHub https://github.com/login --purpose "read my notifications"
 ```
@@ -58,7 +59,7 @@ The last line of output is JSON. A command waits up to 10 minutes for the owner 
 
 When the work needs an item more than once, or comes back every day, call `plan` first with everything it needs. Until the time is over you can look things up and log in with these items without asking.
 
-- Name only what the work needs. Give `hours` for work that ends. Leave it out for work that goes on, such as a daily report: then it lasts until the owner stops it. The owner can choose another time.
+- Name only what the work needs. Give `hours` for work that ends. Only for work that goes on, such as a daily report, leave it out (`--until-stopped` with `hv.py`): then it lasts until the owner stops it. The owner can choose another time.
 - The owner has 12 hours to answer, so for work at night ask in the evening.
 - If you find out later that you need another item, make a second plan with only that item.
 - `find` shows `"asks": false` for what you may use now. A plan can end early: then you get `pending` again.
@@ -71,7 +72,7 @@ Calls through `call_api` that change something (POST, PUT, PATCH, DELETE) are ap
 
 The browser keeps its cookies in `~/.home-vault-browser`, so a site usually stays logged in. Run `login` at the start of each piece of work anyway: it uses the password only when the session is gone.
 
-If your web proxy uses its own certificate, let Chromium trust it: `mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n proxy -i CA.crt`. Turning certificate checks off would expose the password.
+If the page does not open because of a certificate, set `HOME_VAULT_CA` as above. Switches that make Chromium ignore certificate errors, also only for one certificate, would let others on the way read the password.
 
 It can wait up to 10 minutes for the owner, so run it in the background if your commands are cut off earlier. The last line is JSON:
 

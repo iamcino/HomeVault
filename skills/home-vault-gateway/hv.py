@@ -4,7 +4,7 @@
     hv.py find github
     hv.py call GitHub GET https://api.github.com/notifications --purpose "..."
     hv.py totp GitHub --purpose "..."
-    hv.py plan GitHub Jira --purpose "..."
+    hv.py plan GitHub Jira --hours 8 --purpose "..."
     hv.py login GitHub https://github.com/login --purpose "..."
 
 `login` works in a browser on this machine. The user name, password and one-time
@@ -19,10 +19,13 @@ pip install playwright && playwright install chromium
     HOME_VAULT_TOKEN     the agent's token, or the stand-in that its platform
                          replaces with the token on the way out
     HOME_VAULT_PROXY     a proxy for the gateway only, if it needs one
+    HOME_VAULT_CA        a file with the certificate of a web proxy that opens
+                         HTTPS, so that the browser accepts it
 """
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
@@ -202,11 +205,16 @@ class Gateway:
         except KeyError as missing:
             raise Stop("failed", f"{missing.args[0]} is not set") from None
         handlers = [NoRedirect]
+        direct = "127.0.0.1,localhost"
         if proxy := os.environ.get("HOME_VAULT_PROXY"):
             handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-            # Or the gateway may count as an address that needs no proxy.
-            os.environ.pop("no_proxy", None)
-            os.environ.pop("NO_PROXY", None)
+            # Else the gateway may count as an address that needs no proxy.
+        elif known := os.environ.get("no_proxy") or os.environ.get("NO_PROXY"):
+            direct = f"{known},{direct}"
+        # Playwright reaches the browser on this machine, never through a proxy.
+        os.environ["no_proxy"] = os.environ["NO_PROXY"] = direct
+        # Whether something secret may have reached this process.
+        self.gave_secret = False
         self.opener = urllib.request.build_opener(*handlers)
 
     def post(self, path, body):
@@ -226,6 +234,7 @@ class Gateway:
             name = type(error).__name__
             raise Stop("failed", f"no answer from the gateway ({name})") from None
         if answer["status"] in ("done", "pending"):
+            self.gave_secret |= answer["status"] == "done"
             return answer
         raise Stop(answer["status"], answer["reason"])
 
@@ -291,17 +300,56 @@ def start_browser(program, port, profile):
             wait_until_open(port + 1, "the proxy relay")
             proxy = f"http://127.0.0.1:{port + 1}"
         command.append(f"--proxy-server={proxy}")
-    detach(command + ["about:blank"])
+    home = None
+    if ca := os.environ.get("HOME_VAULT_CA"):
+        home = trust(ca, profile / "home")
+    detach(command + ["about:blank"], home)
     # Some systems, such as Ubuntu 24.04, do not let programs have a sandbox.
     # Turning Chromium's off would be the wrong way out.
     wait_until_open(port, f"the browser (try {program} --headless=new to see why)")
 
 
-def detach(command):
+def detach(command, home=None):
     quiet = subprocess.DEVNULL
+    env = {**os.environ, "HOME": str(home)} if home else None
     subprocess.Popen(
-        command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True
+        command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True, env=env
     )
+
+
+def trust(ca, home):
+    """Makes a home folder in which Chromium trusts these certificates as well.
+
+    The person's own may be read-only, and other programs need not trust them.
+    Certificates are still checked, unlike with Chromium's switches for this.
+    """
+    if not sys.platform.startswith("linux"):
+        raise Stop("failed", "add the certificate to this system's own, not HOME_VAULT_CA")
+    try:
+        text = Path(ca).read_text()
+    except (OSError, ValueError):
+        raise Stop("failed", "the file in HOME_VAULT_CA cannot be read") from None
+    found = re.findall(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", text, re.S)
+    if not found:
+        raise Stop("failed", "the file in HOME_VAULT_CA has no certificate in PEM form")
+    store = home / ".pki" / "nssdb"
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    add = ["certutil", "-d", f"sql:{store}", "-A", "-t", "C,,"]
+    try:
+        if not (store / "cert9.db").exists():
+            certutil(["certutil", "-d", f"sql:{store}", "-N", "--empty-password"])
+        for one in found:
+            name = hashlib.sha256(one.encode()).hexdigest()
+            certutil([*add, "-n", name], one)
+    except FileNotFoundError:
+        raise Stop("failed", "HOME_VAULT_CA needs certutil: apt install libnss3-tools") from None
+    return home
+
+
+def certutil(command, text=""):
+    done = subprocess.run(command, input=text, capture_output=True, text=True)
+    if done.returncode:
+        raise Stop("failed", f"certutil: {first_line(done.stderr)}")
 
 
 class Relay(socketserver.BaseRequestHandler):
@@ -490,8 +538,7 @@ def log_in(page, gateway, passkeys, args):
         page.goto(args.url, wait_until="domcontentloaded")
     except Exception as error:
         # Nothing secret is in play yet.
-        why = str(error).splitlines()[0]
-        raise Stop("failed", f"the page did not open: {why}") from None
+        raise Stop("failed", f"the page did not open: {first_line(error)}") from None
     if not find_form(page, args):
         return "already_in"
     # The owner is asked only once there is something to fill in.
@@ -619,15 +666,30 @@ def use_tool(gateway, args):
 
 def run(args):
     gateway = Gateway()
-    if args.command == "login":
-        return browse(gateway, args)
-    return use_tool(gateway, args)
+    try:
+        if args.command == "login":
+            return browse(gateway, args)
+        return use_tool(gateway, args)
+    except Stop:
+        raise
+    except Exception as error:
+        if gateway.gave_secret:
+            # Its text and trace can quote what was typed.
+            raise
+        kind = type(error).__name__
+        raise Stop("failed", f"{kind}: {first_line(error)}") from None
 
 
 def header(line):
     if ":" not in line:
         raise argparse.ArgumentTypeError("write it as NAME: VALUE")
     return line
+
+
+def first_line(error):
+    lines = str(error).strip().splitlines() or ["no reason given"]
+    # A proxy's address can hold its password.
+    return re.sub(r"//[^/@\s]+@", "//", lines[0])[:300]
 
 
 def say(text):
@@ -668,7 +730,11 @@ def main():
     totp.add_argument("item", help="the ref that find gives")
     plan = command("plan", "ask once for a whole piece of work")
     plan.add_argument("items", nargs="+", help="the refs that find gives")
-    plan.add_argument("--hours", type=int, help="else until the owner stops it")
+    lasts = plan.add_mutually_exclusive_group(required=True)
+    lasts.add_argument("--hours", type=int, help="for work that ends")
+    lasts.add_argument(
+        "--until-stopped", action="store_true", help="for work that goes on, such as each day"
+    )
     status = command("status", "go on with an earlier request", purpose=False)
     status.add_argument("request_id")
     login = command("login", "log in to a website in the browser here", wait=False)

@@ -890,7 +890,7 @@ fn an_agent_can_do_everything_from_its_shell() {
     let (found, good) = run(&["find", "api"]);
     assert!(good && found["items"][0]["asks"] == true, "{found}");
     let why = ["--purpose", "weekly report", "--wait", "1"];
-    let (pending, good) = run(&[&["plan", "Api"], &why[..]].concat());
+    let (pending, good) = run(&[&["plan", "Api", "--until-stopped"], &why[..]].concat());
     assert!(!good && pending["status"] == "pending", "{pending}");
     world.approve("yes");
     let id = pending["request_id"].as_str().unwrap();
@@ -1167,6 +1167,11 @@ fn the_login_script_logs_in_without_showing_a_secret() {
             .env("HOME_VAULT_TOKEN", &muse)
             .env_remove("HTTPS_PROXY")
             .env_remove("https_proxy")
+            // A proxy for the web is not for the browser on this machine.
+            .env("http_proxy", "http://127.0.0.1:9")
+            .env("HTTP_PROXY", "http://127.0.0.1:9")
+            .env_remove("no_proxy")
+            .env_remove("NO_PROXY")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
