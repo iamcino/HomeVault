@@ -19,7 +19,12 @@ try {
     Start-Sleep 3
     $running = Get-CimInstance Win32_Process -Filter "Name = 'home-vault.exe'"
     if ("$($running.CommandLine)" -notlike "*-PluginActivated*") {
-        throw "the app that answered was not started by Windows: $($running.CommandLine)"
+        # Says why it stopped, which nobody can see when Windows starts it.
+        $app = Start-Process "target/loose/files/home-vault.exe" "-PluginActivated" -PassThru -NoNewWindow -RedirectStandardError "target/loose/why.txt"
+        Start-Sleep 5
+        $why = "still running after 5 seconds"
+        if ($app.HasExited) { $why = "ended with $($app.ExitCode): $(Get-Content -Raw target/loose/why.txt)" }
+        throw "the app did not stay for the question: $($running.CommandLine). Started by hand: $why"
     }
     "The package works: $said, and Windows gets the authenticator."
 } finally {
