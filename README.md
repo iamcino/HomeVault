@@ -89,10 +89,10 @@ tailscale serve --bg 8771         # địa chỉ HTTPS chỉ thiết bị trong 
 hv guide --gateway                # hướng dẫn để đưa cho agent
 ```
 
-Ở phía agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp` với token là giá trị `HV_AGENT`. Nhập token ở trang cấu hình bảo mật của nền tảng, đừng dán vào khung chat.
+Ở phía agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp` với token là giá trị `HV_AGENT`. Muse xin bạn duyệt khi nó gọi một địa chỉ Tailscale lần đầu, nên lần gọi đó có thể bị quá giờ. Nhập token ở trang cấu hình bảo mật của nền tảng, đừng dán vào khung chat.
 
 - Bí mật chỉ được gửi tới địa chỉ đã lưu trong mục. Địa chỉ `http://` không mã hóa trên đường truyền, nên chỉ lưu loại này cho mạng bạn tin cậy.
-- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
+- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto`, trừ khi bạn vừa cho phép trong một khoảng thời gian. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
 - Cổng không đăng nhập hộ trên trang web. Agent chỉ lấy được mã 2FA để tự gõ.
 - Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
 

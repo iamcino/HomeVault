@@ -36,7 +36,8 @@ pub struct Jobs {
 struct Job {
     /// What was asked. The same id cannot be used for something else.
     asked: Value,
-    item: String,
+    /// Told to the agent while it waits, so that it can tell the owner.
+    about: Value,
     at: u64,
     state: State,
 }
@@ -83,7 +84,7 @@ impl Jobs {
         agent: [u8; 32],
         id: &str,
         asked: Value,
-        item: String,
+        about: Value,
         work: impl FnOnce(&Progress) -> Result<Value> + Send + 'static,
     ) -> Result<Value> {
         let fits = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -111,7 +112,7 @@ impl Jobs {
             }
             let job = Job {
                 asked,
-                item,
+                about,
                 at: time,
                 state: State::Working,
             };
@@ -157,7 +158,7 @@ impl Jobs {
                 let mut pending = json!({
                     "status": "pending",
                     "request_id": key.1,
-                    "item": job.item,
+                    "about": job.about,
                     "waiting_for": waiting_for,
                     "poll_after_seconds": 10,
                     "next": "call the tool \"status\" with this request_id",
@@ -251,7 +252,7 @@ mod tests {
                 thread::sleep(Duration::from_millis(takes));
                 Ok(json!("done"))
             };
-            text(jobs.run([agent; 32], id, json!(what), "Item".into(), work))
+            text(jobs.run([agent; 32], id, json!(what), json!("Item"), work))
         };
         let slow = ask(&first, 1, "request-1", "a", 700);
         assert!(slow.contains("pending") && slow.contains("owner"), "{slow}");

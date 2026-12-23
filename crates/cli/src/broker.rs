@@ -192,6 +192,7 @@ impl Broker {
                 purpose,
                 command,
                 wait,
+                always_ask,
             } => {
                 let agent = self.agent(&ticket)?;
                 let request = Request {
@@ -199,7 +200,7 @@ impl Broker {
                     purpose,
                     command,
                 };
-                self.fill(&agent, &references, request, wait, on_asking)
+                self.fill(&agent, &references, request, wait, always_ask, on_asking)
                     .map(Answer::Filled)
             }
             Ask::Waiting => {
@@ -250,6 +251,7 @@ impl Broker {
         references: &[Reference],
         mut request: Request,
         wait: u64,
+        always_ask: bool,
         on_asking: impl FnMut() -> Result<()>,
     ) -> Result<Vec<Filled>> {
         agent.refresh(FRESH)?;
@@ -277,7 +279,7 @@ impl Broker {
                 .collect();
             self.home.log_uses(&uses)
         };
-        let approved = agent.needs_approval(&ids);
+        let approved = agent.needs_approval(&ids, always_ask);
         if !approved.is_empty() {
             request.items = approved.iter().copied().collect();
             self.wait_for_owner(agent, &request, wait, on_asking)?;
@@ -354,8 +356,8 @@ impl Broker {
         waiting.remove(&id);
         drop(waiting);
         match decision {
-            None => Err("the owner did not answer in time".into()),
-            Some(Decision { allow: false, .. }) => Err("the owner said no".into()),
+            None => Err(wire::NO_ANSWER.into()),
+            Some(Decision { allow: false, .. }) => Err(wire::SAID_NO.into()),
             Some(Decision { seconds, .. }) => {
                 let until = now() + seconds.min(LONGEST_GRANT);
                 let mut state = lock(&agent.state);
@@ -546,13 +548,13 @@ impl Agent {
         }
     }
 
-    fn needs_approval(&self, ids: &[Uuid]) -> HashSet<Uuid> {
+    fn needs_approval(&self, ids: &[Uuid], always_ask: bool) -> HashSet<Uuid> {
         let state = lock(&self.state);
         let time = now();
         ids.iter()
             .copied()
             .filter(|id| {
-                let asks = |held: &Arc<Held>| held.shared.usage == Use::Ask;
+                let asks = |held: &Arc<Held>| always_ask || held.shared.usage == Use::Ask;
                 state.items.get(id).is_none_or(asks)
                     && state.grants.get(id).is_none_or(|until| *until <= time)
             })
@@ -566,7 +568,7 @@ impl Agent {
             .into_iter()
             .find(|held| held.shared.item == id)
             .ok_or("the owner took the item back")?;
-        if !approved.contains(&id) && !self.needs_approval(&[id]).is_empty() {
+        if !approved.contains(&id) && !self.needs_approval(&[id], false).is_empty() {
             return Err("the owner now wants to approve this item. Try again".into());
         }
         let item = self.login.open(&held.shared)?;

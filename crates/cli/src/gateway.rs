@@ -41,7 +41,7 @@ const MAX_ANSWER: u64 = 200 * 1024;
 const INSTRUCTIONS: &str = "Uses the passwords, API keys and one-time codes that the owner shared \
 with you, without showing them to you. Start with find. Every use needs a purpose, in words the \
 owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
-pending, call status with that request_id every 10 seconds. After a timeout or error, also call \
+pending, call status with that request_id every 10 seconds, less often after a minute. After a timeout or error, also call \
 status first, and never repeat a request under a new request_id unless you know that it did not \
 happen. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
 
@@ -201,10 +201,15 @@ impl Gateway {
                 };
                 let (value, failed) = match self.call(caller, name, arguments) {
                     Some(Ok(value)) => (value, false),
-                    Some(Err(why)) => (
-                        json!({ "status": "failed", "reason": why.to_string() }),
-                        true,
-                    ),
+                    Some(Err(why)) => {
+                        let why = why.to_string();
+                        let status = match why.as_str() {
+                            wire::SAID_NO => "denied",
+                            wire::NO_ANSWER => "expired",
+                            _ => "failed",
+                        };
+                        (json!({ "status": status, "reason": why }), true)
+                    }
                     None => {
                         let why = format!("there is no tool named {}", plain(name));
                         return Err(Refusal::new(StatusCode::OK, -32602, why));
@@ -278,19 +283,18 @@ impl Gateway {
         need_purpose(&args.purpose)?;
         let item = self.item(caller, &args.item)?;
         let (home, ticket, id) = (self.home.clone(), caller.ticket.clone(), args.request_id);
-        let label = label(&item);
+        let command = "gives it a one-time code".to_string();
+        let about = about(&item, &command, &args.purpose);
         let work = move |progress: &Progress| {
-            let command = "gives it a one-time code";
-            let fields = [Field::Totp];
-            let filled = fill(
-                &home,
+            let ask = Ask::Fill {
                 ticket,
-                &item,
-                &fields,
-                args.purpose,
+                references: references(&item, &[Field::Totp]),
+                purpose: args.purpose,
                 command,
-                progress,
-            )?;
+                wait: OWNER_HAS,
+                always_ask: false,
+            };
+            let filled = fill(&home, ask, progress)?;
             let code = filled.first().ok_or("no code came back")?;
             Ok(json!({
                 "status": "done",
@@ -298,7 +302,7 @@ impl Gateway {
                 "works_for_seconds": code.seconds,
             }))
         };
-        self.jobs.run(caller.id, &id, asked, label, work)
+        self.jobs.run(caller.id, &id, asked, about, work)
     }
 
     fn call_api(&self, caller: &Caller, args: ApiArgs, asked: Value) -> Result<Value> {
@@ -306,65 +310,58 @@ impl Gateway {
         let item = self.item(caller, &args.item)?;
         let call = ApiCall::new(&args, &item)?;
         let (home, ticket) = (self.home.clone(), caller.ticket.clone());
-        let label = label(&item);
+        let command = call.describe();
+        let about = about(&item, &command, &args.purpose);
         let work = move |progress: &Progress| {
-            let command = call.describe();
-            let fields = call.auth.fields();
-            let filled = fill(
-                &home,
+            let ask = Ask::Fill {
                 ticket,
-                &item,
-                fields,
-                args.purpose,
-                &command,
-                progress,
-            )?;
+                references: references(&item, call.auth.fields()),
+                purpose: args.purpose,
+                command,
+                wait: OWNER_HAS,
+                // This agent reads things that other people wrote, and could be
+                // talked into a change. A look does less harm.
+                always_ask: call.changes(),
+            };
+            let filled = fill(&home, ask, progress)?;
             let values: Vec<&str> = filled.iter().map(|one| one.value.as_str()).collect();
-            if call.method != Method::GET && call.method != Method::HEAD {
+            if call.changes() {
                 progress.sending()?;
             }
             call.send(&values)
         };
         self.jobs
-            .run(caller.id, &args.request_id, asked, label, work)
+            .run(caller.id, &args.request_id, asked, about, work)
     }
 }
 
-/// Gets values from the broker, which asks the owner when it has to.
-fn fill(
-    home: &Home,
-    ticket: String,
-    item: &FoundItem,
-    fields: &[Field],
-    purpose: String,
-    command: &str,
-    progress: &Progress,
-) -> Result<Vec<wire::Filled>> {
-    // By id, so it is the very item whose addresses were checked.
+/// By id, so it is the very item whose addresses were checked.
+fn references(item: &FoundItem, fields: &[Field]) -> Vec<Reference> {
     let reference = |field: &Field| Reference {
         item: item.id.to_string(),
         field: *field,
     };
-    let ask = Ask::Fill {
-        ticket,
-        references: fields.iter().map(reference).collect(),
-        purpose,
-        command: command.into(),
-        wait: OWNER_HAS,
-    };
+    fields.iter().map(reference).collect()
+}
+
+/// Gets values from the broker, which asks the owner when it has to.
+fn fill(home: &Home, ask: Ask, progress: &Progress) -> Result<Vec<wire::Filled>> {
     let answer = wire::ask(home, ask, || progress.asking_owner())?;
     progress.working();
     match answer {
-        Answer::Filled(filled) if filled.len() == fields.len() => Ok(filled),
+        Answer::Filled(filled) => Ok(filled),
         _ => Err("unexpected answer from the broker".into()),
     }
 }
 
-fn label(item: &FoundItem) -> String {
-    match item.username.as_str() {
-        "" => plain(&item.name),
-        username => format!("{} ({})", plain(&item.name), plain(username)),
-    }
+/// What the owner is asked, so that the agent can tell them what to expect.
+fn about(item: &FoundItem, command: &str, purpose: &str) -> Value {
+    json!({
+        "item": plain(&item.name),
+        "username": plain(&item.username),
+        "action": command.chars().take(200).collect::<String>(),
+        "purpose": purpose,
+    })
 }
 
 fn need_purpose(purpose: &str) -> Result<()> {
@@ -471,6 +468,9 @@ impl ApiCall {
                 return Err(format!("the item has no {}", field.name()).into());
             }
         }
+        if matches!(method.as_str(), "GET" | "HEAD") && !args.body.is_empty() {
+            return Err(format!("{method} cannot have a body").into());
+        }
         Ok(Self {
             method: method.parse()?,
             url,
@@ -478,6 +478,10 @@ impl ApiCall {
             body: args.body.clone(),
             auth,
         })
+    }
+
+    fn changes(&self) -> bool {
+        !matches!(self.method, Method::GET | Method::HEAD)
     }
 
     /// What the owner sees when they are asked.
@@ -633,7 +637,8 @@ fn tools() -> Value {
             "name": "find",
             "description": "List the items that the owner shared with you: names, user names, \
                             addresses and fields. Never shows a secret. With \"asks\": true, the \
-                            owner approves each use",
+                            owner approves each use. Otherwise only calls that change \
+                            something need approval",
             "inputSchema": {
                 "type": "object",
                 "properties": {

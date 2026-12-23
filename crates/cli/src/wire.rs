@@ -28,6 +28,10 @@ pub struct Call {
     pub ask: Ask,
 }
 
+/// How a request fails when the owner says no, or says nothing.
+pub const SAID_NO: &str = "the owner said no";
+pub const NO_ANSWER: &str = "the owner did not answer in time";
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {
@@ -54,6 +58,8 @@ pub enum Ask {
         command: String,
         /// How many seconds to wait for the owner.
         wait: u64,
+        /// Ask the owner even for items that the agent may use by itself.
+        always_ask: bool,
     },
     /// Requests that wait for the owner.
     Waiting,

@@ -494,7 +494,8 @@ impl Gateway {
         assert_eq!(answer["result"]["resultType"], "complete", "{answer}");
         let result = answer["result"]["structuredContent"].clone();
         let failed = answer["result"]["isError"].as_bool().unwrap();
-        assert_eq!(failed, result["status"] == "failed", "{answer}");
+        let fine = ["done", "pending"].contains(&result["status"].as_str().unwrap_or_default());
+        assert_eq!(failed, !fine, "{answer}");
         result
     }
 }
@@ -553,8 +554,8 @@ fn an_agent_elsewhere_uses_a_secret_without_seeing_it() {
 
     let ask = |id: &str, more: Value| {
         let mut arguments = json!({
-            "item": "Api", "method": "POST", "url": format!("{service}/things"),
-            "body": "hello", "purpose": "add a thing", "request_id": id,
+            "item": "Api", "method": "GET", "url": format!("{service}/things"),
+            "headers": { "X-Note": "hello" }, "purpose": "list my things", "request_id": id,
         });
         for (name, value) in more.as_object().unwrap() {
             arguments[name] = value.clone();
@@ -598,6 +599,7 @@ fn an_agent_elsewhere_uses_a_secret_without_seeing_it() {
         (json!({ "item": "GitHub" }), "no address"),
         (json!({ "item": "My shop" }), ""),
         (json!({ "purpose": " " }), "purpose"),
+        (json!({ "body": "hello" }), "cannot have a body"),
         (json!({ "reveal": true }), "unknown field"),
     ];
     for (number, (change, why)) in refused.into_iter().enumerate() {
@@ -608,11 +610,16 @@ fn an_agent_elsewhere_uses_a_secret_without_seeing_it() {
     }
     assert_eq!(count.load(Ordering::SeqCst), 4);
 
+    // A change needs approval, even for an item that is shared with --auto.
+    let change = ask("request-5", json!({ "method": "post", "body": "new" }));
+    assert_eq!(change["waiting_for"], "owner", "{change}");
+    assert_eq!(count.load(Ordering::SeqCst), 4);
+
     let totp = json!({ "item": "GitHub", "purpose": "log in", "request_id": "code-number-1" });
     let code = gateway.call(&muse, "totp", totp);
     assert_eq!(code["code"].as_str().unwrap().len(), 6, "{code}");
     let log = world.owner(&["log"], &[]);
-    assert!(log.contains("add a thing"), "{log}");
+    assert!(log.contains("list my things"), "{log}");
 }
 
 #[test]
@@ -640,6 +647,8 @@ fn an_agent_elsewhere_asks_again_until_the_owner_answers() {
     let pending = ask("request-1");
     assert_eq!(pending["status"], "pending", "{pending}");
     assert_eq!(pending["waiting_for"], "owner", "{pending}");
+    assert_eq!(pending["about"]["item"], "Api", "{pending}");
+    assert_eq!(pending["about"]["purpose"], "tidy up", "{pending}");
     assert!(pending["expires_in_seconds"].as_u64().unwrap() > 500);
     let asked = stderr(&world.approve("once"));
     assert!(
@@ -653,6 +662,7 @@ fn an_agent_elsewhere_asks_again_until_the_owner_answers() {
     assert_eq!(ask("request-2")["status"], "pending");
     world.approve("no");
     let no = end("request-2");
+    assert_eq!(no["status"], "denied", "{no}");
     assert!(no["reason"].as_str().unwrap().contains("said no"), "{no}");
     assert_eq!(count.load(Ordering::SeqCst), 1);
 

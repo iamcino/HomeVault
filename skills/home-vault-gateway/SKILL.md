@@ -23,13 +23,20 @@ The owner's computer runs an MCP server (streamable HTTP, address ends in `/mcp`
 1. Call `find` with a word. If two items fit, ask the owner which one. Do not guess.
 2. Make a new UUID as `request_id`, and write a `purpose` that the owner understands, such as "list open issues for the weekly report".
 3. Call `call_api` or `totp`.
-4. If the answer has `"status": "pending"`, call `status` with the same `request_id` every 10 seconds until it is done or `expires_in_seconds` has passed. If it is waiting for the owner, tell them to run `hv approve`.
+4. If the answer has `"status": "pending"`, call `status` with the same `request_id`: every 10 seconds in the first minute, then every 30 seconds. If you cannot stay that long, save the `request_id` and check again from a scheduled job. A result can be picked up for one hour.
+5. If it is waiting for the owner, tell them to run `hv approve`, and what they will see there: `about` has the item, the action and your purpose.
+
+The owner approves every call that changes something (POST, PUT, PATCH, DELETE), unless they allowed you more for a while.
+
+## Status
+
+`done` has the result. `pending` means ask again. `denied` (the owner said no), `expired` (no answer in 10 minutes) and `failed` (see `reason`) are final.
 
 ## When something goes wrong
 
 - After a timeout, a lost connection or an unclear error, call `status` with the same `request_id` first. The work may have been done.
 - Make a new `request_id` only for new work, or when you have checked that the first try did not happen. Otherwise something could be sent or paid twice.
-- If the owner says no or does not answer, stop and tell them. Do not ask again by yourself.
+- On `denied` or `expired`, stop and tell them. Do not ask again by yourself.
 
 ## Rules
 
