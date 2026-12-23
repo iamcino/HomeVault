@@ -56,6 +56,7 @@ Mỗi agent có tài khoản và khóa riêng, và chỉ thấy những mục b�
 hv agent add claude            # in ra biến HV_AGENT, đặt cho riêng agent này
 hv share GitHub claude         # mỗi lần dùng phải hỏi bạn
 hv share GitHub claude --auto  # tự dùng, không cần hỏi
+hv guide --install             # để agent tự biết cách dùng
 hv approve --watch             # trả lời các yêu cầu đang chờ
 hv log                         # agent nào đã dùng gì trên máy này
 ```
@@ -71,6 +72,8 @@ hv totp GitHub                                          # mã 2FA
 - `hv run` thay mọi biến có giá trị `hv://MỤC/TRƯỜNG`, và che bí mật nếu lệnh in chúng ra.
 - Một mã 2FA không bao giờ được đưa cho hai agent. Agent đến sau chờ mã kế tiếp.
 - Thu hồi có hiệu lực trong 15 giây. Mất kết nối tới máy chủ quá 15 phút thì `hv` ngừng đưa bí mật.
+
+`hv guide --install` cài [hướng dẫn cho agent](skills/home-vault/SKILL.md) thành skill cho Claude Code, OpenCode và Codex. Agent khác có thể đọc bằng `hv guide`.
 
 **Giới hạn cần biết.** Việc che bí mật chỉ ngăn lộ do vô ý. Agent nào được dùng một mục thì cũng có thể cố tình lấy bí mật của mục đó. Nếu agent chạy cùng tài khoản hệ điều hành với bạn, nó còn có thể tự đọc khóa của chính nó và bỏ qua bước hỏi, kể cả với mục chưa đặt `--auto`. Vì vậy chỉ chia sẻ những mục mà bạn chấp nhận cho agent đó biết.
 

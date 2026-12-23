@@ -136,7 +136,7 @@ impl World {
 
 fn ticket(out: &str) -> String {
     let (_, ticket) = out.split_once("HV_AGENT=").expect("a ticket");
-    ticket.trim().into()
+    ticket.lines().next().unwrap().trim().into()
 }
 
 fn stdout(out: &Output) -> String {
@@ -411,6 +411,27 @@ fn the_exit_code_and_the_ticket_stay_where_they_belong() {
     assert_eq!(out.status.code(), Some(7));
     let out = world.run_as(&claude, &shell("env", "set"));
     assert!(!stdout(&out).contains("HV_AGENT"));
+}
+
+#[test]
+fn agents_find_out_how_it_works() {
+    let folder = std::env::temp_dir().join(format!("hv-guide-{}", Uuid::new_v4().simple()));
+    fs::create_dir(&folder).unwrap();
+    let guide = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hv"));
+        command.args(args).env("HOME_VAULT_SKILLS", &folder);
+        let out = command.output().unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        stdout(&out)
+    };
+    let text = guide(&["guide"]);
+    assert!(text.starts_with("---\nname: home-vault\n"));
+    guide(&["guide", "--install"]);
+    for place in [".claude", ".agents"] {
+        let file = folder.join(place).join("skills/home-vault/SKILL.md");
+        assert_eq!(fs::read_to_string(file).unwrap(), text);
+    }
+    let _ = fs::remove_dir_all(&folder);
 }
 
 /// `cargo test --release -p vault-cli -- --ignored --nocapture`

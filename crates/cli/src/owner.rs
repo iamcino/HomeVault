@@ -267,6 +267,7 @@ impl Owner {
         println!("{} is set up on this machine.", plain(login.name()));
         println!("Set this variable for the agent, and for nothing else:\n");
         println!("  {TICKET}={}", *ticket.to_text());
+        println!("\nSo that agents know how to use it, run once: hv guide --install");
         Ok(())
     }
 

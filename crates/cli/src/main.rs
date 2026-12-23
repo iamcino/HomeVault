@@ -3,6 +3,7 @@
 
 mod agent;
 mod broker;
+mod guide;
 mod home;
 mod mask;
 mod owner;
@@ -43,6 +44,13 @@ enum Command {
     Run(agent::Run),
     /// Agent: print a one-time code
     Totp(agent::Totp),
+    /// Agent: how to use all this. Read it first
+    Guide {
+        /// Save it as a skill for the agents of this user instead, so that
+        /// they find it by themselves
+        #[arg(long)]
+        install: bool,
+    },
     /// Make an account on a server
     Register(owner::Register),
     /// Log this device in
@@ -98,6 +106,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
+    if let Command::Guide { install } = cli.command {
+        guide::run(install)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let home = Home::open()?;
     let command = match cli.command {
         Command::Find(find) => return agent::find(&home, find),
@@ -132,7 +144,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Unshare { item, agent } => owner.unshare(&item, &agent),
         Command::Approve(args) => owner.approve(args),
         Command::Log => owner.log(),
-        Command::Find(_) | Command::Run(_) | Command::Totp(_) | Command::Broker(_) => {
+        Command::Guide { .. }
+        | Command::Find(_)
+        | Command::Run(_)
+        | Command::Totp(_)
+        | Command::Broker(_) => {
             unreachable!("handled above")
         }
     }?;
