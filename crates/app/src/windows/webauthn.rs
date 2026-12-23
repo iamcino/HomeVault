@@ -144,17 +144,16 @@ pub fn offer(on: bool) -> Result<()> {
 
 /// Where people allow the app to keep passkeys.
 pub fn settings() -> Result<()> {
-    // SAFETY: the texts are constants.
-    let opened = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            w!("ms-settings:passkeys-advancedoptions"),
-            None,
-            None,
-            SW_SHOWNORMAL,
-        )
-    };
+    open_settings(w!("ms-settings:passkeys-advancedoptions"))
+}
+
+pub fn pin_settings() -> Result<()> {
+    open_settings(w!("ms-settings:signinoptions"))
+}
+
+fn open_settings(page: PCWSTR) -> Result<()> {
+    // SAFETY: the callers pass constants.
+    let opened = unsafe { ShellExecuteW(None, w!("open"), page, None, None, SW_SHOWNORMAL) };
     match opened.0 as usize > 32 {
         true => Ok(()),
         false => Err("the settings of Windows did not open".into()),

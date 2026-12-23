@@ -293,14 +293,23 @@ component Settings {
                     PillButton { text: State.hello ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on"); clicked => { State.set-hello(!State.hello); } }
                 }
             }
+            if State.needs-pin: VerticalLayout {
+                RowSeparator { }
+                Row {
+                    title: "Windows Hello";
+                    subtitle: Lang.t("Máy này chưa có mã PIN. Tạo mã PIN để mở kho bằng Windows Hello và dùng passkey.", "This computer has no PIN yet. Make one to unlock with Windows Hello and to use passkeys.");
+                    PillButton { text: Lang.t("Tạo mã PIN", "Make a PIN"); clicked => { State.pin-settings(); } }
+                }
+            }
             if State.offered != Offered.cannot: VerticalLayout {
                 RowSeparator { }
                 Row {
                     title: Lang.t("Passkey của Windows", "Passkeys of Windows");
-                    subtitle: State.offered == Offered.waiting ? Lang.t("Còn một bước: cho phép Home Vault trong Cài đặt của Windows.", "One step left: allow Home Vault in the settings of Windows.")
+                    subtitle: State.needs-pin && State.offered != Offered.yes ? Lang.t("Cần có mã PIN Windows Hello trước.", "Needs a Windows Hello PIN first.")
+                        : State.offered == Offered.waiting ? Lang.t("Còn một bước: cho phép Home Vault trong Cài đặt của Windows.", "One step left: allow Home Vault in the settings of Windows.")
                         : Lang.t("Mọi app và trình duyệt trên máy lưu và dùng passkey trong kho này.", "Every app and browser here keeps and uses passkeys in this vault.");
-                    if State.offered == Offered.waiting: PillButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
-                    PillButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); clicked => { State.offer-passkeys(State.offered == Offered.no); } }
+                    if State.offered == Offered.waiting && !State.needs-pin: PillButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
+                    PillButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); enabled: !State.needs-pin || State.offered != Offered.no; clicked => { State.offer-passkeys(State.offered == Offered.no); } }
                 }
             }
             RowSeparator { }

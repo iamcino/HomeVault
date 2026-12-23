@@ -52,6 +52,8 @@ struct Fake {
     key: RefCell<Option<u8>>,
     /// Whether the person shows that they are here.
     here: Cell<bool>,
+    /// Nobody made a PIN for Windows Hello yet.
+    no_pin: Cell<bool>,
     asked: Cell<u32>,
     listed: RefCell<Vec<Listed>>,
     /// Where the AIs of this computer would be.
@@ -64,7 +66,10 @@ struct Copied(Rc<Fake>);
 
 impl Computer for Copied {
     fn can_hello(&self) -> bool {
-        true
+        !self.0.no_pin.get()
+    }
+    fn needs_pin(&self) -> bool {
+        self.0.no_pin.get()
     }
     fn hello_sign(&mut self, new: bool, what: &[u8]) -> Result<Vec<u8>> {
         self.0.asked.set(self.0.asked.get() + 1);
@@ -876,4 +881,28 @@ fn a_person_without_a_server_keeps_the_vault_on_this_computer() {
     assert_ne!(app.state().get_recovery(), code);
     app.click("I wrote it down");
     assert_eq!(app.state().get_items().row_count(), 1);
+}
+
+#[test]
+fn without_a_pin_the_app_says_what_is_missing() {
+    let mut app = App::new();
+    app.computer.no_pin.set(true);
+    app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
+    app.sent.borrow_mut().push(Cmd::Start);
+    app.settle();
+    app.click("Use this computer");
+    app.write("Master password", PASSWORD);
+    app.write("Master password again", PASSWORD);
+    app.click("Create vault");
+    app.click("I wrote it down");
+    app.click("Settings");
+    app.shot("no-pin");
+    app.button("Make a PIN");
+    assert!(!app.state().get_can_hello());
+    // Made in the settings of Windows, while the app is open.
+    app.computer.no_pin.set(false);
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    assert!(app.all("Make a PIN").is_empty());
+    assert!(app.state().get_can_hello());
 }

@@ -65,6 +65,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
+    on!(on_pin_settings, || Cmd::PinSettings);
     on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
     on!(on_passkey_settings, || Cmd::PasskeySettings);
     on!(on_use_passkey, |id, password| Cmd::UsePasskey {
@@ -320,6 +321,7 @@ fn show(state: &State, view: View) {
         }),
     );
     state.set_can_hello(view.can_hello);
+    state.set_needs_pin(view.needs_pin);
     state.set_hello(view.hello);
     state.set_offered(match view.offered {
         Offer::Cannot => Offered::Cannot,

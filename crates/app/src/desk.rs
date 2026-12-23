@@ -80,6 +80,8 @@ pub enum Cmd {
     UnlockWithHello,
     /// Whether Windows Hello may open the vault from now on.
     SetHello(bool),
+    /// Where people make the PIN that Windows Hello needs.
+    PinSettings,
     /// Whether Windows offers this app as a place for passkeys.
     OfferPasskeys(bool),
     /// Where people allow that.
@@ -212,6 +214,8 @@ pub struct View {
     pub plans: Vec<PlanRow>,
     pub browsers: Vec<BrowserRow>,
     pub can_hello: bool,
+    /// Windows Hello would work after a PIN is made.
+    pub needs_pin: bool,
     /// Windows Hello opens the vault.
     pub hello: bool,
     pub offered: Offered,
@@ -335,6 +339,13 @@ pub trait Computer {
     fn can_hello(&self) -> bool {
         false
     }
+    /// Whether it is only missing because nobody made a PIN.
+    fn needs_pin(&self) -> bool {
+        false
+    }
+    fn pin_settings(&self) -> Result<()> {
+        Ok(())
+    }
     /// Asks for a finger, a face or the PIN, and signs. `new` makes the key.
     fn hello_sign(&mut self, _new: bool, _what: &[u8]) -> Result<Vec<u8>> {
         Err("there is no Windows Hello here".into())
@@ -367,6 +378,7 @@ pub struct Desk {
     copied: Option<(Secret, Instant)>,
     last_use: Instant,
     can_hello: bool,
+    needs_pin: bool,
     offered: Offered,
     /// What Windows has in its list now.
     listed: Option<Vec<Listed>>,
@@ -398,6 +410,7 @@ impl Desk {
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
+            needs_pin: computer.needs_pin(),
             offered: computer.offered(),
             listed: None,
             asked: None,
@@ -533,6 +546,7 @@ impl Desk {
                     self.computer.passkey_settings()?;
                 }
             }
+            Cmd::PinSettings => self.computer.pin_settings()?,
             Cmd::PasskeySettings => self.computer.passkey_settings()?,
             Cmd::Passkey(question) => return Ok(self.passkey_asked(question)),
             Cmd::UsePasskey { id, password } => return self.use_passkey(id, &password),
@@ -858,6 +872,14 @@ impl Desk {
             self.open = None;
             return vec![self.view()];
         }
+        if self.needs_pin && self.open.is_some() {
+            // People make it in another window.
+            self.needs_pin = self.computer.needs_pin();
+            if !self.needs_pin {
+                self.can_hello = self.computer.can_hello();
+                return vec![self.view()];
+            }
+        }
         if self.offered == Offered::Waiting {
             // People allow it in another window.
             self.offered = self.computer.offered();
@@ -903,6 +925,7 @@ impl Desk {
         let mut view = View {
             lock_after: self.settings.lock_after,
             can_hello: self.can_hello,
+            needs_pin: self.needs_pin,
             hello: self.has_hello(),
             offered: self.offered,
             passkey: self.asked.as_ref().map(passkeys::Asked::view),

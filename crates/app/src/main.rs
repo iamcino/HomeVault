@@ -167,6 +167,16 @@ impl Computer for System {
     }
 
     #[cfg(windows)]
+    fn needs_pin(&self) -> bool {
+        !windows::can_sign()
+    }
+
+    #[cfg(windows)]
+    fn pin_settings(&self) -> Result<()> {
+        windows::pin_settings()
+    }
+
+    #[cfg(windows)]
     fn hello_sign(&mut self, new: bool, what: &[u8]) -> Result<Vec<u8>> {
         windows::sign(new, what)
     }

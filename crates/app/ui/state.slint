@@ -71,6 +71,8 @@ export global State {
     in property <[BrowserRow]> browsers;
 
     in property <bool> can-hello;
+    // Windows Hello waits for a PIN.
+    in property <bool> needs-pin;
     in property <bool> hello;
     // Whether Windows offers this app as a place for passkeys.
     in property <Offered> offered;
@@ -106,6 +108,7 @@ export global State {
     callback unlock(password: string);
     callback unlock-with-hello();
     callback set-hello(on: bool);
+    callback pin-settings();
     callback offer-passkeys(on: bool);
     callback passkey-settings();
     callback use-passkey(id: string, password: string);
