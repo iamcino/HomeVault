@@ -240,7 +240,7 @@ impl Broker {
             }
             ids.push(held.shared.item);
         }
-        let log = |command: &str| {
+        let log = |request: &Request| {
             let uses: Vec<_> = references
                 .iter()
                 .zip(&ids)
@@ -249,12 +249,12 @@ impl Broker {
                     agent: agent.login.name().into(),
                     item: *id,
                     field: reference.field.name().into(),
-                    command: command.chars().take(200).collect(),
+                    command: request.command.chars().take(200).collect(),
+                    purpose: request.purpose.chars().take(200).collect(),
                 })
                 .collect();
             self.home.log_uses(&uses)
         };
-        let command = request.command.clone();
         let approved = agent.needs_approval(&ids);
         if !approved.is_empty() {
             request.items = approved.iter().copied().collect();
@@ -263,7 +263,7 @@ impl Broker {
             agent.refresh(0)?;
         }
         // Nothing is handed out that is not in the log.
-        log(&command)?;
+        log(&request)?;
         references
             .iter()
             .zip(&ids)

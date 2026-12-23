@@ -419,6 +419,9 @@ impl Owner {
                 plain(&one.field),
                 plain(&one.command)
             );
+            if !one.purpose.is_empty() {
+                println!("    says: {}", plain(&one.purpose));
+            }
         }
         Ok(())
     }

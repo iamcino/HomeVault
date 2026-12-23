@@ -25,6 +25,9 @@ pub struct UseRecord {
     pub item: uuid::Uuid,
     pub field: String,
     pub command: String,
+    /// What the agent said it was for.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub purpose: String,
 }
 
 impl Home {

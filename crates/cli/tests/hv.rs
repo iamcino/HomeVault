@@ -314,6 +314,7 @@ fn the_owner_is_asked_once_for_everything_a_command_needs() {
     assert!(child.wait_with_output().unwrap().status.success());
     let out = ask("0").output().unwrap();
     assert!(out.status.success(), "{}", stderr(&out));
+    assert!(world.owner(&["log"], &[]).contains("says: ship [2J it"));
 }
 
 #[test]
