@@ -36,8 +36,8 @@ pub struct Register {
     server: String,
     #[arg(long)]
     name: String,
-    /// The invite code from the server
-    #[arg(long)]
+    /// The invite code from the server. It may start with a dash
+    #[arg(long, allow_hyphen_values = true)]
     invite: String,
 }
 

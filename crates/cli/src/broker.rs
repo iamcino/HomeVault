@@ -5,7 +5,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, File, TryLockError},
+    fs::{File, TryLockError},
     io::BufReader,
     process::exit,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -95,12 +95,12 @@ pub fn run(home: Home, idle_exit: bool) -> Result<()> {
     }
     // Holding the lock means that a socket still here is a leftover.
     #[cfg(unix)]
-    let _ = fs::remove_file(home.path("broker.sock"));
+    let _ = std::fs::remove_file(home.path("broker.sock"));
     let listener = ListenerOptions::new()
         .name(wire::name(&home)?)
         .create_sync()?;
     #[cfg(unix)]
-    fs::set_permissions(
+    std::fs::set_permissions(
         home.path("broker.sock"),
         std::os::unix::fs::PermissionsExt::from_mode(0o600),
     )?;

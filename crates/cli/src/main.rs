@@ -144,3 +144,15 @@ pub fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_invite_code_may_start_with_a_dash() {
+        let line = "hv register --server x --name cino --invite -kM7XVN5";
+        let cli = Cli::try_parse_from(line.split(' ')).map_err(|error| error.to_string());
+        assert!(matches!(cli.unwrap().command, Command::Register(_)));
+    }
+}

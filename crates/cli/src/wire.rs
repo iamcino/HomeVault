@@ -117,19 +117,25 @@ pub fn ask(home: &Home, ask: Ask, on_asking: impl Fn()) -> Result<Answer> {
     let started = Instant::now();
     loop {
         let mut stream = BufReader::new(connect(home)?);
-        send(stream.get_mut(), &call)?;
-        loop {
-            match receive(&mut stream)? {
-                Some(Answer::Asking) => on_asking(),
-                Some(Answer::Failed(why)) => return Err(why.into()),
-                Some(Answer::OtherVersion) if started.elapsed() < START => break,
-                Some(Answer::OtherVersion) | None => {
-                    return Err("the broker stopped before it answered. Try again".into())
-                }
-                Some(answer) => return Ok(answer),
-            }
+        let mut answer = send(stream.get_mut(), &call).and_then(|()| receive(&mut stream));
+        // A broker that stops at this moment still takes the connection. It
+        // did nothing with the call, so it is safe to ask the next one.
+        let stopped = matches!(answer, Err(_) | Ok(None | Some(Answer::OtherVersion)));
+        if stopped && started.elapsed() < START {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        if let Ok(Some(Answer::Asking)) = answer {
+            on_asking();
+            answer = receive(&mut stream);
+        }
+        return match answer {
+            Ok(Some(Answer::Failed(why))) => Err(why.into()),
+            Ok(None | Some(Answer::OtherVersion)) | Err(_) => {
+                Err("the broker stopped before it answered. Try again".into())
+            }
+            Ok(Some(answer)) => Ok(answer),
+        };
     }
 }
 
@@ -149,8 +155,17 @@ pub fn stop(home: &Home) -> Result<()> {
             version: "stop".into(),
             ask: Ask::Waiting,
         };
-        send(stream.get_mut(), &call)?;
-        receive::<Answer>(&mut stream)?;
+        // It may be stopping already, and then it does not answer.
+        let _ = send(stream.get_mut(), &call).and_then(|()| receive::<Answer>(&mut stream));
+    }
+    // An update can only replace the program once it no longer runs.
+    let lock = std::fs::File::create(home.path("broker.lock"))?;
+    let started = Instant::now();
+    while lock.try_lock().is_err() {
+        if started.elapsed() > START {
+            return Err("the broker did not stop".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
     Ok(())
 }
@@ -194,9 +209,15 @@ fn connect(home: &Home) -> Result<Stream> {
     if let Ok(stream) = Stream::connect(name(home)?) {
         return Ok(stream);
     }
-    start_broker()?;
     let started = Instant::now();
+    let mut next_start = started;
     loop {
+        // One that is started while the last one still stops gives up, so
+        // once is not always enough.
+        if Instant::now() >= next_start {
+            start_broker()?;
+            next_start = Instant::now() + Duration::from_millis(500);
+        }
         match Stream::connect(name(home)?) {
             Ok(stream) => return Ok(stream),
             Err(error) if started.elapsed() > START => {
