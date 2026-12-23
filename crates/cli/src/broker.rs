@@ -18,7 +18,7 @@ use vault_api::{Blob, SharedItem, Use};
 use vault_client::{AgentLogin, Decision, Request};
 use vault_core::{
     code::{Code, Purpose},
-    item::{Item, Kind},
+    item::{Item, Kind, Rule},
     passkey::{Passkey, Registration, Signed},
     totp::Totp,
 };
@@ -663,7 +663,10 @@ impl Agent {
     }
 
     fn hold(&self, shared: SharedItem) -> Option<Held> {
-        let item = self.login.open(&shared).ok()?;
+        let mut item = self.login.open(&shared).ok()?;
+        let rules = std::mem::take(&mut item.rules);
+        // Not even an agent logs in there.
+        item.urls.retain(|url| rules.get(url) != Some(&Rule::Never));
         let fields = Field::filled(&item);
         let username = Field::Username.of(&item).unwrap_or_default().into();
         let passkeys = passkeys(&item);

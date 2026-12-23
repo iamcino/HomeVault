@@ -114,7 +114,10 @@ input[type="search"], input[type="text"], select, .fields textarea {
 }
 select { padding: 0 8px; }
 .fields textarea { font-family: inherit; height: 88px; padding: 8px 12px; }
-.with { display: flex; align-items: end; gap: 4px; }
+.with { display: flex; align-items: end; gap: 8px; }
+.with input { flex: 1; min-width: 0; }
+.vault .fields div.field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0; border: 0; font-size: 14px; font-weight: 500; }
+.addresses { gap: 8px; }
 div.field { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 8px 4px 12px; }
 div.field + div.field { border-top: 1px solid var(--cino-separator); }
 div.field > div { flex: 1; min-width: 0; }

@@ -964,7 +964,11 @@ impl Open {
             .map(|field| {
                 // Notes are long, and people look at them to read them.
                 let secret = field.is_secret() && field != Field::Notes;
-                let value = field.of(&entry.item).unwrap_or_default();
+                let urls = entry.item.urls.join("\n");
+                let value = match field {
+                    Field::Url => &urls,
+                    _ => field.of(&entry.item).unwrap_or_default(),
+                };
                 FieldRow {
                     key: field.name().into(),
                     label: label(field),

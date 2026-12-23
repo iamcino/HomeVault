@@ -36,9 +36,10 @@ export struct Draft {
     username: string,
     password: string,
     totp: string,
-    url: string,
     notes: string,
 }
+// `rule` counts as `RULES` in show.rs does.
+export struct AddressRow { url: string, rule: int }
 
 export global State {
     in-out property <Stage> stage;
@@ -85,6 +86,7 @@ export global State {
     in-out property <string> pairing;
     in-out property <bool> form-open;
     in-out property <Draft> draft;
+    in-out property <[AddressRow]> addresses;
 
     callback login(server: string, name: string, password: string);
     callback register(server: string, invite: string, name: string, password: string, again: string);
@@ -107,6 +109,7 @@ export global State {
     callback reveal(key: string);
     callback edit(new: bool);
     callback generate();
+    callback add-address();
     callback save(draft: Draft);
     callback delete();
     callback share(agent: string, how: Sharing, browser: bool);

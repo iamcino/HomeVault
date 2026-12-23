@@ -106,7 +106,7 @@
     "message": "Keep it in"
   },
   "newItem": {
-    "message": "A new item"
+    "message": "New item"
   },
   "login": {
     "message": "Log in"
@@ -426,5 +426,44 @@
   },
   "kind": {
     "message": "Kind of item"
+  },
+  "rule": {
+    "message": "Matches"
+  },
+  "rule_site": {
+    "message": "Whole site"
+  },
+  "rule_host": {
+    "message": "This host"
+  },
+  "rule_path": {
+    "message": "Starts with"
+  },
+  "rule_exact": {
+    "message": "This address"
+  },
+  "rule_never": {
+    "message": "Never"
+  },
+  "addAddress": {
+    "message": "Add an address"
+  },
+  "scan": {
+    "message": "Scan a 2FA QR code on this page"
+  },
+  "scanning": {
+    "message": "Looking for a QR code…"
+  },
+  "noQr": {
+    "message": "No 2FA QR code found. Make sure all of it can be seen."
+  },
+  "codeFound": {
+    "message": "Where should the 2FA code go?"
+  },
+  "replacesCode": {
+    "message": "Replaces its 2FA code"
+  },
+  "addsCode": {
+    "message": "Adds a 2FA code"
   }
 }

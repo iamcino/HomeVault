@@ -10,7 +10,7 @@ pub mod site;
 mod transport;
 
 pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
-pub use edit::{about, Draft, Field};
+pub use edit::{about, addresses, Address, Draft, Field};
 pub use http::Api;
 pub use person::{Agent, Entry, Session, Vault};
 #[cfg(not(target_arch = "wasm32"))]

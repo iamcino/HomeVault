@@ -4,6 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
+use vault_client::Address;
+use vault_core::item::Rule;
+
 use crate::desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View};
 
 slint::include_modules!();
@@ -11,6 +14,9 @@ slint::include_modules!();
 /// Whether the app runs only because Windows asked for a passkey. People have
 /// not opened its window themselves.
 pub static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+/// In the order that the form offers them.
+const RULES: [Rule; 5] = [Rule::Site, Rule::Host, Rule::Path, Rule::Exact, Rule::Never];
 
 fn front(ui: &AppWindow) {
     // Trouble with the screen shows itself.
@@ -68,16 +74,38 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_reveal, |key| Cmd::Reveal(key.into()));
     on!(on_edit, |new| Cmd::Edit { new });
     on!(on_generate, || Cmd::Generate);
-    on!(on_save, |draft| Cmd::Save(vault_client::Draft {
-        id: draft.id.into(),
-        login: draft.login,
-        name: draft.name.into(),
-        username: draft.username.into(),
-        password: draft.password.into(),
-        totp: draft.totp.into(),
-        url: draft.url.into(),
-        notes: draft.notes.into(),
-    }));
+    let window = ui.as_weak();
+    state.on_add_address(move || {
+        let Some(ui) = window.upgrade() else { return };
+        let addresses = ui.global::<State>().get_addresses();
+        if let Some(rows) = addresses.as_any().downcast_ref::<VecModel<AddressRow>>() {
+            rows.push(AddressRow::default());
+        }
+    });
+    let window = ui.as_weak();
+    let addresses = move || {
+        let ui = window.upgrade();
+        let rows = ui.map(|ui| ui.global::<State>().get_addresses());
+        let rows = rows.iter().flat_map(|rows| rows.iter());
+        rows.map(|row| Address {
+            url: row.url.into(),
+            rule: RULES.get(row.rule as usize).copied().unwrap_or_default(),
+        })
+        .collect()
+    };
+    let save = send.clone();
+    state.on_save(move |draft| {
+        save(Cmd::Save(vault_client::Draft {
+            id: draft.id.into(),
+            login: draft.login,
+            name: draft.name.into(),
+            username: draft.username.into(),
+            password: draft.password.into(),
+            totp: draft.totp.into(),
+            addresses: addresses(),
+            notes: draft.notes.into(),
+        }))
+    });
     on!(on_delete, || Cmd::Delete);
     on!(on_share, |agent, how, browser| Cmd::Share {
         agent: agent.into(),
@@ -127,9 +155,16 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                     username: draft.username.into(),
                     password: draft.password.into(),
                     totp: draft.totp.into(),
-                    url: draft.url.into(),
                     notes: draft.notes.into(),
                 });
+                let mut rows = rows(draft.addresses, |one| AddressRow {
+                    url: one.url.into(),
+                    rule: RULES.iter().position(|rule| *rule == one.rule).unwrap_or(0) as i32,
+                });
+                if rows.is_empty() {
+                    rows.push(AddressRow::default());
+                }
+                state.set_addresses(ModelRc::new(VecModel::from(rows)));
                 state.set_form_open(true);
             }
             Update::Password(password) => {
@@ -157,6 +192,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_form_open(false);
                 // What was typed must not stay behind in the closed form.
                 state.set_draft(Draft::default());
+                state.set_addresses(ModelRc::default());
                 state.set_toast(say(text).into());
                 state.set_toast_shown(true);
             }
@@ -172,6 +208,7 @@ fn show(state: &State, view: View) {
         desk::Stage::Open => Stage::Open,
     };
     if stage != state.get_stage() {
+        state.set_addresses(ModelRc::default());
         state.set_error("".into());
         state.set_draft(Draft::default());
         state.set_pairing("".into());

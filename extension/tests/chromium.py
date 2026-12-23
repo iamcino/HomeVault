@@ -8,6 +8,7 @@
 Needs Playwright for Python with its Chromium.
 """
 
+import base64
 import json
 import os
 import pathlib
@@ -23,6 +24,8 @@ import common
 HERE = pathlib.Path(__file__).resolve().parent
 EXTENSION = pathlib.Path(os.environ.get("HOME_VAULT_EXTENSION", HERE.parent / "dist" / "chromium"))
 ID = "mhifmhkbphedaepicmajcbobhaoeblmn"
+
+QR = pathlib.Path(HERE / "qr.html").read_text("utf-8")
 
 
 class Test:
@@ -235,6 +238,9 @@ class Test:
         expect(page.get_by_label("Password", exact=True)).to_have_value(re.compile(".{16,}"))
         page.get_by_label("One-time code setup").fill("not a code!")
         page.get_by_label("Website").fill("https://router.example")
+        page.get_by_role("button", name="Add an address").click()
+        page.get_by_label("Website").nth(1).fill("nas.lan/router")
+        page.get_by_label("Matches").nth(1).select_option("path")
         page.get_by_role("button", name="Save").click()
         expect(status).to_have_text("This is not a one-time code setup")
         page.get_by_label("One-time code setup").fill("JBSWY3DPEHPK3PXP")
@@ -267,6 +273,7 @@ class Test:
         self.picture(page, "vault")
         page.get_by_role("button", name="Edit").click()
         expect(page.get_by_role("heading", name="Edit")).to_be_visible()
+        expect(page.get_by_label("Matches").nth(1)).to_have_value("path")
         self.picture(page, "vault-edit")
         page.get_by_label("Name", exact=True).fill("Router at home")
         page.get_by_role("button", name="Save").click()
@@ -297,6 +304,24 @@ class Test:
         expect(page.locator(".pick").first).to_be_visible(timeout=20000)
         page.close()
 
+    def scan(self, popup):
+        """The picture of the tab comes from here, because only a press on the
+        button in the toolbar lets the extension take one."""
+        for dark in (False, True):
+            site = self.context.new_page()
+            site.set_content(QR.replace("light", "dark" if dark else "light"))
+            shot = base64.b64encode(site.screenshot()).decode()
+            site.close()
+            popup.evaluate("shot => (chrome.tabs.captureVisibleTab = async () => shot)", f"data:image/png;base64,{shot}")
+            popup.get_by_role("button", name="Scan a 2FA QR code").click()
+            expect(popup.get_by_text("Example:ann@example.com")).to_be_visible()
+            self.picture(popup, "popup-scan")
+            popup.get_by_role("button", name="Adds a 2FA code" if not dark else "Replaces its 2FA code").click()
+            expect(popup.get_by_role("button", name="Copy one-time code")).to_be_visible()
+        popup.evaluate("chrome.tabs.captureVisibleTab = async () => 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='")
+        popup.get_by_role("button", name="Scan a 2FA QR code").click()
+        expect(popup.get_by_text("No 2FA QR code found")).to_be_visible()
+
     def popup(self):
         page = self.own("popup.html")
         page.set_viewport_size({"width": 360, "height": 420})
@@ -316,6 +341,7 @@ class Test:
         page.get_by_role("button", name="Copy password").click()
         expect(page.get_by_role("status")).to_have_text("Copied")
         self.picture(page, "popup")
+        self.scan(page)
         page.get_by_role("button", name="Log out").click()
         page.get_by_role("button", name="Press again").click()
         expect(page.get_by_text("Home Vault is not set up yet")).to_be_visible()

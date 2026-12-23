@@ -55,6 +55,30 @@ fn read<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).map_err(|_| Error::Answer)
 }
 
+/// The texts of the QR codes in a picture, given as the brightness of each
+/// point. People photograph nothing: it is what their screen shows.
+#[wasm_bindgen]
+pub fn read_qr(points: &[u8], width: usize) -> Vec<String> {
+    let height = points.len().checked_div(width).unwrap_or_default();
+    let look = |dark: bool| {
+        let point = |x: usize, y: usize| match dark {
+            true => 255 - points[y * width + x],
+            false => points[y * width + x],
+        };
+        let mut picture = rqrr::PreparedImage::prepare_from_greyscale(width, height, point);
+        let codes = picture.detect_grids().into_iter();
+        codes
+            .filter_map(|code| Some(code.decode().ok()?.1))
+            .collect::<Vec<_>>()
+    };
+    let found = look(false);
+    match found.is_empty() {
+        // Light on dark, as pages in dark mode have it.
+        true => look(true),
+        false => found,
+    }
+}
+
 fn now() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
 }

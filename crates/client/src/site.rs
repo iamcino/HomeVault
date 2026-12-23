@@ -11,7 +11,7 @@ use url::{Host, Url};
 use uuid::Uuid;
 use vault_core::{
     generator,
-    item::{Item, Kind, Login},
+    item::{Item, Kind, Login, Rule},
     passkey::{client_data, may_use, Passkey, Registration},
     totp::Totp,
 };
@@ -45,6 +45,14 @@ pub enum Call {
         id: Option<Uuid>,
         username: String,
         password: String,
+    },
+    /// The setup of one-time codes, as a page shows it in a QR code.
+    SaveCode {
+        url: Url,
+        /// The item to change. Without it, a new one.
+        id: Option<Uuid>,
+        username: String,
+        totp: String,
     },
     Passkeys {
         url: Url,
@@ -157,6 +165,33 @@ impl Call {
                         let login = Login {
                             username,
                             password: password.into(),
+                            ..Login::default()
+                        };
+                        vault.add(new_item(&url, "", login)?)?.id
+                    }
+                };
+                json!({ "id": id })
+            }
+            Call::SaveCode {
+                url,
+                id,
+                username,
+                totp,
+            } => {
+                Totp::parse(&totp).map_err(|_| no("this is not a one-time code setup"))?;
+                changed = true;
+                let id = match id {
+                    Some(id) => {
+                        login_for(entries, &url, id)?;
+                        let entry = entries.iter_mut().find(|one| one.id == id);
+                        let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                        change(vault, entry, |login| login.totp = totp.into())?;
+                        id
+                    }
+                    None => {
+                        let login = Login {
+                            username,
+                            totp: totp.into(),
                             ..Login::default()
                         };
                         vault.add(new_item(&url, "", login)?)?.id
@@ -377,20 +412,22 @@ fn check(url: &Url, rp_id: &str) -> Result<()> {
     }
 }
 
-/// How well an item fits a page: 0 for the very same place, 1 for another
-/// part of the same site. `None` when it is for another site.
+/// How well an item fits a page: 0 when it was saved for that very place, 1 for
+/// the same host, 2 for another part of the same site. `None` when it is for
+/// another site.
 fn nearness(item: &Item, page: &Url) -> Option<u8> {
     let near = item.urls.iter().filter_map(|saved| {
+        let rule = item.rule(saved);
         let saved = match saved.contains("://") {
             true => Url::parse(saved),
             false => Url::parse(&format!("{}://{saved}", page.scheme())),
         };
-        same_site(&saved.ok()?, page)
+        fits(&saved.ok()?, rule, page)
     });
     near.min()
 }
 
-fn same_site(saved: &Url, page: &Url) -> Option<u8> {
+fn fits(saved: &Url, rule: Rule, page: &Url) -> Option<u8> {
     if !matches!(page.scheme(), "http" | "https") {
         return None;
     }
@@ -398,24 +435,41 @@ fn same_site(saved: &Url, page: &Url) -> Option<u8> {
     if saved.scheme() == "https" && page.scheme() == "http" {
         return None;
     }
-    if saved.host_str()? == page.host_str()? {
-        // Without a domain, each port is a program of its own.
-        let whole = match page.host()? {
-            Host::Domain(name) => name.contains('.'),
-            _ => false,
-        };
-        let same_port = saved.port_or_known_default() == page.port_or_known_default();
-        return (whole || same_port).then_some(0);
+    let same_host = saved.host_str()? == page.host_str()?;
+    let same_port = saved.port_or_known_default() == page.port_or_known_default();
+    match rule {
+        Rule::Never => None,
+        Rule::Host => (same_host && same_port).then_some(1),
+        Rule::Path => {
+            // Not /photos2 for /photos.
+            let below = page.path().strip_prefix(saved.path().trim_end_matches('/'));
+            let below = below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+            (same_host && same_port && below).then_some(0)
+        }
+        Rule::Exact => {
+            let same = saved.path() == page.path() && saved.query() == page.query();
+            (same_host && same_port && same).then_some(0)
+        }
+        Rule::Site if same_host => {
+            // Without a domain, each port is a program of its own.
+            let whole = match page.host()? {
+                Host::Domain(name) => name.contains('.'),
+                _ => false,
+            };
+            (whole || same_port).then_some(1)
+        }
+        Rule::Site => {
+            let site = |url: &Url| {
+                let host = url.domain()?;
+                // Such as example.co.uk. Without a known ending there is no
+                // telling where a site ends.
+                let site = psl::domain(host.as_bytes())?;
+                let known = site.suffix().is_known();
+                known.then(|| site.as_bytes().to_vec())
+            };
+            (site(saved)? == site(page)?).then_some(2)
+        }
     }
-    let site = |url: &Url| {
-        let host = url.domain()?;
-        // Such as example.co.uk. Without a known ending there is no telling
-        // where a site ends.
-        let site = psl::domain(host.as_bytes())?;
-        let known = site.suffix().is_known();
-        known.then(|| site.as_bytes().to_vec())
-    };
-    (site(saved)? == site(page)?).then_some(1)
 }
 
 #[cfg(test)]
@@ -433,16 +487,16 @@ mod tests {
         };
         assert_eq!(
             near("https://github.com", "https://github.com/login"),
-            Some(0)
+            Some(1)
         );
-        assert_eq!(near("github.com", "https://github.com/login"), Some(0));
+        assert_eq!(near("github.com", "https://github.com/login"), Some(1));
         assert_eq!(
             near("https://example.co.uk", "https://id.example.co.uk"),
-            Some(1)
+            Some(2)
         );
         assert_eq!(
             near("http://192.168.1.5:8080", "http://192.168.1.5:8080/x"),
-            Some(0)
+            Some(1)
         );
         for (saved, page) in [
             ("https://github.com", "http://github.com"),
@@ -455,6 +509,60 @@ mod tests {
             ("https://github.com", "file:///github.com"),
         ] {
             assert_eq!(near(saved, page), None, "{saved} {page}");
+        }
+    }
+
+    #[test]
+    fn an_address_can_stand_for_less_than_its_site() {
+        let fits = |saved: &str, rule, page: &str| {
+            let item = Item {
+                urls: vec![saved.into()],
+                rules: [(saved.into(), rule)].into(),
+                ..Item::default()
+            };
+            nearness(&item, &Url::parse(page).unwrap()).is_some()
+        };
+        for (saved, rule, yes, no) in [
+            (
+                "https://a.example.com",
+                Rule::Host,
+                &["https://a.example.com/x"][..],
+                &["https://example.com", "https://a.example.com:8443"][..],
+            ),
+            (
+                "nas.lan/photos",
+                Rule::Path,
+                &["http://nas.lan/photos", "http://nas.lan/photos/1?x=y"],
+                &[
+                    "http://nas.lan/photos2",
+                    "http://nas.lan/",
+                    "http://nas.lan/photos/../admin",
+                    "http://nas.lan:81/photos",
+                ],
+            ),
+            (
+                "https://example.com/login?team=a",
+                Rule::Exact,
+                &["https://example.com/login?team=a#top"],
+                &[
+                    "https://example.com/login",
+                    "https://example.com/login/?team=a",
+                    "http://example.com/login?team=a",
+                ],
+            ),
+            (
+                "https://example.com",
+                Rule::Never,
+                &[],
+                &["https://example.com/"],
+            ),
+        ] {
+            for page in yes {
+                assert!(fits(saved, rule, page), "{saved} {page}");
+            }
+            for page in no {
+                assert!(!fits(saved, rule, page), "{saved} {page}");
+            }
         }
     }
 }

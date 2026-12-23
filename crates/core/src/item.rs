@@ -1,5 +1,7 @@
 //! What a vault holds, and how one item is encrypted.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -16,10 +18,30 @@ pub struct Item {
     pub kind: Kind,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub urls: Vec<String>,
+    /// Which pages an address stands for, where that is not the usual.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, Rule>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Which pages an address stands for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rule {
+    /// The whole site, with its subdomains.
+    #[default]
+    Site,
+    /// The same host and port.
+    Host,
+    /// That host, from this path on.
+    Path,
+    /// This very address.
+    Exact,
+    /// None: it is only there to remember.
+    Never,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +113,10 @@ impl Place {
 }
 
 impl Item {
+    pub fn rule(&self, url: &str) -> Rule {
+        self.rules.get(url).copied().unwrap_or_default()
+    }
+
     pub fn seal(&self, key: &ItemKey, place: Place) -> Result<Vec<u8>> {
         let plain = Zeroizing::new(serde_json::to_vec(self).map_err(|_| Error::Format)?);
         seal::seal(key.as_bytes(), &place.context(), &plain)

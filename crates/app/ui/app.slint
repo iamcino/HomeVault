@@ -1,7 +1,7 @@
 import {
     Theme, Lang, Fluent, NavigationView, Page, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
     AppearanceGroup, Dialog, DialogFrame, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
-    Segmented, Toast,
+    Segmented, Toast, LinkText,
 } from "@cino-ui";
 import { State, Stage, Draft, Offered } from "state.slint";
 import { SecretField, LongField, Labelled } from "parts.slint";
@@ -69,7 +69,33 @@ component Form inherits Veil {
                 }
                 Labelled {
                     label: Lang.t("Trang web", "Website");
-                    TextField { label: Lang.t("Trang web", "Website"); placeholder: "https://github.com"; text <=> State.draft.url; accepted => { root.save(); } }
+                    VerticalLayout {
+                        spacing: Theme.sp-2;
+                        for one[at] in State.addresses: HorizontalLayout {
+                            spacing: Theme.sp-2;
+                            TextField {
+                                label: Lang.t("Trang web", "Website");
+                                placeholder: "https://github.com";
+                                text: one.url;
+                                edited(text) => { one.url = text; }
+                                accepted => { root.save(); }
+                            }
+                            ComboBox {
+                                label: Lang.t("Khớp với", "Matches");
+                                width: 150px;
+                                current-index: one.rule;
+                                model: [
+                                    Lang.t("Cả tên miền", "Whole site"), Lang.t("Đúng host", "This host"), Lang.t("Bắt đầu bằng", "Starts with"),
+                                    Lang.t("Đúng địa chỉ", "This address"), Lang.t("Không bao giờ", "Never"),
+                                ];
+                                selected(rule, _) => { one.rule = rule; }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            LinkText { text: Lang.t("Thêm địa chỉ", "Add an address"); clicked => { State.add-address(); } }
+                        }
+                    }
                 }
                 Labelled {
                     label: Lang.t("Ghi chú", "Notes");
