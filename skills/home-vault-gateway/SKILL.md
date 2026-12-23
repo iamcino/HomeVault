@@ -56,7 +56,15 @@ It can wait up to 10 minutes for the owner, so run it in the background if your 
 - `needs_code`: the site wants a code that the item does not have. Ask the owner.
 - `failed`: read `reason` and look at `screenshot`. If the form is unusual, pass CSS selectors: `--username`, `--password`, `--code`, `--next`, `--submit`. After a CAPTCHA or a block, stop and tell the owner. Do not try again and again, or the account may be locked.
 
-It cannot use passkeys yet.
+### Passkeys
+
+The key stays with the owner. The gateway signs what the site asks for, so your browser never has it. `find` lists the sites under `passkeys`.
+
+- Log in with it: add `--passkey`. The script presses the page's passkey button. If it does not find the button, name it with `--submit`.
+- Make one: log in first, then run the script on the site's security settings with `--add-passkey --submit "CSS of the button"`. The owner approves, and the answer is `passkey_saved`. Do this only when the owner asked for it.
+- A passkey as the second step after a password is answered by itself.
+
+A passkey works only while the script runs. If a site asks again later, run the script again.
 
 ## Status
 

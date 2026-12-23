@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::SocketAddr,
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
@@ -812,6 +812,12 @@ fn site(world: &World) -> String {
     };
     let router = axum::Router::new()
         .route(
+            "/passkeys",
+            get(|| async { axum::response::Html(PASSKEY_PAGE) }),
+        )
+        .route("/saved", get(|| async { "saved" }))
+        .route("/inside", get(|| async { "inside" }))
+        .route(
             "/login",
             get(move || async move { form("/user", "<input name=username>") }),
         )
@@ -856,12 +862,55 @@ fn site(world: &World) -> String {
 
 const SITE_TOTP: &str = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP";
 
+/// Makes and checks passkeys the way sites do, but in the page itself.
+const PASSKEY_PAGE: &str = r#"<button id=make>Add</button><button id=use>Use a passkey</button><p>
+<script>
+const say = (text) => document.querySelector('p').textContent = text;
+const challenge = crypto.getRandomValues(new Uint8Array(32));
+const same = (a, b) => a.length === b.length && a.every((byte, at) => byte === b[at]);
+const fail = (error) => say('error: ' + error);
+make.onclick = async () => {
+  const made = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'Test' }, challenge, pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+    user: { id: new Uint8Array([1, 2, 3]), name: 'cino', displayName: 'Cino' },
+  } });
+  if (!(made instanceof PublicKeyCredential)) return fail('type');
+  localStorage.made = JSON.stringify([...new Uint8Array(made.response.getPublicKey())]);
+  location = '/saved';
+};
+use.onclick = async () => {
+  const { response } = await navigator.credentials.get({ publicKey: { challenge } });
+  const spki = new Uint8Array(JSON.parse(localStorage.made));
+  const kind = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
+  const key = await crypto.subtle.importKey('spki', spki, kind, false, ['verify']);
+  // From DER to two numbers of 32 bytes.
+  const der = new Uint8Array(response.signature);
+  const raw = new Uint8Array(64);
+  for (let at = 2, end = 32; end <= 64; end += 32) {
+    const number = der.slice(at + 2, at + 2 + der[at + 1]);
+    at += 2 + number.length;
+    const short = number.slice(-32);
+    raw.set(short, end - short.length);
+  }
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', response.clientDataJSON));
+  const signed = new Uint8Array([...new Uint8Array(response.authenticatorData), ...hash]);
+  if (!await crypto.subtle.verify(kind, key, raw, signed)) return fail('signature');
+  const data = JSON.parse(new TextDecoder().decode(response.clientDataJSON));
+  const sent = atob(data.challenge.replaceAll('-', '+').replaceAll('_', '/'));
+  if (!same(Uint8Array.from(sent, (c) => c.charCodeAt(0)), challenge)) return fail('challenge');
+  if (data.origin !== location.origin || data.type !== 'webauthn.get') return fail('origin');
+  if (!same(new Uint8Array(response.userHandle), new Uint8Array([1, 2, 3]))) return fail('user');
+  location = '/inside';
+};
+</script>"#;
+
 /// HOME_VAULT_TEST_PYTHON is a Python that has Playwright and its Chromium.
 #[test]
 #[ignore = "needs a browser"]
-fn the_login_script_logs_in_without_showing_the_password() {
+fn the_login_script_logs_in_without_showing_a_secret() {
     let world = World::new();
-    let site = site(&world);
+    // Passkeys need a name, not a number.
+    let site = site(&world).replace("127.0.0.1", "localhost");
     let muse = world.agent("muse");
     let add = [
         "add",
@@ -892,15 +941,16 @@ fn the_login_script_logs_in_without_showing_the_password() {
         let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         probe.local_addr().unwrap().port().to_string()
     };
-    let log_in = |item: &str| {
+    let run = |item: &str, page: &str, more: &[&str]| {
         Command::new(&python)
             .args([
                 script,
                 item,
-                &format!("{site}/login"),
+                &format!("{site}{page}"),
                 "--purpose",
                 "test it",
             ])
+            .args(more)
             .args(["--port", &port, "--profile", profile.to_str().unwrap()])
             .env("HOME_VAULT_GATEWAY", gateway.url.replace("/mcp", ""))
             .env("HOME_VAULT_TOKEN", &muse)
@@ -911,6 +961,20 @@ fn the_login_script_logs_in_without_showing_the_password() {
             .spawn()
             .unwrap()
     };
+    let approve = |child: &mut Child| {
+        // When the script ends early, what it says is worth more than a timeout.
+        loop {
+            let out = world.try_owner(&["approve"], &["once"]);
+            if !stdout(&out).contains("No agent") {
+                return out;
+            }
+            if let Ok(Some(_)) = child.try_wait() {
+                let mut said = String::new();
+                let _ = child.stdout.take().unwrap().read_to_string(&mut said);
+                panic!("the script ended: {said}");
+            }
+        }
+    };
     let result = |child: Child| -> (Value, String) {
         let out = child.wait_with_output().unwrap();
         let all = stdout(&out) + &stderr(&out);
@@ -918,19 +982,37 @@ fn the_login_script_logs_in_without_showing_the_password() {
         (serde_json::from_str(stdout(&out).trim()).expect(&all), all)
     };
 
-    let child = log_in("Site");
-    let asked = stderr(&world.approve("once"));
+    let mut child = run("Site", "/login", &[]);
+    let asked = stderr(&approve(&mut child));
     assert!(asked.contains(&format!("log in at {site}")), "{asked}");
     let (answer, all) = result(child);
     assert_eq!(answer["status"], "logged_in", "{all}");
     assert_eq!(answer["url"], format!("{site}/code"));
 
-    let (answer, all) = result(log_in("Old"));
+    let (answer, all) = result(run("Old", "/login", &[]));
     assert_eq!(answer["status"], "failed", "{all}");
     assert!(
         answer["reason"].as_str().unwrap().contains("still asks"),
         "{all}"
     );
+
+    let mut child = run("Site", "/passkeys", &["--add-passkey", "--submit", "#make"]);
+    let asked = stderr(&approve(&mut child));
+    assert!(asked.contains("save a new passkey in"), "{asked}");
+    assert!(asked.contains("for localhost, account cino"), "{asked}");
+    let (answer, all) = result(child);
+    assert_eq!(answer["status"], "passkey_saved", "{all}");
+    assert_eq!(answer["url"], format!("{site}/saved"));
+
+    let mut child = run("Site", "/passkeys", &["--passkey"]);
+    let asked = stderr(&approve(&mut child));
+    assert!(asked.contains("with the passkey"), "{asked}");
+    let (answer, all) = result(child);
+    assert_eq!(answer["status"], "logged_in", "{all}");
+    assert_eq!(answer["url"], format!("{site}/inside"));
+    let (answer, all) = result(run("Old", "/passkeys", &["--passkey"]));
+    let reason = answer["reason"].as_str().unwrap();
+    assert!(reason.contains("no passkey for this site"), "{all}");
 
     // The browser stays open for the agent. Here it has to go.
     let close = "import sys; from playwright.sync_api import sync_playwright as p\n\

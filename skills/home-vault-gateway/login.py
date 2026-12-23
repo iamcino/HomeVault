@@ -31,6 +31,8 @@ import uuid
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+GOOD = ("logged_in", "passkey_saved")
+
 PASSWORD = 'input[type="password"]'
 USERNAME = ", ".join(
     [
@@ -51,6 +53,122 @@ CODE = ", ".join(
     ]
     + ['input[name="code" i]', 'input[inputmode="numeric"][maxlength="6"]']
 )
+
+
+# Stands in for the browser's own passkeys. The key stays with the owner: what
+# has to be signed goes to the gateway, by way of this script.
+PASSKEYS = r"""(() => {
+  const ask = window.homeVaultPasskey;
+  delete window.homeVaultPasskey;
+  const bytes = (text) => {
+    const plain = atob(text.replaceAll('-', '+').replaceAll('_', '/'));
+    return Uint8Array.from(plain, (letter) => letter.charCodeAt(0)).buffer;
+  };
+  const text = (data) => {
+    const view = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    const plain = Array.from(view, (byte) => String.fromCharCode(byte)).join('');
+    return btoa(plain).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  };
+  const dress = (type, values) => {
+    const object = Object.create(type.prototype);
+    for (const [name, value] of Object.entries(values))
+      Object.defineProperty(object, name, { value, enumerable: true });
+    return object;
+  };
+  const wrap = (answer, response, json) =>
+    dress(PublicKeyCredential, {
+      id: answer.id,
+      rawId: bytes(answer.id),
+      type: 'public-key',
+      authenticatorAttachment: 'platform',
+      response,
+      getClientExtensionResults: () => ({}),
+      toJSON: () => ({
+        id: answer.id,
+        rawId: answer.id,
+        type: 'public-key',
+        authenticatorAttachment: 'platform',
+        clientExtensionResults: {},
+        response: json,
+      }),
+    });
+  const send = async (request, signal) => {
+    signal?.throwIfAborted();
+    const stopped = new Promise((_, reject) =>
+      signal?.addEventListener('abort', () => reject(signal.reason)),
+    );
+    const answer = await Promise.race([ask(request), stopped]);
+    if (answer.wait) await stopped;
+    if (answer.error) throw new DOMException(answer.error, 'NotAllowedError');
+    return answer;
+  };
+  const container = CredentialsContainer.prototype;
+  const { create, get } = container;
+  container.create = async function (options) {
+    const wanted = options?.publicKey;
+    if (!wanted) return create.call(this, options);
+    if (!wanted.pubKeyCredParams.some((one) => one.alg === -7))
+      throw new DOMException('no known kind of key', 'NotSupportedError');
+    const answer = await send(
+      {
+        kind: 'new',
+        rp_id: wanted.rp.id ?? location.hostname,
+        challenge: text(wanted.challenge),
+        user_id: text(wanted.user.id),
+        user_name: wanted.user.name,
+        exclude: (wanted.excludeCredentials ?? []).map((one) => text(one.id)),
+      },
+      options.signal,
+    );
+    const response = dress(AuthenticatorAttestationResponse, {
+      clientDataJSON: bytes(answer.client_data),
+      attestationObject: bytes(answer.attestation_object),
+      getAuthenticatorData: () => bytes(answer.authenticator_data),
+      getPublicKey: () => bytes(answer.public_key),
+      getPublicKeyAlgorithm: () => -7,
+      getTransports: () => ['internal', 'hybrid'],
+    });
+    return wrap(answer, response, {
+      clientDataJSON: answer.client_data,
+      attestationObject: answer.attestation_object,
+      authenticatorData: answer.authenticator_data,
+      publicKey: answer.public_key,
+      publicKeyAlgorithm: -7,
+      transports: ['internal', 'hybrid'],
+    });
+  };
+  container.get = async function (options) {
+    const wanted = options?.publicKey;
+    if (!wanted) return get.call(this, options);
+    const answer = await send(
+      {
+        kind: 'sign',
+        quiet: options.mediation === 'conditional',
+        rp_id: wanted.rpId ?? location.hostname,
+        challenge: text(wanted.challenge),
+        allow: (wanted.allowCredentials ?? []).map((one) => text(one.id)),
+      },
+      options.signal,
+    );
+    const response = dress(AuthenticatorAssertionResponse, {
+      clientDataJSON: bytes(answer.client_data),
+      authenticatorData: bytes(answer.authenticator_data),
+      signature: bytes(answer.signature),
+      userHandle: bytes(answer.user_id),
+    });
+    return wrap(answer, response, {
+      clientDataJSON: answer.client_data,
+      authenticatorData: answer.authenticator_data,
+      signature: answer.signature,
+      userHandle: answer.user_id,
+    });
+  };
+  const yes = async () => true;
+  PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = yes;
+  PublicKeyCredential.isConditionalMediationAvailable = yes;
+})()"""
 
 
 class Stop(Exception):
@@ -104,17 +222,19 @@ class Gateway:
             return answer
         raise Stop(answer["status"], answer["reason"])
 
-    def login(self, item, url, purpose):
+    def ask(self, path, body):
         """Waits for the owner if it has to."""
-        body = {"item": item, "url": url, "purpose": purpose}
         body["request_id"] = str(uuid.uuid4())
         told = False
-        while (answer := self.post("/login", body))["status"] == "pending":
+        while (answer := self.post(path, body))["status"] == "pending":
             if not told and answer["waiting_for"] == "owner":
                 say("waiting for the owner, who runs: hv approve")
                 told = True
             time.sleep(3)
         return answer
+
+    def login(self, item, url, purpose):
+        return self.ask("/login", {"item": item, "url": url, "purpose": purpose})
 
     def code(self, item, url):
         return self.post("/login/code", {"item": item, "url": url})["code"]
@@ -130,7 +250,7 @@ def is_open(port):
 
 
 def wait_until_open(port, what):
-    for _ in range(150):
+    for _ in range(100):
         if is_open(port):
             return
         time.sleep(0.2)
@@ -161,7 +281,9 @@ def start_browser(program, port, profile):
             proxy = f"http://127.0.0.1:{port + 1}"
         command.append(f"--proxy-server={proxy}")
     detach(command + ["about:blank"])
-    wait_until_open(port, "the browser")
+    # Some systems, such as Ubuntu 24.04, do not let programs have a sandbox.
+    # Turning Chromium's off would be the wrong way out.
+    wait_until_open(port, f"the browser (try {program} --headless=new to see why)")
 
 
 def detach(command):
@@ -257,7 +379,79 @@ def submit(page, field, button):
         pass
 
 
-def log_in(page, gateway, args):
+class Passkeys:
+    """Answers a page that asks for a passkey."""
+
+    def __init__(self, page, gateway, args):
+        self.gateway = gateway
+        self.args = args
+        self.done = False
+        self.stop = None
+        page.expose_binding("homeVaultPasskey", self.answer)
+        page.add_init_script(PASSKEYS)
+
+    def answer(self, source, wanted):
+        kind = wanted.pop("kind")
+        # The page only offers it. That is no reason to ask the owner, unless a
+        # passkey is what this run is about.
+        if wanted.pop("quiet", False) and not self.args.passkey:
+            return {"wait": True}
+        if kind == "new" and not self.args.add_passkey:
+            return {"error": "not wanted now"}
+        if source["frame"] != source["page"].main_frame:
+            return {"error": "not in a frame"}
+        try:
+            wanted.update(
+                item=self.args.item,
+                url=source["page"].url,
+                purpose=self.args.purpose,
+            )
+            answer = self.gateway.ask(f"/passkey/{kind}", wanted)
+            self.done = True
+            return answer
+        except Stop as stop:
+            self.stop = stop
+            return {"error": "refused"}
+
+    def check(self):
+        if self.stop:
+            raise self.stop
+
+
+def use_passkey(page, passkeys, args):
+    """Presses the button for passkeys and waits until the site is content."""
+    page.goto(args.url, wait_until="domcontentloaded")
+    words = re.compile("passkey|security key", re.IGNORECASE)
+    if args.submit:
+        buttons = [page.locator(args.submit)]
+    else:
+        buttons = [page.get_by_role(role, name=words) for role in ("button", "link")]
+    end = time.monotonic() + 20
+    pressed = None
+    while not pressed and not passkeys.done and time.monotonic() < end:
+        page.wait_for_timeout(300)
+        passkeys.check()
+        for button in buttons:
+            try:
+                button.first.click(timeout=500)
+                pressed = button.first
+                break
+            except Exception:
+                # Not there yet.
+                pass
+    end = time.monotonic() + 30
+    while not passkeys.done:
+        page.wait_for_timeout(300)
+        passkeys.check()
+        if time.monotonic() > end:
+            raise Stop("failed", "the page did not ask for a passkey. Look at the screenshot")
+    # Time for the site to check it and go on.
+    page.wait_for_timeout(3000)
+    if pressed and args.passkey and pressed.is_visible():
+        raise Stop("failed", "the site did not go on. Look at the screenshot")
+
+
+def log_in(page, gateway, passkeys, args):
     username, password, code = args.username, args.password, args.code
     try:
         page.goto(args.url, wait_until="domcontentloaded")
@@ -291,6 +485,7 @@ def log_in(page, gateway, args):
     end = time.monotonic() + 30
     while time.monotonic() < end:
         page.wait_for_timeout(300)
+        passkeys.check()
         # Asked first: a page for the code can have a password field as well.
         if field := visible(page, code):
             calm = 0
@@ -337,8 +532,12 @@ def run(args):
         page = context.new_page()
         result = {}
         try:
-            log_in(page, gateway, args)
-            result["status"] = "logged_in"
+            passkeys = Passkeys(page, gateway, args)
+            if args.passkey or args.add_passkey:
+                use_passkey(page, passkeys, args)
+            else:
+                log_in(page, gateway, passkeys, args)
+            result["status"] = "passkey_saved" if args.add_passkey else "logged_in"
         except Stop as stop:
             result.update(status=stop.status, reason=str(stop))
         parts = urlsplit(page.url)
@@ -346,7 +545,7 @@ def run(args):
         result["url"] = f"{origin(page.url)}{parts.path}"
         result["browser"] = address
         try:
-            if result["status"] != "logged_in":
+            if result["status"] not in GOOD:
                 clear(page)
             picture = args.profile / "login.png"
             page.screenshot(path=picture)
@@ -372,6 +571,13 @@ def main():
     parser.add_argument("item", help="the ref that find gives")
     parser.add_argument("url", help="the login page")
     parser.add_argument("--purpose", required=True, help="why. The owner reads it")
+    way = parser.add_mutually_exclusive_group()
+    way.add_argument("--passkey", action="store_true", help="log in with the item's passkey")
+    way.add_argument(
+        "--add-passkey",
+        action="store_true",
+        help="make a passkey on this settings page, once logged in",
+    )
     parser.add_argument("--port", type=int, default=9333, help="of the browser")
     parser.add_argument(
         "--profile", type=Path, default=Path.home() / ".home-vault-browser"
@@ -392,7 +598,7 @@ def main():
         # An error's text and trace can quote what was typed.
         result = {"status": "failed", "reason": f"unexpected {type(error).__name__}"}
     print(json.dumps(result))
-    return 0 if result["status"] == "logged_in" else 1
+    return 0 if result["status"] in GOOD else 1
 
 
 if __name__ == "__main__":

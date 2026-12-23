@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use data_encoding::BASE64;
+use data_encoding::{BASE64, BASE64URL_NOPAD};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use ureq::http::{Method, Request};
@@ -25,7 +25,7 @@ use crate::{
     mask::Mask,
     prompt::plain,
     reference::{Field, Reference},
-    wire::{self, Answer, Ask, FoundItem, What},
+    wire::{self, Answer, Ask, FoundItem, PasskeyUse, What},
     Error, Result,
 };
 
@@ -88,6 +88,8 @@ pub fn run(home: Home, args: Args) -> Result<()> {
         .route("/mcp", post(serve))
         .route("/login", post(login))
         .route("/login/code", post(login_code))
+        .route("/passkey/new", post(new_passkey))
+        .route("/passkey/sign", post(sign_passkey))
         .route("/login.py", get(login_script))
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .with_state(gateway);
@@ -111,7 +113,7 @@ async fn serve(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Respo
     .await
 }
 
-/// These two are for the login script and not in the list of tools: what a tool
+/// These are for the login script and not in the list of tools: what a tool
 /// answers is shown to the agent, and recorded where the agent runs.
 async fn login(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
     for_agent(gateway, headers, move |gateway, caller, _| {
@@ -123,6 +125,20 @@ async fn login(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Respo
 async fn login_code(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
     for_agent(gateway, headers, move |gateway, caller, _| {
         script_reply(from_json(&body).and_then(|args| gateway.login_code(caller, args)))
+    })
+    .await
+}
+
+async fn new_passkey(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        script_reply(from_json(&body).and_then(|args| gateway.new_passkey(caller, args)))
+    })
+    .await
+}
+
+async fn sign_passkey(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        script_reply(from_json(&body).and_then(|args| gateway.sign_passkey(caller, args)))
     })
     .await
 }
@@ -420,6 +436,81 @@ impl Gateway {
             .run(caller.id, &args.request_id, asked, about, work)
     }
 
+    fn new_passkey(&self, caller: &Caller, args: NewPasskeyArgs) -> Result<Value> {
+        let asked = json!(["new", args.page.item, args.page.challenge]);
+        let (item, place) = self.check_page(caller, &args.page)?;
+        let client_data = client_data("webauthn.create", &args.page.challenge, &place)?;
+        let command = format!("make a passkey for {place}");
+        self.use_passkey(caller, args.page, &item, command, asked, move |about| {
+            let ask = Ask::NewPasskey {
+                about,
+                user_id: args.user_id,
+                user_name: args.user_name,
+                exclude: args.exclude,
+            };
+            (ask, client_data)
+        })
+    }
+
+    fn sign_passkey(&self, caller: &Caller, args: SignPasskeyArgs) -> Result<Value> {
+        let asked = json!(["sign", args.page.item, args.page.challenge]);
+        let (item, place) = self.check_page(caller, &args.page)?;
+        let client_data = client_data("webauthn.get", &args.page.challenge, &place)?;
+        let command = format!("log in at {place} with the passkey");
+        self.use_passkey(caller, args.page, &item, command, asked, move |about| {
+            let ask = Ask::SignPasskey {
+                about,
+                client_data: client_data.clone(),
+                allow: args.allow,
+            };
+            (ask, client_data)
+        })
+    }
+
+    /// The item, and the page's origin.
+    fn check_page(&self, caller: &Caller, page: &Page) -> Result<(FoundItem, String)> {
+        need_purpose(&page.purpose)?;
+        let item = self.item(caller, &page.item)?;
+        let url = Url::parse(&page.url).map_err(|_| "url is not valid")?;
+        check_origin(&item, &url)?;
+        check_rp_id(&url, &page.rp_id)?;
+        Ok((item, url.origin().ascii_serialization()))
+    }
+
+    fn use_passkey(
+        &self,
+        caller: &Caller,
+        page: Page,
+        item: &FoundItem,
+        command: String,
+        asked: Value,
+        ask: impl FnOnce(PasskeyUse) -> (Ask, String),
+    ) -> Result<Value> {
+        let about = about(item, &command, &page.purpose);
+        let (ask, client_data) = ask(PasskeyUse {
+            ticket: caller.ticket.clone(),
+            item: item.id.to_string(),
+            rp_id: page.rp_id,
+            purpose: page.purpose,
+            command,
+            wait: OWNER_HAS,
+        });
+        let home = self.home.clone();
+        let work = move |progress: &Progress| {
+            let answer = wire::ask(&home, ask, || progress.asking_owner())?;
+            let mut value = match answer {
+                Answer::NewPasskey(registration) => serde_json::to_value(registration)?,
+                Answer::Signed(signed) => serde_json::to_value(signed)?,
+                _ => return Err("unexpected answer from the broker".into()),
+            };
+            value["status"] = "done".into();
+            value["client_data"] = BASE64URL_NOPAD.encode(client_data.as_bytes()).into();
+            Ok(value)
+        };
+        self.logins
+            .run(caller.id, &page.request_id, asked, about, work)
+    }
+
     /// The one-time code, for a login that was just allowed.
     fn login_code(&self, caller: &Caller, args: LoginCodeArgs) -> Result<Value> {
         let item = self.item(caller, &args.item)?;
@@ -440,6 +531,36 @@ impl Gateway {
             }
             _ => Err("unexpected answer from the broker".into()),
         }
+    }
+}
+
+/// What the page's own script would have been told by the browser. The browser
+/// writes this, not the page, so the origin in it can be trusted.
+fn client_data(kind: &str, challenge: &str, place: &str) -> Result<String> {
+    if BASE64URL_NOPAD.decode(challenge.as_bytes()).is_err() {
+        return Err("the challenge is not valid".into());
+    }
+    // In the order that the standard gives.
+    Ok(format!(
+        r#"{{"type":{},"challenge":{},"origin":{},"crossOrigin":false}}"#,
+        json!(kind),
+        json!(challenge),
+        json!(place)
+    ))
+}
+
+/// A page may use passkeys of its own domain and of those above it.
+fn check_rp_id(url: &Url, rp_id: &str) -> Result<()> {
+    let host = url.domain().unwrap_or_default();
+    let above = || {
+        rp_id.contains('.')
+            && host
+                .strip_suffix(rp_id)
+                .is_some_and(|rest| rest.ends_with('.'))
+    };
+    match !rp_id.is_empty() && (host == rp_id || above()) {
+        true => Ok(()),
+        false => Err("the page asks for a passkey of another site".into()),
     }
 }
 
@@ -763,6 +884,36 @@ struct LoginArgs {
 struct LoginCodeArgs {
     item: String,
     url: String,
+}
+
+/// The page that asks for a passkey, and what for.
+#[derive(Deserialize)]
+struct Page {
+    item: String,
+    url: String,
+    rp_id: String,
+    challenge: String,
+    purpose: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+struct NewPasskeyArgs {
+    #[serde(flatten)]
+    page: Page,
+    user_id: String,
+    #[serde(default)]
+    user_name: String,
+    #[serde(default)]
+    exclude: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SignPasskeyArgs {
+    #[serde(flatten)]
+    page: Page,
+    #[serde(default)]
+    allow: Vec<String>,
 }
 
 fn from_json<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {

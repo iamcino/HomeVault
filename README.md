@@ -103,7 +103,9 @@ hv share GitHub muse --browser          # mỗi lần đăng nhập phải hỏi
 hv share GitHub muse --browser --auto   # tự đăng nhập, không cần hỏi
 ```
 
-Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng mật khẩu vẫn tới máy của agent. Agent cố tình thì đọc được, và nhà cung cấp máy đó cũng có thể, chẳng hạn khi proxy của họ giải mã HTTPS. Đừng bật cho email chính hay ngân hàng. Script chưa dùng được passkey.
+Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng mật khẩu vẫn tới máy của agent. Agent cố tình thì đọc được, và nhà cung cấp máy đó cũng có thể, chẳng hạn khi proxy của họ giải mã HTTPS. Đừng bật cho email chính hay ngân hàng.
+
+**Passkey.** Khi bạn yêu cầu, agent tạo được passkey riêng cho một tài khoản và bạn duyệt trước khi nó được lưu vào mục. Khóa không rời máy chạy cổng: cổng ký hộ, còn trình duyệt của agent chỉ nhận chữ ký. Ai được chia sẻ mục đó cũng dùng được passkey trong mục.
 
 ## Riêng tư
 

@@ -175,6 +175,7 @@ impl Owner {
                 username: args.username,
                 password: password.to_string().into(),
                 totp: code.to_string().into(),
+                passkeys: Vec::new(),
             }),
             urls: args.url,
             ..Default::default()
@@ -376,24 +377,46 @@ impl Owner {
             return Ok(());
         };
         let request = vault.read_request(agent, one.request, &one.sealed)?;
-        eprintln!("\n{} wants to use", plain(&agent.name));
+        let wants = match &request.passkey {
+            Some(_) => "save a new passkey in",
+            None => "use",
+        };
+        eprintln!("\n{} wants to {wants}", plain(&agent.name));
         for id in &request.items {
             match items.get(id) {
                 Some(item) => eprintln!("  {item}"),
                 None => eprintln!("  {id}"),
             }
         }
+        if let Some(passkey) = &request.passkey {
+            let (site, user) = (plain(&passkey.rp_id), plain(&passkey.user_name));
+            eprintln!("  for {site}, account {user}");
+        }
         eprintln!("  runs: {}", plain(&request.command));
         if !request.purpose.is_empty() {
             eprintln!("  says: {}", plain(&request.purpose));
         }
         let decision = loop {
-            let label = "Allow? no, once, or a time such as 30m (at most 8h)";
+            let label = match &request.passkey {
+                Some(_) => "Allow? no or once",
+                None => "Allow? no, once, or a time such as 30m (at most 8h)",
+            };
             match decision(&self.prompt.line(label)?) {
+                Ok(Decision { seconds: 1.., .. }) if request.passkey.is_some() => {
+                    eprintln!("no or once");
+                }
                 Ok(decision) => break decision,
                 Err(why) => eprintln!("{why}"),
             }
         };
+        if let (Some(passkey), true) = (request.passkey, decision.allow) {
+            let mut entry = match request.items[..] {
+                [id] => vault.items()?.into_iter().find(|entry| entry.id == id),
+                _ => None,
+            }
+            .ok_or("the item is gone")?;
+            vault.add_passkey(&mut entry, passkey)?;
+        }
         let sealed = vault.decide(agent, one.request, decision)?;
         let decide = Ask::Decide {
             request: one.request,
