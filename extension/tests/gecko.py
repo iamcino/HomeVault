@@ -17,6 +17,7 @@ import tempfile
 import time
 
 from selenium import webdriver
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 
@@ -88,8 +89,17 @@ class Test:
                 return one
 
     def said(self, words):
-        find = lambda: words in self.ours().find_element(By.CSS_SELECTOR, ".status").text
-        self.until(words, find)
+        """It goes away after a while, so a failure tells what was there."""
+        seen = set()
+
+        def find():
+            seen.add(self.ours().find_element(By.CSS_SELECTOR, ".status").text)
+            return any(words in one for one in seen)
+
+        try:
+            self.until(words, find)
+        except TimeoutException:
+            raise AssertionError(f"said {seen} instead of {words}") from None
 
     def out(self):
         return self.until("a result", lambda: self.driver.find_element(By.ID, "out").text)
@@ -170,7 +180,8 @@ def main():
             test.passkeys()
             test.rests()
         except Exception:
-            print(driver.current_url, driver.page_source[:3000], file=sys.stderr)
+            shown = "return [...document.querySelector('home-vault')?.shadowRoot.querySelectorAll('.all > *') ?? []].map(one => one.outerHTML)"
+            print(driver.current_url, driver.execute_script(shown), file=sys.stderr)
             for page in ("setup.html", "confirm.html"):
                 print(page, test.ask(page, "text"), file=sys.stderr)
             raise

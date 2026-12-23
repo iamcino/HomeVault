@@ -423,7 +423,7 @@
     addEventListener("resize", follow, { passive: true });
     addEventListener("focusin", later, true);
     addEventListener("pointerdown", (event) => {
-      if (card && event.target !== host) close();
+      if (card && !event.composedPath().includes(host)) close();
     }, true);
     addEventListener("keydown", (event) => {
       if (event.key === "Escape" && card) close();
