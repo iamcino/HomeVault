@@ -17,6 +17,8 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 cargo test
 ```
 
+Chưa có bản phát hành. Để dùng thử mà không cần Rust, mở lần chạy mới nhất của [Build](https://github.com/iamcino/HomeVault/actions/workflows/build.yml) và tải file cho Linux hoặc Windows ở cuối trang (cần đăng nhập GitHub).
+
 ## Chạy máy chủ
 
 ```sh
@@ -92,11 +94,15 @@ hv guide --gateway                # hướng dẫn để đưa cho agent
 Ở phía agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp` với token là giá trị `HV_AGENT`. Muse xin bạn duyệt khi nó gọi một địa chỉ Tailscale lần đầu, nên lần gọi đó có thể bị quá giờ. Nhập token ở trang cấu hình bảo mật của nền tảng, đừng dán vào khung chat.
 
 - Bí mật chỉ được gửi tới địa chỉ đã lưu trong mục. Địa chỉ `http://` không mã hóa trên đường truyền, nên chỉ lưu loại này cho mạng bạn tin cậy.
-- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto`, trừ khi bạn vừa cho phép trong một khoảng thời gian. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
+- Để khỏi duyệt từng lần, agent gửi được một kế hoạch: cần mục nào, trong bao lâu, để làm gì. Bạn duyệt một lần bằng `hv approve`.
+- Khi duyệt, bạn chọn thời gian: `0` hay `once` cho một lần, `30m`, `8h` hay `7d` cho một khoảng thời gian, `always` cho tới khi bạn thu hồi. `hv plans` xem những gì đang được phép, `hv plans --stop muse` thu hồi, thêm `--item GitHub` để chỉ thu hồi một mục.
+- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto` hay có kế hoạch, trừ khi trước đó bạn đã trả lời một yêu cầu thay đổi của mục đó bằng một khoảng thời gian hoặc `always`. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
 - Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
 - Cổng phải đang chạy thì agent mới dùng được, nên hãy đặt nó trên máy luôn bật nếu bạn cần agent làm việc lúc PC tắt.
 
-**Để agent đăng nhập trang web.** Script [login.py](skills/home-vault-gateway/login.py) chạy trên máy của agent, lấy mật khẩu và mã 2FA từ cổng rồi tự điền vào trình duyệt ở đó. Agent chỉ thấy kết quả, không thấy mật khẩu. Bạn bật cho từng mục:
+**Agent có shell riêng.** Agent như Muse dùng được [hv.py](skills/home-vault-gateway/hv.py), một file Python làm được mọi việc của cổng bằng lệnh, nên không phải gọi connector. Nó tự chờ khi cần bạn duyệt.
+
+**Để agent đăng nhập trang web.** `hv.py login` chạy trên máy của agent, lấy mật khẩu và mã 2FA từ cổng rồi tự điền vào trình duyệt ở đó. Agent chỉ thấy kết quả, không thấy mật khẩu. Trình duyệt này giữ cookie, nên khi còn đăng nhập thì không cần dùng tới mật khẩu. Bạn bật cho từng mục:
 
 ```sh
 hv share GitHub muse --browser          # mỗi lần đăng nhập phải hỏi bạn

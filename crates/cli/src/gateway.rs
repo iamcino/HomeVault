@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, io::Read, net::SocketAddr, sync::Arc, time::Dur
 
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -17,12 +17,14 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use ureq::http::{Method, Request};
 use url::Url;
+use vault_client::Lasts;
 use vault_core::code::{Code, Purpose};
 
 use crate::{
     home::Home,
     jobs::{Jobs, Progress, OWNER_HAS},
     mask::Mask,
+    now,
     prompt::plain,
     reference::{Field, Reference},
     wire::{self, Answer, Ask, FoundItem, PasskeyUse, What},
@@ -35,18 +37,21 @@ const MODERN: [&str; 1] = ["2026-07-28"];
 const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
-const LOGIN_SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/login.py");
+/// A plan is often made before the owner is awake.
+const PLAN_WAITS: u64 = 12 * 60 * 60;
+
+const SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/hv.py");
 
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_ANSWER: u64 = 200 * 1024;
 
 const INSTRUCTIONS: &str = "Uses the passwords, API keys and one-time codes that the owner shared \
-with you, without showing them to you. Start with find. Every use needs a purpose, in words the \
+with you, without showing them to you. Start with find. For work with several uses, ask once with plan. Every use needs a purpose, in words the \
 owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
 pending, call status with that request_id every 10 seconds, less often after a minute. After a timeout or error, also call \
 status first, and never repeat a request under a new request_id unless you know that it did not \
-happen. To log in to a website, do not ask for a password: run the script login.py in your own \
-browser, as the home-vault-gateway skill says. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
+happen. To log in to a website, do not ask for a password: hv.py login does it in your own \
+browser, as the home-vault-gateway skill says. With a shell, hv.py can do all of this. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -90,7 +95,8 @@ pub fn run(home: Home, args: Args) -> Result<()> {
         .route("/login/code", post(login_code))
         .route("/passkey/new", post(new_passkey))
         .route("/passkey/sign", post(sign_passkey))
-        .route("/login.py", get(login_script))
+        .route("/tool/{name}", post(tool))
+        .route("/hv.py", get(script))
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .with_state(gateway);
     tokio::runtime::Runtime::new()?.block_on(async {
@@ -113,7 +119,25 @@ async fn serve(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Respo
     .await
 }
 
-/// These are for the login script and not in the list of tools: what a tool
+/// The tools without MCP around them, for `hv.py` in an agent's shell.
+async fn tool(
+    State(gateway): Shared,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    for_agent(gateway, headers, move |gateway, caller, _| {
+        let result = from_json(&body).map(|arguments| gateway.call(caller, &name, arguments));
+        match result {
+            Ok(Some(result)) => script_reply(result),
+            Ok(None) => StatusCode::NOT_FOUND.into_response(),
+            Err(why) => script_reply(Err(why)),
+        }
+    })
+    .await
+}
+
+/// These are for the login in `hv.py` and not in the list of tools: what a tool
 /// answers is shown to the agent, and recorded where the agent runs.
 async fn login(State(gateway): Shared, headers: HeaderMap, body: Bytes) -> Response {
     for_agent(gateway, headers, move |gateway, caller, _| {
@@ -143,10 +167,10 @@ async fn sign_passkey(State(gateway): Shared, headers: HeaderMap, body: Bytes) -
     .await
 }
 
-async fn login_script(State(gateway): Shared, headers: HeaderMap) -> Response {
+async fn script(State(gateway): Shared, headers: HeaderMap) -> Response {
     let kind = [(header::CONTENT_TYPE, "text/x-python; charset=utf-8")];
     for_agent(gateway, headers, move |_, _, _| {
-        (kind, LOGIN_SCRIPT).into_response()
+        (kind, SCRIPT).into_response()
     })
     .await
 }
@@ -300,6 +324,7 @@ impl Gateway {
             "call_api" => {
                 parse(arguments.clone()).and_then(|args| self.call_api(caller, args, arguments))
             }
+            "plan" => parse(arguments.clone()).and_then(|args| self.plan(caller, args, arguments)),
             "status" => parse(arguments)
                 .and_then(|args: StatusArgs| self.jobs.status(caller.id, &args.request_id)),
             _ => return None,
@@ -358,6 +383,52 @@ impl Gateway {
             }))
         };
         self.jobs.run(caller.id, &id, asked, about, work)
+    }
+
+    fn plan(&self, caller: &Caller, args: PlanArgs, asked: Value) -> Result<Value> {
+        need_purpose(&args.purpose)?;
+        if args.items.is_empty() || args.hours == Some(0) {
+            return Err("name at least one item, and at least 1 hour".into());
+        }
+        let (lasts, time) = match args.hours {
+            Some(hours) => (
+                Lasts::Seconds(hours.saturating_mul(3600)),
+                format!("for {hours} hours"),
+            ),
+            None => (Lasts::Always, "until the owner stops it".into()),
+        };
+        let found = args
+            .items
+            .iter()
+            .map(|item| self.item(caller, item))
+            .collect::<Result<Vec<_>>>()?;
+        let names: Vec<_> = found.iter().map(|item| plain(&item.name)).collect();
+        let about = json!({
+            "items": names,
+            "action": format!("use them as often as needed {time}"),
+            "purpose": args.purpose,
+        });
+        let ask = Ask::Plan {
+            ticket: caller.ticket.clone(),
+            items: found.iter().map(|item| item.id.to_string()).collect(),
+            lasts,
+            purpose: args.purpose,
+            wait: PLAN_WAITS,
+        };
+        let home = self.home.clone();
+        let work = move |progress: &Progress| match wire::ask(&home, ask, || {
+            progress.asking_owner(PLAN_WAITS)
+        })? {
+            Answer::Planned(until) => Ok(json!({
+                "status": "done",
+                "items": names,
+                // Null when it lasts until the owner stops it.
+                "lasts_for_seconds": until.map(|until| until.saturating_sub(now())),
+            })),
+            _ => Err("unexpected answer from the broker".into()),
+        };
+        self.jobs
+            .run(caller.id, &args.request_id, asked, about, work)
     }
 
     fn call_api(&self, caller: &Caller, args: ApiArgs, asked: Value) -> Result<Value> {
@@ -497,7 +568,7 @@ impl Gateway {
         });
         let home = self.home.clone();
         let work = move |progress: &Progress| {
-            let answer = wire::ask(&home, ask, || progress.asking_owner())?;
+            let answer = wire::ask(&home, ask, || progress.asking_owner(OWNER_HAS))?;
             let mut value = match answer {
                 Answer::NewPasskey(registration) => serde_json::to_value(registration)?,
                 Answer::Signed(signed) => serde_json::to_value(signed)?,
@@ -591,7 +662,7 @@ fn references(item: &FoundItem, fields: &[Field]) -> Vec<Reference> {
 
 /// Gets values from the broker, which asks the owner when it has to.
 fn fill(home: &Home, ask: Ask, progress: &Progress) -> Result<Vec<wire::Filled>> {
-    let answer = wire::ask(home, ask, || progress.asking_owner())?;
+    let answer = wire::ask(home, ask, || progress.asking_owner(OWNER_HAS))?;
     progress.working();
     match answer {
         Answer::Filled(filled) => Ok(filled),
@@ -856,6 +927,15 @@ struct TotpArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlanArgs {
+    items: Vec<String>,
+    hours: Option<u64>,
+    purpose: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ApiArgs {
     item: String,
     method: String,
@@ -1005,6 +1085,33 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": { "item": item, "purpose": purpose, "request_id": request_id },
                 "required": ["item", "purpose", "request_id"],
+            },
+        },
+        {
+            "name": "plan",
+            "description": "Ask the owner once for a whole piece of work or for work that comes \
+                            back, instead of at each use. Until the time is over you can look and \
+                            log in with these items without asking. Changes through call_api \
+                            still ask. The owner has 12 hours to answer",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "description": "The refs that find gives. Only what the work needs",
+                    },
+                    "hours": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "As long as the work takes. Leave it out for work without \
+                                        an end: then it lasts until the owner stops it",
+                    },
+                    "purpose": purpose,
+                    "request_id": request_id,
+                },
+                "required": ["items", "purpose", "request_id"],
             },
         },
         {

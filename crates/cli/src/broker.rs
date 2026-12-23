@@ -25,7 +25,7 @@ use vault_core::{
 };
 
 use crate::{
-    home::{Home, UseRecord},
+    home::{Home, SavedPlan, UseRecord},
     now,
     reference::{pick, Field, Reference, SCHEME},
     wire::{self, Answer, Ask, Call, Filled, Found, FoundItem, PasskeyUse, Waiting, What},
@@ -37,8 +37,6 @@ use crate::{
 const FRESH: u64 = 15;
 /// After this long without the server, nothing is handed out.
 const OFFLINE: u64 = 15 * 60;
-/// Longest time that one approval can last.
-pub const LONGEST_GRANT: u64 = 8 * 60 * 60;
 const MOST_WAITING: usize = 10;
 const IDLE: u64 = 60 * 60;
 /// A code that runs out sooner than this is not worth handing out.
@@ -59,6 +57,7 @@ struct Broker {
 }
 
 struct Agent {
+    home: Home,
     login: AgentLogin,
     state: Mutex<State>,
 }
@@ -71,8 +70,8 @@ struct State {
     /// When the server was last asked, and when it last answered.
     asked: u64,
     answered: u64,
-    /// Until when an item may be used without asking the owner again.
-    grants: HashMap<Uuid, u64>,
+    /// What may be used without asking the owner again. The same as on disk.
+    plans: Vec<SavedPlan>,
     /// Items whose login just began, and until when it can have a code.
     logins: HashMap<Uuid, u64>,
 }
@@ -87,7 +86,7 @@ struct Held {
 }
 
 impl Held {
-    fn found(&self, id: Uuid, reference: String) -> FoundItem {
+    fn found(&self, id: Uuid, reference: String, asks: bool) -> FoundItem {
         FoundItem {
             id,
             reference: format!("{SCHEME}{reference}"),
@@ -95,7 +94,7 @@ impl Held {
             username: self.username.clone(),
             urls: self.urls.clone(),
             fields: self.fields.clone(),
-            asks: self.shared.usage == Use::Ask,
+            asks,
             browser: self.shared.browser,
             passkeys: self.passkeys.clone(),
         }
@@ -196,7 +195,8 @@ impl Broker {
                 agent.refresh(FRESH)?;
                 let held = agent.pick(&item)?;
                 let id = held.shared.item;
-                Ok(Answer::Item(held.found(id, id.to_string())))
+                let asks = !agent.needs_approval(&[id], What::Use).is_empty();
+                Ok(Answer::Item(held.found(id, id.to_string(), asks)))
             }
             Ask::Find {
                 ticket,
@@ -221,7 +221,7 @@ impl Broker {
                     items: Vec::new(),
                     purpose,
                     command,
-                    passkey: None,
+                    ..Request::default()
                 };
                 self.fill(&agent, &references, request, wait, what, on_asking)
                     .map(Answer::Filled)
@@ -243,6 +243,43 @@ impl Broker {
             } => self
                 .sign_passkey(about, &client_data, &allow, on_asking)
                 .map(Answer::Signed),
+            Ask::Plan {
+                ticket,
+                items,
+                lasts,
+                purpose,
+                wait,
+            } => {
+                let agent = self.agent(&ticket)?;
+                agent.refresh(FRESH)?;
+                let held = items
+                    .iter()
+                    .map(|item| Ok(agent.pick(item)?.shared.item))
+                    .collect::<Result<Vec<_>>>()?;
+                let request = Request {
+                    items: held,
+                    purpose,
+                    command: "nothing yet".into(),
+                    plan: Some(lasts),
+                    ..Request::default()
+                };
+                let decision = self.wait_for_owner(&agent, &request, wait, on_asking)?;
+                let plan = decision.plan.ok_or("the owner did not allow the plan")?;
+                Ok(Answer::Planned(plan.until))
+            }
+            Ask::StopPlans { agent, item } => {
+                let goes_on = |id: &Uuid| item.is_some_and(|item| item != *id);
+                let agents = lock(&self.agents);
+                match agents.values().find(|one| one.login.account == agent) {
+                    Some(known) => known.narrow_plans(&mut lock(&known.state), goes_on)?,
+                    None => {
+                        let mut plans = self.home.plans(agent);
+                        narrow(&mut plans, goes_on);
+                        self.home.save_plans(agent, &plans)?;
+                    }
+                }
+                Ok(Answer::Done)
+            }
             Ask::Waiting => {
                 let waiting = lock(&self.waiting);
                 let open = waiting.iter().filter(|(_, one)| one.decision.is_none());
@@ -261,7 +298,19 @@ impl Broker {
                     .get_mut(&request)
                     .ok_or("the agent is no longer waiting")?;
                 // Fails unless the owner's key made it, for this request.
-                one.decision = Some(one.agent.login.decision(request, &sealed)?);
+                let decision = one.agent.login.decision(request, &sealed)?;
+                if one.decision.is_some() {
+                    return Err("it was answered already".into());
+                }
+                // Before the owner hears that it worked.
+                if let Some(plan) = decision.plan.clone().filter(|_| decision.allow) {
+                    one.agent.keep_plan(SavedPlan {
+                        request,
+                        sealed,
+                        plan,
+                    })?;
+                }
+                one.decision = Some(decision);
                 self.answered.notify_all();
                 Ok(Answer::Done)
             }
@@ -275,14 +324,33 @@ impl Broker {
             return Ok(agent.clone());
         }
         let login = self.home.agent(&ticket)?;
+        let state = State {
+            plans: self.saved_plans(&login),
+            ..State::default()
+        };
         let mut agents = lock(&self.agents);
         let agent = agents.entry(id).or_insert_with(|| {
             Arc::new(Agent {
+                home: self.home.clone(),
                 login,
-                state: Mutex::default(),
+                state: Mutex::new(state),
             })
         });
         Ok(agent.clone())
+    }
+
+    /// Only what the owner sealed counts. The file can take items away from it,
+    /// but not add any.
+    fn saved_plans(&self, login: &AgentLogin) -> Vec<SavedPlan> {
+        let saved = self.home.plans(login.account);
+        let checked = saved.into_iter().filter_map(|mut one| {
+            let decision = login.decision(one.request, &one.sealed).ok()?;
+            let mut plan = decision.plan.filter(|_| decision.allow)?;
+            plan.items.retain(|item| one.plan.items.contains(item));
+            one.plan = plan;
+            Some(one)
+        });
+        checked.collect()
     }
 
     fn fill(
@@ -328,6 +396,7 @@ impl Broker {
         };
         if !approved.is_empty() && what != What::LoginCode {
             request.items = approved.iter().copied().collect();
+            request.change = what == What::Change;
             self.wait_for_owner(agent, &request, wait, on_asking)?;
             // The owner may have changed their mind about sharing meanwhile.
             agent.refresh(0)?;
@@ -383,6 +452,7 @@ impl Broker {
             purpose: about.purpose,
             command: about.command,
             passkey: Some(passkey.clone()),
+            ..Request::default()
         };
         self.wait_for_owner(&agent, &request, about.wait, on_asking)?;
         agent.refresh(0)?;
@@ -424,7 +494,7 @@ impl Broker {
             items: vec![id],
             purpose: about.purpose,
             command: about.command,
-            passkey: None,
+            ..Request::default()
         };
         if !approved.is_empty() && !agent.is_logging_in(id) {
             self.wait_for_owner(&agent, &request, about.wait, on_asking)?;
@@ -453,7 +523,7 @@ impl Broker {
         request: &Request,
         wait: u64,
         mut on_asking: impl FnMut() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<Decision> {
         let id = Uuid::new_v4();
         let sealed = agent.login.ask(id, request)?;
         let mut waiting = lock(&self.waiting);
@@ -477,7 +547,7 @@ impl Broker {
         let end = Instant::now() + Duration::from_secs(wait);
         let mut waiting = lock(&self.waiting);
         let decision = loop {
-            if let Some(decision) = waiting.get(&id).and_then(|one| one.decision) {
+            if let Some(decision) = waiting.get_mut(&id).and_then(|one| one.decision.take()) {
                 break Some(decision);
             }
             let left = end.saturating_duration_since(Instant::now());
@@ -495,15 +565,7 @@ impl Broker {
         match decision {
             None => Err(wire::NO_ANSWER.into()),
             Some(Decision { allow: false, .. }) => Err(wire::SAID_NO.into()),
-            Some(Decision { seconds, .. }) => {
-                let until = now() + seconds.min(LONGEST_GRANT);
-                let mut state = lock(&agent.state);
-                if seconds > 0 {
-                    let grants = request.items.iter().map(|item| (*item, until));
-                    state.grants.extend(grants);
-                }
-                Ok(())
-            }
+            Some(decision) => Ok(decision),
         }
     }
 
@@ -534,12 +596,19 @@ impl Broker {
     }
 
     fn is_idle(&self) -> bool {
-        let time = now();
-        let granted = |agent: &Arc<Agent>| lock(&agent.state).grants.values().any(|&u| u > time);
-        time.saturating_sub(*lock(&self.last_use)) > IDLE
-            && lock(&self.waiting).is_empty()
-            && !lock(&self.agents).values().any(granted)
+        now().saturating_sub(*lock(&self.last_use)) > IDLE && lock(&self.waiting).is_empty()
     }
+}
+
+/// Takes items out of plans, and says whether there were any.
+fn narrow(plans: &mut Vec<SavedPlan>, goes_on: impl Fn(&Uuid) -> bool) -> bool {
+    let count = |plans: &[SavedPlan]| plans.iter().map(|one| one.plan.items.len()).sum::<usize>();
+    let before = count(plans);
+    for one in plans.iter_mut() {
+        one.plan.items.retain(&goes_on);
+    }
+    plans.retain(|one| !one.plan.items.is_empty());
+    count(plans) != before
 }
 
 fn passkeys(item: &Item) -> &[Passkey] {
@@ -572,7 +641,7 @@ impl Agent {
                     state.answered = time;
                     state.seq = Some(shared.seq);
                     if let Some(items) = shared.items {
-                        self.take(&mut state, items);
+                        self.take(&mut state, items)?;
                     }
                 }
                 Err(error) if error.is_logged_out() => {
@@ -590,9 +659,10 @@ impl Agent {
         Ok(())
     }
 
-    fn take(&self, state: &mut State, items: Vec<SharedItem>) {
+    fn take(&self, state: &mut State, items: Vec<SharedItem>) -> Result<()> {
         let old = std::mem::take(&mut state.items);
         let total = items.len();
+        let shared: HashSet<_> = items.iter().map(|one| one.item).collect();
         state.items = items
             .into_iter()
             .filter_map(|shared| {
@@ -606,8 +676,8 @@ impl Agent {
             })
             .collect();
         state.damaged = total - state.items.len();
-        let State { grants, items, .. } = state;
-        grants.retain(|id, _| items.contains_key(id));
+        // An item that is shared again later is not allowed by an old yes.
+        self.narrow_plans(state, |id| shared.contains(id))
     }
 
     fn hold(&self, shared: SharedItem) -> Option<Held> {
@@ -685,7 +755,10 @@ impl Agent {
                     true => held.name.clone(),
                     false => held.shared.item.to_string(),
                 };
-                held.found(Uuid::nil(), reference)
+                let asks = !self
+                    .needs_approval(&[held.shared.item], What::Use)
+                    .is_empty();
+                held.found(Uuid::nil(), reference, asks)
             })
             .collect();
         Found {
@@ -713,16 +786,41 @@ impl Agent {
         }
     }
 
+    /// Keeps what the owner allowed for longer than once.
+    fn keep_plan(&self, plan: SavedPlan) -> Result<()> {
+        let mut state = lock(&self.state);
+        state.plans.retain(|one| one.plan.holds(now()));
+        state.plans.push(plan);
+        self.home.save_plans(self.login.account, &state.plans)
+    }
+
+    /// Ends the plans for all items but those that go on.
+    fn narrow_plans(&self, state: &mut State, goes_on: impl Fn(&Uuid) -> bool) -> Result<()> {
+        match narrow(&mut state.plans, goes_on) {
+            true => self.home.save_plans(self.login.account, &state.plans),
+            false => Ok(()),
+        }
+    }
+
     fn needs_approval(&self, ids: &[Uuid], what: What) -> HashSet<Uuid> {
         let state = lock(&self.state);
         let time = now();
+        // Sharing with --auto does not cover a change that an agent elsewhere
+        // makes, and neither does a yes to a look.
+        let change = what == What::Change;
+        let auto = |id: &Uuid| {
+            let held = state.items.get(id);
+            !change && held.is_some_and(|held| held.shared.usage == Use::Auto)
+        };
+        let planned = |id: &Uuid| {
+            let mut plans = state.plans.iter().map(|one| &one.plan);
+            plans.any(|plan| {
+                plan.holds(time) && plan.items.contains(id) && (plan.changes || !change)
+            })
+        };
         ids.iter()
             .copied()
-            .filter(|id| {
-                let asks = |held: &Arc<Held>| what == What::Change || held.shared.usage == Use::Ask;
-                state.items.get(id).is_none_or(asks)
-                    && state.grants.get(id).is_none_or(|until| *until <= time)
-            })
+            .filter(|id| !auto(id) && !planned(id))
             .collect()
     }
 

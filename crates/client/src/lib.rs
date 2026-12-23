@@ -5,7 +5,7 @@ mod agent;
 mod http;
 mod person;
 
-pub use agent::{AgentLogin, Decision, Request};
+pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
 pub use http::{connections, Api};
 pub use person::{Agent, Entry, Session, Vault};
 

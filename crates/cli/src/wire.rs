@@ -11,6 +11,7 @@ use interprocess::local_socket::{prelude::*, Name, Stream};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use uuid::Uuid;
 use vault_api::Blob;
+use vault_client::Lasts;
 use vault_core::passkey::{Registration, Signed};
 
 use crate::{
@@ -102,6 +103,21 @@ pub enum Ask {
         /// Those that the site would take. When empty, any for the site.
         allow: Vec<String>,
     },
+    /// One approval for a whole piece of work.
+    Plan {
+        ticket: String,
+        items: Vec<String>,
+        lasts: Lasts,
+        purpose: String,
+        /// How many seconds to wait for the owner.
+        wait: u64,
+    },
+    /// Ends what the owner allowed an agent for longer than once.
+    StopPlans {
+        agent: Uuid,
+        /// Only for this item. Without it, for all.
+        item: Option<Uuid>,
+    },
     /// Requests that wait for the owner.
     Waiting,
     Decide {
@@ -114,6 +130,8 @@ pub enum Ask {
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Item(FoundItem),
+    /// Until when it lasts, unless it is until the owner stops it.
+    Planned(Option<u64>),
     NewPasskey(Registration),
     Signed(Signed),
     Found(Found),
@@ -152,6 +170,7 @@ pub struct FoundItem {
     pub urls: Vec<String>,
     pub fields: Vec<Field>,
     /// The owner is asked before each use.
+    /// Whether the owner has to approve the next use.
     pub asks: bool,
     /// Whether the agent can log in with it in a browser of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

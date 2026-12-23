@@ -76,14 +76,48 @@ pub struct Request {
     /// One that the agent made and wants the owner to keep in the item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkey: Option<Passkey>,
+    /// It would change something, not only look.
+    #[serde(default)]
+    pub change: bool,
+    /// It wants to use the items as often as it needs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Lasts>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lasts {
+    Seconds(u64),
+    /// Until the owner stops it.
+    Always,
 }
 
 /// The owner's answer to a request, sealed for the agent it is about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub allow: bool,
-    /// How long the same items may be used without asking again.
-    pub seconds: u64,
+    /// What may go on without asking again. Without it, the yes is for once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
+}
+
+/// What the owner allowed for longer than once. It says everything itself, so
+/// that it can be kept and checked again later.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    pub items: Vec<Uuid>,
+    /// Unix time in seconds. Without it, until the owner stops it.
+    pub until: Option<u64>,
+    /// Whether it also covers changes that an agent elsewhere makes.
+    pub changes: bool,
+    pub purpose: String,
+}
+
+impl Plan {
+    /// Whether it still holds at this time.
+    pub fn holds(&self, now: u64) -> bool {
+        self.until.is_none_or(|until| until > now)
+    }
 }
 
 pub(crate) fn request_context(request: Uuid, agent: Uuid) -> Vec<u8> {
