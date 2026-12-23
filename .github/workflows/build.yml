@@ -26,19 +26,24 @@ jobs:
           - { os: ubuntu-22.04, name: linux-x64 }
           - { os: windows-latest, name: windows-x64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
-      - run: cargo build --release --locked --bin hv --bin vault-server
+      - name: Install what the window needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+      - run: cargo build --release --locked --bin hv --bin vault-server --bin home-vault
       - uses: actions/upload-artifact@v4
         with:
           name: home-vault-${{ matrix.name }}
           path: |
             target/release/hv
             target/release/hv.exe
+            target/release/home-vault
+            target/release/home-vault.exe
             target/release/vault-server
             target/release/vault-server.exe
             LICENSE

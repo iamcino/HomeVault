@@ -16,6 +16,8 @@ Home Vault is under the [PolyForm Shield License 1.0.0](LICENSE). This page answ
 
 Where the licence alone would not allow the second point, the licensor grants it here as an additional permission.
 
+The app contains [Cino UI](https://github.com/iamcino/Cino-UI), which has a noncommercial licence of its own. Its licensor is the same, and allows using it as part of Home Vault for everything that Home Vault may be used for. On its own, Cino UI stays under its own licence.
+
 ## Ask first
 
 - Selling copies, or including Home Vault in a device or package that you sell.
@@ -39,6 +41,8 @@ Home Vault dùng [giấy phép PolyForm Shield 1.0.0](LICENSE). Trang này trả
   - khách biết rằng bản thân Home Vault là miễn phí.
 - Viết bài, làm video về Home Vault, có quảng cáo hay không.
 - Làm công cụ kết nối với Home Vault mà không thay thế nó.
+
+App có chứa [Cino UI](https://github.com/iamcino/Cino-UI), vốn có giấy phép phi thương mại riêng. Cả hai cùng một chủ, và chủ sở hữu cho phép dùng Cino UI như một phần của Home Vault cho mọi việc mà Home Vault được phép. Khi tách riêng, Cino UI vẫn theo giấy phép của nó.
 
 ## Cần hỏi trước
 

@@ -1,0 +1,112 @@
+import { Theme, Lang, TextField, PillButton, LinkText, NoticeStrip, NoticeKind } from "@cino-ui";
+import { State, Stage } from "state.slint";
+import { SecretField, Labelled } from "parts.slint";
+
+// Before the vault is open: log in, make an account, or unlock.
+export component Welcome {
+    in-out property <bool> registering;
+    property <bool> locked: State.stage == Stage.locked;
+    in-out property <string> server;
+    in-out property <string> name;
+    property <string> invite;
+    property <string> password;
+    property <string> again;
+
+    function send() {
+        if (!State.busy) {
+            State.busy = true;
+            State.error = "";
+            if (root.locked) {
+                State.unlock(root.password);
+            } else if (root.registering) {
+                State.register(root.server, root.invite, root.name, root.password, root.again);
+            } else {
+                State.login(root.server, root.name, root.password);
+            }
+        }
+    }
+    property <Stage> stage: State.stage;
+    // What was typed must not wait here for the next person.
+    changed stage => { root.password = ""; root.again = ""; root.invite = ""; }
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: 340px;
+                spacing: Theme.sp-4;
+                HorizontalLayout {
+                    alignment: center;
+                    Image { width: 64px; height: 64px; source: @image-url("logo.svg"); }
+                }
+                VerticalLayout {
+                    spacing: Theme.sp-1;
+                    Text {
+                        text: root.locked ? Lang.t("Kho đang khóa", "Your vault is locked")
+                            : root.registering ? Lang.t("Tạo tài khoản", "Create an account")
+                            : Lang.t("Đăng nhập Home Vault", "Log in to Home Vault");
+                        horizontal-alignment: center;
+                        font-size: Theme.fs-page;
+                        font-weight: 600;
+                        color: Theme.label;
+                    }
+                    Text {
+                        text: root.locked ? State.account + " · " + State.server
+                            : Lang.t("Dữ liệu nằm trên máy chủ của bạn", "Your data stays on your own server");
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        font-size: Theme.fs-sub;
+                        color: Theme.label2;
+                    }
+                }
+                if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+                if !root.locked: Labelled {
+                    label: Lang.t("Địa chỉ máy chủ", "Server address");
+                    TextField { label: Lang.t("Địa chỉ máy chủ", "Server address"); placeholder: "vault.example.com"; text <=> root.server; accepted => { root.send(); } }
+                }
+                if !root.locked && root.registering: Labelled {
+                    label: Lang.t("Mã mời", "Invite code");
+                    TextField { label: Lang.t("Mã mời", "Invite code"); text <=> root.invite; accepted => { root.send(); } }
+                }
+                if !root.locked: Labelled {
+                    label: Lang.t("Tên tài khoản", "Account name");
+                    TextField { label: Lang.t("Tên tài khoản", "Account name"); text <=> root.name; accepted => { root.send(); } }
+                }
+                Labelled {
+                    label: Lang.t("Mật khẩu chính", "Master password");
+                    secret := SecretField {
+                        label: Lang.t("Mật khẩu chính", "Master password");
+                        text <=> root.password;
+                        accepted => { root.send(); }
+                        init => { if (root.locked) { self.focus-input(); } }
+                    }
+                }
+                if !root.locked && root.registering: Labelled {
+                    label: Lang.t("Nhập lại mật khẩu chính", "Master password again");
+                    SecretField { label: Lang.t("Nhập lại mật khẩu chính", "Master password again"); text <=> root.again; accepted => { root.send(); } }
+                }
+                PillButton {
+                    text: root.locked ? Lang.t("Mở khóa", "Unlock")
+                        : root.registering ? Lang.t("Tạo tài khoản", "Create account")
+                        : Lang.t("Đăng nhập", "Log in");
+                    primary: true;
+                    loading: State.busy;
+                    clicked => { root.send(); }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    LinkText {
+                        text: root.locked ? Lang.t("Dùng tài khoản khác", "Use another account")
+                            : root.registering ? Lang.t("Đã có tài khoản", "I have an account")
+                            : Lang.t("Tạo tài khoản mới", "Create a new account");
+                        clicked => {
+                            State.error = "";
+                            if (root.locked) { State.logout(); } else { root.registering = !root.registering; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

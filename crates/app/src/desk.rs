@@ -1,0 +1,965 @@
+//! What the app does, apart from showing it. Everything that can take a while
+//! happens here, away from the window.
+
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use vault_api::{GivenShare, Use};
+use vault_cli::{
+    approve::{self, Reply},
+    device_name,
+    home::Home,
+    now,
+    prompt::plain,
+    reference::Field,
+    wire::{self, Answer, Ask},
+};
+use vault_client::{Agent, Entry, Lasts, Request, Session, Vault};
+use vault_core::{
+    generator,
+    item::{Item, Kind, Login, Secret},
+    totp::Totp,
+};
+
+type Result<T> = vault_cli::Result<T>;
+
+/// How long a copied secret stays in the clipboard.
+const CLIPBOARD: Duration = Duration::from_secs(30);
+/// How often changes from other devices are fetched.
+const FRESH: Duration = Duration::from_secs(60);
+const SHORTEST_PASSWORD: usize = 12;
+
+pub enum Cmd {
+    Start,
+    Login {
+        server: String,
+        name: String,
+        password: String,
+    },
+    Register {
+        server: String,
+        invite: String,
+        name: String,
+        password: String,
+        again: String,
+    },
+    Unlock(String),
+    Lock,
+    Logout,
+    LockAfter(u32),
+    /// Someone is there.
+    Touch,
+    /// Once a second.
+    Tick,
+    Refresh,
+    Search(String),
+    Select(String),
+    Copy(String),
+    Reveal(String),
+    /// Opens the form, for the chosen item or a new one.
+    Edit {
+        new: bool,
+    },
+    Generate,
+    Save(Draft),
+    Delete,
+    Share {
+        agent: String,
+        how: Sharing,
+        browser: bool,
+    },
+    AddAgent(String),
+    Answer {
+        request: String,
+        reply: String,
+        /// Not needed for a no.
+        password: String,
+    },
+    Stop {
+        agent: String,
+        item: String,
+    },
+    CopyText(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sharing {
+    No,
+    Ask,
+    Auto,
+}
+
+/// What the window has to show.
+#[derive(Debug)]
+pub enum Update {
+    All(Box<View>),
+    Code(Code),
+    Form(Draft),
+    Password(String),
+    /// Shown once and stored nowhere.
+    Recovery(String),
+    Ticket {
+        agent: String,
+        ticket: String,
+    },
+    /// What was asked for is done, so its form can close.
+    Done(Text),
+    Failed(Text),
+}
+
+/// Vietnamese and English.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Text(pub String, pub String);
+
+fn text(vi: &str, en: &str) -> Text {
+    Text(vi.into(), en.into())
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stage {
+    #[default]
+    LoggedOut,
+    Locked,
+    Open,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct View {
+    pub stage: Stage,
+    pub server: String,
+    pub account: String,
+    pub lock_after: u32,
+    pub total: usize,
+    pub items: Vec<Row>,
+    pub detail: Option<Detail>,
+    pub agents: Vec<AgentRow>,
+    pub waiting: Vec<WaitingRow>,
+    pub plans: Vec<PlanRow>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detail {
+    pub row: Row,
+    pub fields: Vec<FieldRow>,
+    pub shares: Vec<ShareRow>,
+    pub passkeys: Vec<String>,
+    pub code: Option<Code>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldRow {
+    pub key: String,
+    pub label: Text,
+    /// Empty while a secret is hidden.
+    pub value: String,
+    pub secret: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Code {
+    pub value: String,
+    pub seconds: u64,
+    pub period: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShareRow {
+    pub agent: String,
+    pub name: String,
+    pub how: Sharing,
+    pub browser: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentRow {
+    pub name: String,
+    pub items: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaitingRow {
+    pub request: String,
+    pub agent: String,
+    pub items: Vec<String>,
+    pub command: String,
+    pub purpose: String,
+    pub change: bool,
+    pub passkey: bool,
+    /// For how long, when it asks for a whole piece of work.
+    pub plan: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanRow {
+    pub agent: String,
+    pub agent_name: String,
+    pub item: String,
+    pub item_name: String,
+    pub lasts: Text,
+    pub changes: bool,
+}
+
+/// What the form for an item holds. Without an id it is a new one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Draft {
+    pub id: String,
+    pub login: bool,
+    pub name: String,
+    pub username: String,
+    pub password: String,
+    pub totp: String,
+    pub url: String,
+    pub notes: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    /// In minutes. 0 means never.
+    lock_after: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { lock_after: 15 }
+    }
+}
+
+pub trait Clipboard {
+    fn set(&mut self, text: &str) -> Result<()>;
+    /// Only if nothing else was copied since.
+    fn clear(&mut self, text: &str);
+}
+
+pub struct Desk {
+    home: Home,
+    clipboard: Box<dyn Clipboard>,
+    settings: Settings,
+    session: Option<Session>,
+    open: Option<Open>,
+    copied: Option<(Secret, Instant)>,
+    last_use: Instant,
+}
+
+struct Open {
+    vault: Vault,
+    entries: Vec<Entry>,
+    agents: Vec<Agent>,
+    shares: Vec<GivenShare>,
+    waiting: Vec<(Uuid, Uuid, Request)>,
+    /// Requests known so far, also those that could not be read.
+    seen: Vec<Uuid>,
+    query: String,
+    chosen: Option<Uuid>,
+    revealed: Vec<Field>,
+    fetched: Instant,
+}
+
+impl Desk {
+    pub fn new(home: Home, clipboard: Box<dyn Clipboard>) -> Self {
+        let settings = std::fs::read(home.path("app.json"));
+        let settings = settings.map(|file| serde_json::from_slice(&file).unwrap_or_default());
+        Self {
+            session: home.session().ok(),
+            home,
+            clipboard,
+            settings: settings.unwrap_or_default(),
+            open: None,
+            copied: None,
+            last_use: Instant::now(),
+        }
+    }
+
+    pub fn handle(&mut self, cmd: Cmd) -> Vec<Update> {
+        if matches!(cmd, Cmd::Tick) {
+            return self.tick();
+        }
+        self.last_use = Instant::now();
+        let quiet = matches!(
+            cmd,
+            Cmd::Touch | Cmd::Copy(_) | Cmd::CopyText(_) | Cmd::Generate
+        );
+        let mut updates = match self.run(cmd) {
+            Ok(updates) => updates,
+            Err(error) => vec![Update::Failed(explain(&*error))],
+        };
+        if !quiet {
+            // First, so that what comes after finds the window up to date.
+            updates.insert(0, self.view());
+        }
+        updates
+    }
+
+    fn run(&mut self, cmd: Cmd) -> Result<Vec<Update>> {
+        match cmd {
+            Cmd::Start | Cmd::Touch | Cmd::Tick => {}
+            Cmd::Login {
+                server,
+                name,
+                password,
+            } => {
+                let session =
+                    Session::login(&address(&server), name.trim(), &password, &device_name())?;
+                self.home.save_session(&session)?;
+                self.open(session, &password)?;
+            }
+            Cmd::Register {
+                server,
+                invite,
+                name,
+                password,
+                again,
+            } => {
+                if password.chars().count() < SHORTEST_PASSWORD {
+                    return Err("use at least 12 characters. A few random words work well".into());
+                }
+                if password != again {
+                    return Err("the two passwords are different".into());
+                }
+                let (session, code) = Session::register(
+                    &address(&server),
+                    invite.trim(),
+                    name.trim(),
+                    &password,
+                    &device_name(),
+                )?;
+                let code = Update::Recovery(code.to_text().to_string());
+                // Whatever fails from here on, the code has to be seen.
+                let opened = self
+                    .home
+                    .save_session(&session)
+                    .and_then(|()| self.open(session, &password));
+                let failed = opened.err().map(|error| Update::Failed(explain(&*error)));
+                return Ok([code].into_iter().chain(failed).collect());
+            }
+            Cmd::Unlock(password) => {
+                let session = self.session.clone().ok_or("this device is not logged in")?;
+                self.open(session, &password)?;
+            }
+            Cmd::Lock => self.open = None,
+            Cmd::Logout => {
+                let session = self.session.take().ok_or("this device is not logged in")?;
+                self.open = None;
+                let told = session.logout();
+                self.home.forget_session()?;
+                told.map_err(|_| "logged out here, but the server did not hear it")?;
+            }
+            Cmd::LockAfter(minutes) => {
+                self.settings.lock_after = minutes;
+                let settings = serde_json::to_vec(&self.settings)?;
+                std::fs::write(self.home.path("app.json"), settings)?;
+            }
+            Cmd::Refresh => self.opened()?.fetch()?,
+            Cmd::Search(query) => self.opened()?.query = query,
+            Cmd::Select(id) => {
+                let open = self.opened()?;
+                open.chosen = id.parse().ok();
+                open.revealed.clear();
+            }
+            Cmd::Copy(key) => {
+                let entry = self.opened()?.chosen()?;
+                let field = field(&key)?;
+                let value = field.of(&entry.item).ok_or("this field is empty")?;
+                let value = match field {
+                    Field::Totp => Totp::parse(value)?.code(now()).0,
+                    _ => value.to_owned(),
+                };
+                self.copy(value)?;
+                return Ok(vec![copied()]);
+            }
+            Cmd::CopyText(value) => {
+                self.copy(value)?;
+                return Ok(vec![copied()]);
+            }
+            Cmd::Reveal(key) => {
+                let field = field(&key)?;
+                let revealed = &mut self.opened()?.revealed;
+                match revealed.iter().position(|one| *one == field) {
+                    Some(at) => drop(revealed.remove(at)),
+                    None => revealed.push(field),
+                }
+            }
+            Cmd::Edit { new } => {
+                let draft = match new {
+                    true => Draft {
+                        login: true,
+                        ..Draft::default()
+                    },
+                    false => draft(self.opened()?.chosen()?),
+                };
+                return Ok(vec![Update::Form(draft)]);
+            }
+            Cmd::Generate => {
+                let password = generator::password(&Default::default())?;
+                return Ok(vec![Update::Password(password.to_string())]);
+            }
+            Cmd::Save(draft) => {
+                self.opened()?.save(draft)?;
+                return Ok(vec![Update::Done(text("Đã lưu", "Saved"))]);
+            }
+            Cmd::Delete => {
+                let open = self.opened()?;
+                open.vault.delete(open.chosen()?)?;
+                open.chosen = None;
+                open.fetch()?;
+                return Ok(vec![Update::Done(text("Đã xóa", "Deleted"))]);
+            }
+            Cmd::Share {
+                agent,
+                how,
+                browser,
+            } => {
+                let home = self.home.clone();
+                self.opened()?.share(&home, &agent, how, browser)?;
+            }
+            Cmd::AddAgent(name) => {
+                let name = name.trim();
+                if name.is_empty() {
+                    return Err("give the agent a name".into());
+                }
+                let home = self.home.clone();
+                let server = self.session.as_ref().map(|one| one.server.clone());
+                let open = self.opened()?;
+                let code = open.vault.add_agent(name)?;
+                let server = server.ok_or("this device is not logged in")?;
+                let (agent, ticket) = approve::set_up_agent(&home, &server, &code)?;
+                open.fetch()?;
+                return Ok(vec![Update::Ticket {
+                    agent,
+                    ticket: ticket.to_string(),
+                }]);
+            }
+            Cmd::Answer {
+                request,
+                reply,
+                password,
+            } => return self.answer(&request, &reply, &password),
+            Cmd::Stop { agent, item } => {
+                approve::stop(&self.home, agent.parse()?, Some(item.parse()?))?;
+                let done = text("Đã thu hồi quyền", "Taken back");
+                return Ok(vec![Update::Done(done)]);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    fn open(&mut self, session: Session, password: &str) -> Result<()> {
+        let vault = session.unlock(password)?;
+        self.session = Some(session);
+        let mut open = Open {
+            vault,
+            entries: Vec::new(),
+            agents: Vec::new(),
+            shares: Vec::new(),
+            waiting: Vec::new(),
+            seen: Vec::new(),
+            query: String::new(),
+            chosen: None,
+            revealed: Vec::new(),
+            fetched: Instant::now(),
+        };
+        open.fetch()?;
+        open.look_for_requests(&self.home)?;
+        self.open = Some(open);
+        Ok(())
+    }
+
+    fn opened(&mut self) -> Result<&mut Open> {
+        self.open
+            .as_mut()
+            .ok_or_else(|| "the vault is locked".into())
+    }
+
+    fn copy(&mut self, value: String) -> Result<()> {
+        self.clipboard.set(&value)?;
+        self.copied = Some((value.into(), Instant::now()));
+        Ok(())
+    }
+
+    /// A program on this computer could press the button, so a yes needs the
+    /// master password even while the vault is open.
+    fn answer(&mut self, request: &str, reply: &str, password: &str) -> Result<Vec<Update>> {
+        let session = self.session.clone();
+        let home = self.home.clone();
+        let open = self.opened()?;
+        let id: Uuid = request.parse()?;
+        let gone = "the agent is no longer waiting";
+        let at = open
+            .waiting
+            .iter()
+            .position(|one| one.0 == id)
+            .ok_or(gone)?;
+        let (_, account, request) = open.waiting[at].clone();
+        let reply = Reply::parse(reply, request.plan)?;
+        if reply != Reply::No {
+            session
+                .ok_or("this device is not logged in")?
+                .unlock(password)?;
+        }
+        let agent = open.agents.iter().find(|one| one.account == account);
+        let passkey = request.passkey.is_some();
+        approve::answer(&home, &open.vault, agent.ok_or(gone)?, id, request, reply)?;
+        open.waiting.remove(at);
+        if passkey {
+            open.fetch()?;
+        }
+        Ok(vec![Update::Done(match reply {
+            Reply::No => text("Đã từ chối", "Refused"),
+            _ => text("Đã cho phép", "Allowed"),
+        })])
+    }
+
+    fn tick(&mut self) -> Vec<Update> {
+        if let Some((value, _)) = self.copied.take_if(|(_, at)| at.elapsed() > CLIPBOARD) {
+            self.clipboard.clear(value.as_str());
+        }
+        let limit = Duration::from_secs(u64::from(self.settings.lock_after) * 60);
+        if self.open.is_some() && !limit.is_zero() && self.last_use.elapsed() > limit {
+            self.open = None;
+            return vec![self.view()];
+        }
+        let Some(open) = &mut self.open else {
+            return Vec::new();
+        };
+        // Trouble with either is no reason to disturb anyone: it is tried again.
+        let mut changed = open.look_for_requests(&self.home).unwrap_or_default();
+        if open.fetched.elapsed() > FRESH {
+            open.fetched = Instant::now();
+            changed |= open.fetch().is_ok();
+        }
+        if changed {
+            return vec![self.view()];
+        }
+        let code = open.chosen().ok().and_then(|entry| code(&entry.item));
+        code.map(Update::Code).into_iter().collect()
+    }
+
+    fn view(&self) -> Update {
+        let mut view = View {
+            lock_after: self.settings.lock_after,
+            ..View::default()
+        };
+        if let Some(session) = &self.session {
+            view.stage = Stage::Locked;
+            view.server = session.server.clone();
+            view.account = session.name.clone();
+        }
+        if let Some(open) = &self.open {
+            view.stage = Stage::Open;
+            open.show(&self.home, &mut view);
+        }
+        Update::All(Box::new(view))
+    }
+}
+
+impl Open {
+    fn fetch(&mut self) -> Result<()> {
+        let mut entries = self.vault.items()?;
+        entries.sort_by_cached_key(|entry| entry.item.name.to_lowercase());
+        self.agents = self.vault.agents()?;
+        self.shares = self.vault.shares()?;
+        self.entries = entries;
+        self.fetched = Instant::now();
+        Ok(())
+    }
+
+    fn chosen(&self) -> Result<&Entry> {
+        let entry = self.entries.iter().find(|one| Some(one.id) == self.chosen);
+        entry.ok_or_else(|| "choose an item first".into())
+    }
+
+    fn save(&mut self, draft: Draft) -> Result<()> {
+        if draft.name.trim().is_empty() {
+            return Err("give the item a name".into());
+        }
+        if draft.login && !draft.totp.trim().is_empty() {
+            Totp::parse(draft.totp.trim()).map_err(|_| "this is not a one-time code setup")?;
+        }
+        match draft.id.parse::<Uuid>() {
+            Err(_) => {
+                let mut item = Item::default();
+                if draft.login {
+                    item.kind = Kind::Login(Login::default());
+                }
+                fill(&mut item, draft);
+                self.chosen = Some(self.vault.add(item)?.id);
+            }
+            Ok(id) => {
+                let known = self.entries.iter_mut().find(|entry| entry.id == id);
+                let entry = known.ok_or("the item is gone")?;
+                let before = entry.item.clone();
+                fill(&mut entry.item, draft);
+                if let Err(error) = self.vault.update(entry) {
+                    entry.item = before;
+                    return Err(error.into());
+                }
+            }
+        }
+        self.revealed.clear();
+        self.fetch()
+    }
+
+    fn share(&mut self, home: &Home, agent: &str, how: Sharing, browser: bool) -> Result<()> {
+        let account: Uuid = agent.parse()?;
+        let at = self.agents.iter().position(|one| one.account == account);
+        let at = at.ok_or("the agent is gone")?;
+        let usage = match how {
+            Sharing::Ask => Use::Ask,
+            Sharing::Auto => Use::Auto,
+            Sharing::No => {
+                self.chosen()?;
+                let chosen = self.chosen;
+                let entry = self.entries.iter_mut().find(|one| Some(one.id) == chosen);
+                let entry = entry.ok_or("the item is gone")?;
+                approve::unshare(home, &self.vault, entry, &self.agents[at])?;
+                return self.fetch();
+            }
+        };
+        let entry = self.chosen()?;
+        // A time limit set with `hv share --for` stays.
+        let given = self.given(entry.id, account);
+        let expires = given.and_then(|share| share.expires);
+        self.vault
+            .share(entry, &self.agents[at], usage, browser, expires)?;
+        self.fetch()
+    }
+
+    fn given(&self, item: Uuid, agent: Uuid) -> Option<&GivenShare> {
+        let mut shares = self.shares.iter();
+        shares.find(|share| share.item == item && share.to == agent)
+    }
+
+    /// Says whether anything changed.
+    fn look_for_requests(&mut self, home: &Home) -> Result<bool> {
+        let waiting = match wire::ask_running(home, Ask::Waiting)? {
+            Some(Answer::Waiting(waiting)) => waiting,
+            _ => Vec::new(),
+        };
+        let mut seen: Vec<_> = waiting.iter().map(|one| one.request).collect();
+        seen.sort();
+        if seen == self.seen {
+            return Ok(false);
+        }
+        self.seen = seen;
+        if waiting
+            .iter()
+            .any(|one| !self.agents.iter().any(|agent| agent.account == one.agent))
+        {
+            self.fetch()?;
+        }
+        // Those that people already see stay where they are.
+        self.waiting
+            .retain(|known| waiting.iter().any(|one| one.request == known.0));
+        for one in waiting {
+            // One that cannot be read is not from an agent of this vault.
+            let agent = self.agents.iter().find(|known| known.account == one.agent);
+            let request = agent.and_then(|agent| {
+                self.vault
+                    .read_request(agent, one.request, &one.sealed)
+                    .ok()
+            });
+            if let Some(request) = request {
+                if self.waiting.iter().all(|known| known.0 != one.request) {
+                    self.waiting.push((one.request, one.agent, request));
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn show(&self, home: &Home, view: &mut View) {
+        let words: Vec<_> = self
+            .query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        view.total = self.entries.len();
+        view.items = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                let text = [entry.item.name.as_str(), about(&entry.item)]
+                    .into_iter()
+                    .chain(entry.item.urls.iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .to_lowercase();
+                words.iter().all(|word| text.contains(word))
+            })
+            .map(row)
+            .collect();
+        view.detail = self.chosen().ok().map(|entry| self.detail(entry));
+        let names: HashMap<_, _> = self
+            .entries
+            .iter()
+            .map(|entry| (entry.id, plain(&entry.item.name)))
+            .collect();
+        let name = |id: &Uuid| names.get(id).cloned().unwrap_or_else(|| "?".into());
+        view.agents = self
+            .agents
+            .iter()
+            .map(|agent| AgentRow {
+                name: plain(&agent.name),
+                items: self
+                    .shares
+                    .iter()
+                    .filter(|share| share.to == agent.account)
+                    .map(|share| name(&share.item))
+                    .collect(),
+            })
+            .collect();
+        let agent = |id: &Uuid| {
+            let known = self.agents.iter().find(|agent| agent.account == *id);
+            known.map_or_else(|| "?".into(), |agent| plain(&agent.name))
+        };
+        view.waiting = self
+            .waiting
+            .iter()
+            .map(|(id, account, request)| WaitingRow {
+                request: id.to_string(),
+                agent: agent(account),
+                items: request.items.iter().map(name).collect(),
+                command: match &request.passkey {
+                    Some(passkey) => {
+                        format!("{}, {}", plain(&passkey.rp_id), plain(&passkey.user_name))
+                    }
+                    None if request.plan.is_some() => String::new(),
+                    None => plain(&request.command),
+                },
+                purpose: plain(&request.purpose),
+                change: request.change,
+                passkey: request.passkey.is_some(),
+                plan: request.plan.map(lasting),
+            })
+            .collect();
+        for one in &self.agents {
+            for saved in home.plans(one.account) {
+                let plan = saved.plan;
+                if !plan.holds(now()) {
+                    continue;
+                }
+                let lasts = plan.until.map_or(Lasts::Always, |until| {
+                    Lasts::Seconds(until.saturating_sub(now()))
+                });
+                view.plans.extend(plan.items.iter().map(|item| PlanRow {
+                    agent: one.account.to_string(),
+                    agent_name: plain(&one.name),
+                    item: item.to_string(),
+                    item_name: name(item),
+                    lasts: lasting(lasts),
+                    changes: plan.changes,
+                }));
+            }
+        }
+    }
+
+    fn detail(&self, entry: &Entry) -> Detail {
+        let fields = Field::filled(&entry.item)
+            .into_iter()
+            .filter(|field| *field != Field::Totp)
+            .map(|field| {
+                // Notes are long, and people look at them to read them.
+                let secret = field.is_secret() && field != Field::Notes;
+                let value = field.of(&entry.item).unwrap_or_default();
+                FieldRow {
+                    key: field.name().into(),
+                    label: label(field),
+                    value: match secret && !self.revealed.contains(&field) {
+                        true => String::new(),
+                        false => value.into(),
+                    },
+                    secret,
+                }
+            })
+            .collect();
+        let shares = self.agents.iter().map(|agent| {
+            let given = self.given(entry.id, agent.account);
+            ShareRow {
+                agent: agent.account.to_string(),
+                name: plain(&agent.name),
+                how: match given.map(|share| share.usage) {
+                    None => Sharing::No,
+                    Some(Use::Ask) => Sharing::Ask,
+                    Some(Use::Auto) => Sharing::Auto,
+                },
+                browser: given.is_some_and(|share| share.browser),
+            }
+        });
+        let passkeys = match &entry.item.kind {
+            Kind::Login(login) => login.passkeys.iter().map(|one| plain(&one.rp_id)).collect(),
+            _ => Vec::new(),
+        };
+        Detail {
+            row: row(entry),
+            fields,
+            shares: shares.collect(),
+            passkeys,
+            code: code(&entry.item),
+        }
+    }
+}
+
+fn copied() -> Update {
+    Update::Done(text(
+        "Đã sao chép. Tự xóa sau 30 giây",
+        "Copied. Cleared in 30 seconds",
+    ))
+}
+
+fn row(entry: &Entry) -> Row {
+    Row {
+        id: entry.id.to_string(),
+        name: plain(&entry.item.name),
+        about: plain(about(&entry.item)),
+    }
+}
+
+fn about(item: &Item) -> &str {
+    match &item.kind {
+        Kind::Login(login) if !login.username.is_empty() => &login.username,
+        Kind::Card(card) => &card.holder,
+        _ => item.urls.first().map_or("", String::as_str),
+    }
+}
+
+fn code(item: &Item) -> Option<Code> {
+    let totp = Totp::parse(Field::Totp.of(item)?).ok()?;
+    let time = now();
+    Some(Code {
+        value: totp.code(time).0,
+        seconds: totp.period() - time % totp.period(),
+        period: totp.period(),
+    })
+}
+
+fn draft(entry: &Entry) -> Draft {
+    let item = &entry.item;
+    let mut draft = Draft {
+        id: entry.id.to_string(),
+        name: item.name.clone(),
+        url: item.urls.first().cloned().unwrap_or_default(),
+        notes: item.notes.clone(),
+        ..Draft::default()
+    };
+    if let Kind::Login(login) = &item.kind {
+        draft.login = true;
+        draft.username = login.username.clone();
+        draft.password = login.password.as_str().into();
+        draft.totp = login.totp.as_str().into();
+    }
+    draft
+}
+
+/// Leaves alone what the form does not show.
+fn fill(item: &mut Item, draft: Draft) {
+    item.name = draft.name.trim().into();
+    item.notes = draft.notes;
+    let url = draft.url.trim();
+    match (item.urls.is_empty(), url.is_empty()) {
+        (true, true) => {}
+        (true, false) => item.urls.push(url.into()),
+        (false, true) => drop(item.urls.remove(0)),
+        (false, false) => item.urls[0] = url.into(),
+    }
+    if let Kind::Login(login) = &mut item.kind {
+        login.username = draft.username;
+        login.password = draft.password.into();
+        login.totp = draft.totp.trim().to_owned().into();
+    }
+}
+
+fn field(key: &str) -> Result<Field> {
+    let reference: vault_cli::reference::Reference = format!("hv://x/{key}").parse()?;
+    Ok(reference.field)
+}
+
+fn label(field: Field) -> Text {
+    match field {
+        Field::Username => text("Tên đăng nhập", "User name"),
+        Field::Password => text("Mật khẩu", "Password"),
+        Field::Totp => text("Mã một lần", "One-time code"),
+        Field::Url => text("Trang web", "Website"),
+        Field::Notes => text("Ghi chú", "Notes"),
+        Field::Holder => text("Chủ thẻ", "Cardholder"),
+        Field::Number => text("Số thẻ", "Card number"),
+        Field::ExpiryMonth => text("Tháng hết hạn", "Expiry month"),
+        Field::ExpiryYear => text("Năm hết hạn", "Expiry year"),
+        Field::Code => text("Mã bảo mật", "Security code"),
+    }
+}
+
+fn lasting(lasts: Lasts) -> Text {
+    let Lasts::Seconds(seconds) = lasts else {
+        return text("tới khi bạn thu hồi", "until you take it back");
+    };
+    let (count, vi, en) = match seconds / 3600 {
+        0 => (seconds.div_ceil(60), "phút", "minutes"),
+        hours @ 1..48 => (hours, "giờ", "hours"),
+        hours => (hours / 24, "ngày", "days"),
+    };
+    Text(format!("{count} {vi}"), format!("{count} {en}"))
+}
+
+/// People type a name, not an address.
+fn address(server: &str) -> String {
+    let server = server.trim().trim_end_matches('/');
+    match server.contains("://") {
+        true => server.into(),
+        false => format!("https://{server}"),
+    }
+}
+
+/// The parts below speak English only. These are the messages that people
+/// are likely to see.
+fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
+    let en = error.to_string();
+    let known = [
+        ("the master password is wrong", "Mật khẩu chính không đúng"),
+        ("the server cannot be reached", "Không kết nối được máy chủ"),
+        (
+            "use at least 12 characters",
+            "Dùng ít nhất 12 ký tự. Vài từ ngẫu nhiên là tốt",
+        ),
+        (
+            "the two passwords are different",
+            "Hai mật khẩu không giống nhau",
+        ),
+        (
+            "logged out here, but",
+            "Đã đăng xuất ở đây, nhưng máy chủ chưa nhận được",
+        ),
+        ("the vault is locked", "Kho đang khóa"),
+        (
+            "this device is not logged in",
+            "Thiết bị này chưa đăng nhập",
+        ),
+        ("give the item a name", "Hãy đặt tên cho mục này"),
+        ("give the agent a name", "Hãy đặt tên cho agent"),
+        (
+            "this is not a one-time code setup",
+            "Mã thiết lập 2FA không đúng",
+        ),
+        ("the agent is no longer waiting", "Agent không còn chờ nữa"),
+        ("the item is gone", "Mục này không còn nữa"),
+        (
+            "is not a time",
+            "Thời gian không đúng. Ví dụ: 30m, 8h, 90d hoặc always",
+        ),
+    ];
+    let vi = known.iter().find(|(part, _)| en.contains(part));
+    let vi = vi.map_or(en.as_str(), |(_, vi)| vi).to_owned();
+    let mut letters = en.chars();
+    let first = letters.next().map(|one| one.to_uppercase().to_string());
+    Text(vi, first.unwrap_or_default() + letters.as_str())
+}

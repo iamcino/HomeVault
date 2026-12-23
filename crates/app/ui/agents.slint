@@ -1,0 +1,152 @@
+import {
+    Theme, Lang, Fluent, Icon, Page, PageHeader, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
+    EmptyState, GlassSurface, NoticeStrip, NoticeKind,
+} from "@cino-ui";
+import { State, WaitingRow } from "state.slint";
+import { SecretField, Labelled } from "parts.slint";
+
+component Request {
+    in property <WaitingRow> asked;
+    property <int> how: 0;
+    property <string> own;
+    property <string> password;
+    // The next request can take the place of one that is gone. A yes that was
+    // meant for that one must not count for it.
+    property <string> request: root.asked.request;
+    changed request => {
+        root.password = "";
+        root.how = 0;
+        root.own = "";
+    }
+    property <[string]> replies: [root.asked.plan ? "yes" : "once", "30m", "8h", "7d", "30d", "always"];
+
+    function allow() {
+        State.busy = true;
+        State.answer(root.asked.request, root.how < 6 ? root.replies[root.how] : root.own, root.password);
+        root.password = "";
+    }
+
+    GlassSurface {
+        VerticalLayout {
+            padding: Theme.sp-4;
+            spacing: Theme.sp-3;
+            VerticalLayout {
+                spacing: Theme.sp-1;
+                Text {
+                    text: root.asked.passkey ? Lang.t(root.asked.agent + " muốn lưu passkey mới vào " + root.asked.items, root.asked.agent + " wants to save a new passkey in " + root.asked.items)
+                        : root.asked.plan ? Lang.t(root.asked.agent + " muốn dùng " + root.asked.items + " nhiều lần", root.asked.agent + " wants to use " + root.asked.items + " as often as it needs")
+                        : Lang.t(root.asked.agent + " muốn dùng " + root.asked.items, root.asked.agent + " wants to use " + root.asked.items);
+                    font-size: Theme.fs-body;
+                    font-weight: 600;
+                    color: Theme.label;
+                    wrap: word-wrap;
+                }
+                if root.asked.purpose != "": Text {
+                    text: Lang.t("Lý do agent đưa ra: ", "The agent says: ") + root.asked.purpose;
+                    font-size: Theme.fs-body;
+                    color: Theme.label;
+                    wrap: word-wrap;
+                }
+                if root.asked.command != "": Text {
+                    text: Lang.t("Việc sẽ làm: ", "What it does: ") + root.asked.command;
+                    font-size: Theme.fs-sub;
+                    color: Theme.label2;
+                    wrap: word-wrap;
+                }
+                if root.asked.plan: Text {
+                    text: Lang.t("Thời hạn xin: " + root.asked.lasts.vi + ". Chỉ xem và đăng nhập, thay đổi qua cổng vẫn hỏi.", "Asks for: " + root.asked.lasts.en + ". To look and to log in. Changes through the gateway still ask.");
+                    font-size: Theme.fs-sub;
+                    color: Theme.label2;
+                    wrap: word-wrap;
+                }
+            }
+            if root.asked.change: NoticeStrip {
+                kind: NoticeKind.warning;
+                text: Lang.t("Việc này thay đổi dữ liệu. Nếu cho lâu hơn một lần, mọi thay đổi với mục này đều được phép.", "This changes something. Allowed for longer than once, it covers every change with this item.");
+            }
+            HorizontalLayout {
+                spacing: Theme.sp-3;
+                if !root.asked.passkey: Labelled {
+                    label: Lang.t("Cho phép", "Allow");
+                    ComboBox {
+                        min-width: 170px;
+                        label: Lang.t("Cho phép trong bao lâu", "How long to allow it");
+                        current-index <=> root.how;
+                        model: [
+                            root.asked.plan ? Lang.t("Đúng như đề nghị", "As it asks") : Lang.t("Một lần", "Once"),
+                            Lang.t("30 phút", "30 minutes"),
+                            Lang.t("8 giờ", "8 hours"),
+                            Lang.t("7 ngày", "7 days"),
+                            Lang.t("30 ngày", "30 days"),
+                            Lang.t("Tới khi thu hồi", "Until taken back"),
+                            Lang.t("Tự nhập", "Another time"),
+                        ];
+                    }
+                    if root.how == 6: TextField { min-width: 90px; label: Lang.t("Thời gian", "Time"); placeholder: "45m, 12h, 90d"; text <=> root.own; }
+                }
+                Labelled {
+                    horizontal-stretch: 1;
+                    label: Lang.t("Mật khẩu chính", "Master password");
+                    SecretField { label: Lang.t("Mật khẩu chính để cho phép", "Master password to allow it"); text <=> root.password; accepted => { root.allow(); } }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.sp-2;
+                PillButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(root.asked.request, "no", ""); } }
+                PillButton { text: Lang.t("Cho phép", "Allow"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.allow(); } }
+            }
+        }
+    }
+}
+
+export component Agents {
+    // The window gives the size, so that it can decide what fits.
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    callback add();
+    VerticalLayout {
+        PageHeader {
+            title: "Agent";
+            description: Lang.t("Claude, Muse và các AI khác dùng mục bạn chia sẻ, mà không thấy mật khẩu trong trò chuyện.", "Claude, Muse and other AIs use what you share, without seeing passwords in the chat.");
+            PillButton { text: Lang.t("Thêm agent", "Add agent"); clicked => { root.add(); } }
+        }
+        Page {
+            top-inset: Theme.sp-2;
+            entrance: false;
+            if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+            for row in State.waiting: Request { asked: row; }
+            if State.plans.length > 0: GroupBox {
+                title: Lang.t("Đang được phép trên máy này", "Allowed on this computer");
+                for plan[at] in State.plans: VerticalLayout {
+                    if at > 0: RowSeparator { }
+                    Row {
+                        title: plan.agent-name + " · " + plan.item-name;
+                        subtitle: Lang.t("Còn hiệu lực: " + plan.lasts.vi, "Lasts: " + plan.lasts.en)
+                            + (plan.changes ? Lang.t(", kể cả thay đổi", ", also changes") : "");
+                        PillButton { text: Lang.t("Thu hồi", "Take back"); clicked => { State.stop(plan.agent, plan.item); } }
+                    }
+                }
+            }
+            if State.agents.length > 0: GroupBox {
+                title: Lang.t("Agent của bạn", "Your agents");
+                for agent[at] in State.agents: VerticalLayout {
+                    if at > 0: RowSeparator { }
+                    Row {
+                        title: agent.name;
+                        subtitle: agent.items != "" ? agent.items : Lang.t("Chưa được chia sẻ mục nào", "Nothing is shared with it yet");
+                    }
+                }
+            }
+            if State.agents.length == 0: EmptyState {
+                icon: Fluent.apps;
+                title: Lang.t("Chưa có agent nào", "No agents yet");
+                body: Lang.t("Thêm một agent, rồi mở một mục để chọn agent nào được dùng.", "Add an agent, then open an item to choose who may use it.");
+            }
+        }
+    }
+}

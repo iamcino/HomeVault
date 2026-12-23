@@ -187,6 +187,11 @@ impl Vault {
         Ok(entry)
     }
 
+    /// Saves a changed item. Fails when it was changed elsewhere meanwhile.
+    pub fn update(&self, entry: &mut Entry) -> Result<()> {
+        self.save(entry, None)
+    }
+
     pub fn delete(&self, entry: &Entry) -> Result<()> {
         let path = format!("/api/items/{}?base={}", entry.id, entry.revision);
         self.api.tell(Method::DELETE, &path, &())

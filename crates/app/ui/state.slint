@@ -1,0 +1,93 @@
+// What Rust shows and hears. Each text comes in Vietnamese and English.
+
+export enum Stage { logged-out, locked, open }
+export enum Sharing { no, ask, auto }
+
+export struct Words { vi: string, en: string }
+export struct ItemRow { id: string, name: string, about: string, initial: string }
+export struct FieldRow { key: string, label: Words, value: string, secret: bool }
+export struct ShareRow { agent: string, name: string, how: Sharing, browser: bool }
+export struct AgentRow { name: string, items: string }
+export struct WaitingRow {
+    request: string,
+    agent: string,
+    items: string,
+    command: string,
+    purpose: string,
+    change: bool,
+    passkey: bool,
+    plan: bool,
+    lasts: Words,
+}
+export struct PlanRow {
+    agent: string,
+    agent-name: string,
+    item: string,
+    item-name: string,
+    lasts: Words,
+    changes: bool,
+}
+export struct Draft {
+    id: string,
+    login: bool,
+    name: string,
+    username: string,
+    password: string,
+    totp: string,
+    url: string,
+    notes: string,
+}
+
+export global State {
+    in-out property <Stage> stage;
+    in property <string> server;
+    in property <string> account;
+    in-out property <int> lock-after;
+    in property <int> total;
+    in property <[ItemRow]> items;
+    in-out property <bool> has-detail;
+    in property <ItemRow> detail;
+    in property <[FieldRow]> fields;
+    in property <[ShareRow]> shares;
+    in property <string> passkeys;
+    in-out property <bool> has-code;
+    in property <string> code;
+    in property <int> code-seconds;
+    in property <int> code-period: 30;
+    in property <[AgentRow]> agents;
+    in property <[WaitingRow]> waiting;
+    in property <[PlanRow]> plans;
+
+    // Something was sent off, and its answer is not there yet.
+    in-out property <bool> busy;
+    in-out property <string> error;
+    in-out property <string> toast;
+    in-out property <bool> toast-shown;
+    in-out property <string> recovery;
+    in-out property <string> ticket;
+    in-out property <string> ticket-agent;
+    in-out property <bool> form-open;
+    in-out property <Draft> draft;
+
+    callback login(server: string, name: string, password: string);
+    callback register(server: string, invite: string, name: string, password: string, again: string);
+    callback unlock(password: string);
+    callback lock();
+    callback logout();
+    callback set-lock-after(minutes: int);
+    callback touch();
+    callback refresh();
+    callback search(query: string);
+    callback select(id: string);
+    callback copy(key: string);
+    callback copy-text(text: string);
+    callback reveal(key: string);
+    callback edit(new: bool);
+    callback generate();
+    callback save(draft: Draft);
+    callback delete();
+    callback share(agent: string, how: Sharing, browser: bool);
+    callback add-agent(name: string);
+    callback answer(request: string, reply: string, password: string);
+    callback stop(agent: string, item: string);
+}
