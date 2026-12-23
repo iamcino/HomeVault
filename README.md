@@ -76,6 +76,8 @@ python3 extension/pack.py
 
 Sau khi cài, trang thiết lập tự mở để bạn đăng nhập hoặc tạo tài khoản bằng mã mời. Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hỏi passkey, Home Vault hiện cửa sổ riêng để bạn chọn, và "Dùng cách khác" trả lại cho trình duyệt.
 
+Bấm biểu tượng Home Vault trên thanh công cụ rồi chọn "Mở kho" để xem, tìm, thêm, sửa và xóa mục, thêm agent và chọn mục nào agent được dùng. Mã cài agent dán vào `hv agent join` trên máy chạy agent. Yêu cầu của agent vẫn được duyệt trên máy chạy `hv`, chưa duyệt được từ trang này.
+
 - Mục chỉ được đưa ra ở đúng trang đã lưu, gồm các trang con cùng tên miền. Trang nhúng từ nơi khác không nhận được gì.
 - Kho tự khóa sau 15 phút không dùng và khi thoát trình duyệt. "Luôn mở khóa trên máy này" giữ kho mở cho tới khi bạn tắt đi. Khi đó ai dùng được trình duyệt này đều mở được kho.
 - Muốn trình duyệt không giữ kho, ghép extension với app `home-vault` trên cùng máy: chọn "Không có server" khi thiết lập, rồi dán mã trong Cài đặt của app. Extension khi đó chỉ hỏi app.

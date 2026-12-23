@@ -3,7 +3,7 @@
 const act = {
   press(document, { words }) {
     const buttons = [...document.querySelectorAll("button")];
-    const button = buttons.find((one) => one.textContent.includes(words) && !one.disabled);
+    const button = buttons.find((one) => `${one.textContent} ${one.ariaLabel}`.includes(words) && !one.disabled);
     button?.click();
     return !!button;
   },
@@ -19,6 +19,11 @@ const act = {
 chrome.runtime.onMessage.addListener((message, _, reply) => {
   const asks = message?.testAsks;
   if (!asks) return false;
+  if (asks.act === "open") {
+    chrome.tabs.create({ url: asks.page, active: false });
+    reply(true);
+    return false;
+  }
   const view = chrome.extension.getViews().find((one) => one.location.pathname === `/${asks.page}`);
   reply(view ? act[asks.act](view.document, asks) : null);
   return false;

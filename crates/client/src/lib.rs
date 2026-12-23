@@ -2,12 +2,15 @@
 //! opening vaults with the keys that never leave the device.
 
 mod agent;
+mod edit;
 mod http;
+pub mod manage;
 mod person;
 pub mod site;
 mod transport;
 
 pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
+pub use edit::{about, Draft, Field};
 pub use http::Api;
 pub use person::{Agent, Entry, Session, Vault};
 #[cfg(not(target_arch = "wasm32"))]

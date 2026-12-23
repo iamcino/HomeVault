@@ -248,6 +248,12 @@ const fromOwnWindows = {
     await server.lock();
     return {};
   },
+  manage: async ({ ask: call }) => {
+    const { by, state } = await status();
+    if (by !== "server" || state !== "open") throw new Away(state);
+    return server.manage(call);
+  },
+  account: () => server.account(),
   settings: () => server.settings(),
   change: async ({ wanted }) => {
     await server.change(wanted);

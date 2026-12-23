@@ -181,6 +181,20 @@ export async function logout() {
   await forgetHere();
 }
 
+/** For the extension's own page, which may see and change everything. */
+export async function manage(call) {
+  const { answer, changed } = JSON.parse(await run("manage", JSON.stringify(call)));
+  await chrome.storage.session.set({ used: Date.now() });
+  if (changed) await refresh();
+  return answer;
+}
+
+/** Whose vault it is. */
+export async function account() {
+  const { server, name } = JSON.parse(await store.get("session"));
+  return { server, name };
+}
+
 export async function ask(call) {
   const { answer, changed, in_use, copy } = JSON.parse(await run("ask", JSON.stringify(call)));
   if (in_use) await chrome.storage.session.set({ used: Date.now() });

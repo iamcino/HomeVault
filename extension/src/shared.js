@@ -71,6 +71,13 @@ globalThis.homeVault = (() => {
   function trouble({ failed, kind, state }) {
     const known = { password: "wrongPassword", network: "offline", logged_out: "loggedOut" }[kind];
     if (known) return text(known);
+    const said = {
+      "the item was changed on another device": "changedElsewhere",
+      "this is not a one-time code setup": "badTotp",
+      "give the item a name": "noName",
+      "give the agent a name": "noName",
+    }[failed];
+    if (said) return text(said);
     if (failed !== undefined) return text("failed", failed);
     const states = { missing: "noHost", unknown: "unknown", closed: "closed", locked: "locked", unpaired: "unpaired" };
     return states[state] ? text(states[state]) : "";

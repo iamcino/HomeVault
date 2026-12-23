@@ -154,6 +154,18 @@ class Test:
         self.in_page("Passkey")
         assert self.out() == 'done "right"', self.out()
 
+    def vault_page(self):
+        self.driver.get(self.site)
+        self.until("the test's part", lambda: self.ask("vault.html", "open"))
+        self.press("vault.html", "Add item")
+        for label, value in {"Name": "Router", "User name": "admin", "Password": "hunter2"}.items():
+            self.until(label, lambda: self.ask("vault.html", "fill", label=label, value=value))
+        self.press("vault.html", "Save")
+        self.press("vault.html", "Show")
+        self.until("the password", lambda: "hunter2" in self.ask("vault.html", "text"))
+        self.press("vault.html", "Agents")
+        self.until("agents", lambda: "No agents yet" in self.ask("vault.html", "text"))
+
     def rests(self):
         """Firefox stops the extension when it has nothing to do."""
         self.driver.get("about:blank")
@@ -178,11 +190,12 @@ def main():
             test.fill_login("/")
             test.fill_login("/strict")
             test.passkeys()
+            test.vault_page()
             test.rests()
         except Exception:
             shown = "return [...document.querySelector('home-vault')?.shadowRoot.querySelectorAll('.all > *') ?? []].map(one => one.outerHTML)"
             print(driver.current_url, driver.execute_script(shown), file=sys.stderr)
-            for page in ("setup.html", "confirm.html"):
+            for page in ("setup.html", "confirm.html", "vault.html"):
                 print(page, test.ask(page, "text"), file=sys.stderr)
             raise
         finally:
