@@ -14,6 +14,7 @@ The owner's computer runs an MCP server (streamable HTTP, address ends in `/mcp`
 | `find` | `query`, `skip` | Items you may use: `ref`, name, user name, addresses, fields, whether the owner `asks`, and whether you may log in with it in your `browser` |
 | `call_api` | `item`, `method`, `url`, `headers`, `body`, `auth`, `purpose`, `request_id` | The service's answer, with the secret filled in on the way out |
 | `totp` | `item`, `purpose`, `request_id` | A one-time code that you may type |
+| `plan` | `items`, `hours`, `purpose`, `request_id` | One approval for a whole piece of work |
 | `status` | `request_id` | The state or result of an earlier request |
 
 `auth` says how the service wants the secret: `bearer` (default), `basic`, or `header:NAME`. The host of `url` must be an address saved in the item.
@@ -26,7 +27,16 @@ The owner's computer runs an MCP server (streamable HTTP, address ends in `/mcp`
 4. If the answer has `"status": "pending"`, call `status` with the same `request_id`: every 10 seconds in the first minute, then every 30 seconds. If you cannot stay that long, save the `request_id` and check again from a scheduled job. A result can be picked up for one hour.
 5. If it is waiting for the owner, tell them to run `hv approve`, and what they will see there: `about` has the item, the action and your purpose.
 
-The owner approves every call that changes something (POST, PUT, PATCH, DELETE), unless they allowed you more for a while.
+## Ask once, not each time
+
+When the work needs an item more than once, or comes back every day, call `plan` first with everything it needs. Until the time is over you can look things up and log in with these items without asking.
+
+- Name only what the work needs, for no longer than it takes. At most 720 hours, which is 30 days.
+- The owner has 12 hours to answer, so for work at night ask in the evening.
+- If you find out later that you need another item, make a second plan with only that item.
+- `find` shows `"asks": false` for what you may use now. A plan can end early: then you get `pending` again.
+
+Calls through `call_api` that change something (POST, PUT, PATCH, DELETE) are approved each time, also with a plan, unless the owner allowed changes for a while. In a browser nobody stops you, so before you buy, delete, send or change a security setting there, show the owner exactly what you will do and wait for a yes.
 
 ## Log in to a website
 
@@ -68,7 +78,7 @@ A passkey works only while the script runs. If a site asks again later, run the 
 
 ## Status
 
-`done` has the result. `pending` means ask again. `denied` (the owner said no), `expired` (no answer in 10 minutes) and `failed` (see `reason`) are final.
+`done` has the result. `pending` means ask again. `denied` (the owner said no), `expired` (no answer in time) and `failed` (see `reason`) are final.
 
 ## When something goes wrong
 

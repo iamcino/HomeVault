@@ -79,6 +79,8 @@ enum Command {
     Unshare { item: String, agent: String },
     /// Answer agents that are waiting for permission on this machine
     Approve(owner::Approve),
+    /// Show the plans that you allowed agents on this machine, or end them
+    Plans(owner::Plans),
     /// Show what agents used on this machine
     Log,
     /// Serve this machine's agents that run elsewhere, over MCP
@@ -150,6 +152,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Share(args) => owner.share(args),
         Command::Unshare { item, agent } => owner.unshare(&item, &agent),
         Command::Approve(args) => owner.approve(args),
+        Command::Plans(args) => owner.plans(args),
         Command::Log => owner.log(),
         Command::Gateway(args) => gateway::run(owner.home, args),
         Command::Guide { .. }

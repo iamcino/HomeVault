@@ -76,14 +76,29 @@ pub struct Request {
     /// One that the agent made and wants the owner to keep in the item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passkey: Option<Passkey>,
+    /// For how many seconds it wants to use the items as often as it needs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<u64>,
 }
 
 /// The owner's answer to a request, sealed for the agent it is about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub allow: bool,
     /// How long the same items may be used without asking again.
     pub seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<Plan>,
+}
+
+/// What the owner allowed for a whole piece of work. It says everything itself,
+/// so that it can be kept and checked again later.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    pub items: Vec<Uuid>,
+    /// Unix time in seconds.
+    pub until: u64,
+    pub purpose: String,
 }
 
 pub(crate) fn request_context(request: Uuid, agent: Uuid) -> Vec<u8> {

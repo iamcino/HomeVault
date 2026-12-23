@@ -196,8 +196,8 @@ const LOST: &str = "the gateway was restarted while it worked on this. Check at 
                     whether it worked, and only if it did not, ask again with a new request_id";
 
 impl Progress {
-    pub fn asking_owner(&self) {
-        let until = now() + OWNER_HAS;
+    pub fn asking_owner(&self, seconds: u64) {
+        let until = now() + seconds;
         self.set(State::AskingOwner { until });
     }
 
@@ -259,7 +259,7 @@ mod tests {
             let work = move |progress: &Progress| {
                 progress.sending()?;
                 count.fetch_add(1, Ordering::SeqCst);
-                progress.asking_owner();
+                progress.asking_owner(OWNER_HAS);
                 thread::sleep(Duration::from_millis(takes));
                 Ok(json!("done"))
             };

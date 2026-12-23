@@ -702,7 +702,7 @@ fn the_gateway_speaks_both_generations_of_mcp() {
     assert_eq!(gateway.post(&muse, &[], &ready).0, 202);
     let old = [("mcp-protocol-version", "2025-06-18")];
     let (_, list) = gateway.post(&muse, &old, &body("tools/list", json!({})));
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 5);
     assert!(list["result"]["resultType"].is_null());
 
     let new = [
@@ -729,6 +729,103 @@ fn the_gateway_speaks_both_generations_of_mcp() {
         .output()
         .unwrap();
     assert!(!out.status.success() && stderr(&out).contains("only listens on this machine"));
+}
+
+#[test]
+fn one_approval_can_cover_a_whole_piece_of_work() {
+    let world = World::new();
+    let (service, count) = echo(&world);
+    let muse = world.agent("muse");
+    let other = world.agent("other");
+    world.owner(&["add", "Api", "--url", &service], &["key-of-the-api"]);
+    world.owner(&["share", "Api", "muse"], &[]);
+    world.owner(&["share", "GitHub", "muse"], &[]);
+    world.owner(&["share", "Api", "other"], &[]);
+    let gateway = Gateway::start(&world);
+    let ask_as = |ticket: &str, method: &str| {
+        let arguments = json!({
+            "item": "Api", "method": method, "url": format!("{service}/things"),
+            "purpose": "weekly report", "request_id": Uuid::new_v4().to_string(),
+        });
+        gateway.call(ticket, "call_api", arguments)["status"].clone()
+    };
+    let ask = |method: &str| ask_as(&muse, method);
+    let plan = |id: &str, hours: u64| {
+        let arguments = json!({
+            "items": ["Api"], "hours": hours, "purpose": "weekly report", "request_id": id,
+        });
+        gateway.call(&muse, "plan", arguments)
+    };
+
+    assert_eq!(plan("too-long", 721)["status"], "failed");
+    let pending = plan("plan-number-1", 48);
+    assert_eq!(pending["about"]["items"], json!(["Api"]), "{pending}");
+    assert!(pending["expires_in_seconds"].as_u64().unwrap() > 40_000);
+    // Longer than the agent asked for is a mistake, so hv asks again.
+    let mut child = world.hv(&["approve", "--password-stdin"]);
+    let child = child.stdin(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = child.stdout(Stdio::piped()).spawn().unwrap();
+    let answers = format!("{PASSWORD}\n30d\nyes\n");
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(answers.as_bytes()).unwrap();
+    let asked = stderr(&child.wait_with_output().unwrap());
+    assert!(asked.contains("as often as it needs"), "{asked}");
+    assert!(
+        asked.contains("for 2 days") && asked.contains("longer than"),
+        "{asked}"
+    );
+    let done = gateway.call(&muse, "status", json!({ "request_id": "plan-number-1" }));
+    assert_eq!(done["status"], "done", "{done}");
+
+    let found = gateway.call(&muse, "find", json!({}));
+    let asks = |name: &str| {
+        let items = found["items"].as_array().unwrap();
+        items.iter().find(|item| item["name"] == name).unwrap()["asks"].clone()
+    };
+    assert_eq!((asks("Api"), asks("GitHub")), (json!(false), json!(true)));
+    assert_eq!(ask("GET"), "done");
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(ask_as(&other, "GET"), "pending", "a plan is for one agent");
+    world.approve("no");
+    assert_eq!(ask("DELETE"), "pending", "a change still asks");
+    world.approve("no");
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+
+    // It outlives the broker, unless someone changed what the owner allowed.
+    assert!(world.owner(&["plans"], &[]).contains("weekly report"));
+    let _ = world.hv(&["broker", "--stop"]).output();
+    assert_eq!(ask("GET"), "done");
+    world.owner(&["plans", "--stop", "muse"], &[]);
+    assert!(world.owner(&["plans"], &[]).contains("No agent has a plan"));
+    assert_eq!(ask("GET"), "pending");
+    // Neither does a yes to a look allow a change.
+    world.approve("5m");
+    assert_eq!(ask("GET"), "done");
+    assert_eq!(ask("DELETE"), "pending");
+}
+
+#[test]
+fn a_plan_that_someone_changed_does_not_count() {
+    let world = World::new();
+    let (service, _) = echo(&world);
+    let muse = world.agent("muse");
+    world.owner(&["add", "Api", "--url", &service], &["key-of-the-api"]);
+    world.owner(&["share", "Api", "muse"], &[]);
+    let gateway = Gateway::start(&world);
+    let plan = json!({ "items": ["Api"], "hours": 1, "purpose": "x", "request_id": "request-1" });
+    gateway.call(&muse, "plan", plan);
+    world.approve("yes");
+    let status = json!({ "request_id": "request-1" });
+    assert_eq!(gateway.call(&muse, "status", status)["status"], "done");
+
+    let _ = world.hv(&["broker", "--stop"]).output();
+    let file = fs::read_dir(world.folder.join("plans")).unwrap().next();
+    let file = file.unwrap().unwrap().path();
+    let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    saved[0]["request"] = json!(Uuid::new_v4());
+    fs::write(&file, saved.to_string()).unwrap();
+    let found = gateway.call(&muse, "find", json!({}));
+    assert_eq!(found["items"][0]["asks"], true, "{found}");
 }
 
 #[test]

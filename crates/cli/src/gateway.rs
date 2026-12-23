@@ -20,9 +20,11 @@ use url::Url;
 use vault_core::code::{Code, Purpose};
 
 use crate::{
+    broker::LONGEST_PLAN,
     home::Home,
     jobs::{Jobs, Progress, OWNER_HAS},
     mask::Mask,
+    now,
     prompt::plain,
     reference::{Field, Reference},
     wire::{self, Answer, Ask, FoundItem, PasskeyUse, What},
@@ -35,13 +37,16 @@ const MODERN: [&str; 1] = ["2026-07-28"];
 const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
+/// A plan is often made before the owner is awake.
+const PLAN_WAITS: u64 = 12 * 60 * 60;
+
 const LOGIN_SCRIPT: &str = include_str!("../../../skills/home-vault-gateway/login.py");
 
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_ANSWER: u64 = 200 * 1024;
 
 const INSTRUCTIONS: &str = "Uses the passwords, API keys and one-time codes that the owner shared \
-with you, without showing them to you. Start with find. Every use needs a purpose, in words the \
+with you, without showing them to you. Start with find. For work with several uses, ask once with plan. Every use needs a purpose, in words the \
 owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
 pending, call status with that request_id every 10 seconds, less often after a minute. After a timeout or error, also call \
 status first, and never repeat a request under a new request_id unless you know that it did not \
@@ -300,6 +305,7 @@ impl Gateway {
             "call_api" => {
                 parse(arguments.clone()).and_then(|args| self.call_api(caller, args, arguments))
             }
+            "plan" => parse(arguments.clone()).and_then(|args| self.plan(caller, args, arguments)),
             "status" => parse(arguments)
                 .and_then(|args: StatusArgs| self.jobs.status(caller.id, &args.request_id)),
             _ => return None,
@@ -358,6 +364,44 @@ impl Gateway {
             }))
         };
         self.jobs.run(caller.id, &id, asked, about, work)
+    }
+
+    fn plan(&self, caller: &Caller, args: PlanArgs, asked: Value) -> Result<Value> {
+        need_purpose(&args.purpose)?;
+        if args.items.is_empty() || !(1..=LONGEST_PLAN / 3600).contains(&args.hours) {
+            return Err("name at least one item, and 1 to 720 hours".into());
+        }
+        let found = args
+            .items
+            .iter()
+            .map(|item| self.item(caller, item))
+            .collect::<Result<Vec<_>>>()?;
+        let names: Vec<_> = found.iter().map(|item| plain(&item.name)).collect();
+        let about = json!({
+            "items": names,
+            "action": format!("use them as often as needed for {} hours", args.hours),
+            "purpose": args.purpose,
+        });
+        let ask = Ask::Plan {
+            ticket: caller.ticket.clone(),
+            items: found.iter().map(|item| item.id.to_string()).collect(),
+            seconds: args.hours * 3600,
+            purpose: args.purpose,
+            wait: PLAN_WAITS,
+        };
+        let home = self.home.clone();
+        let work = move |progress: &Progress| match wire::ask(&home, ask, || {
+            progress.asking_owner(PLAN_WAITS)
+        })? {
+            Answer::Planned(until) => Ok(json!({
+                "status": "done",
+                "items": names,
+                "lasts_for_seconds": until.saturating_sub(now()),
+            })),
+            _ => Err("unexpected answer from the broker".into()),
+        };
+        self.jobs
+            .run(caller.id, &args.request_id, asked, about, work)
     }
 
     fn call_api(&self, caller: &Caller, args: ApiArgs, asked: Value) -> Result<Value> {
@@ -497,7 +541,7 @@ impl Gateway {
         });
         let home = self.home.clone();
         let work = move |progress: &Progress| {
-            let answer = wire::ask(&home, ask, || progress.asking_owner())?;
+            let answer = wire::ask(&home, ask, || progress.asking_owner(OWNER_HAS))?;
             let mut value = match answer {
                 Answer::NewPasskey(registration) => serde_json::to_value(registration)?,
                 Answer::Signed(signed) => serde_json::to_value(signed)?,
@@ -591,7 +635,7 @@ fn references(item: &FoundItem, fields: &[Field]) -> Vec<Reference> {
 
 /// Gets values from the broker, which asks the owner when it has to.
 fn fill(home: &Home, ask: Ask, progress: &Progress) -> Result<Vec<wire::Filled>> {
-    let answer = wire::ask(home, ask, || progress.asking_owner())?;
+    let answer = wire::ask(home, ask, || progress.asking_owner(OWNER_HAS))?;
     progress.working();
     match answer {
         Answer::Filled(filled) => Ok(filled),
@@ -856,6 +900,15 @@ struct TotpArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlanArgs {
+    items: Vec<String>,
+    hours: u64,
+    purpose: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ApiArgs {
     item: String,
     method: String,
@@ -1005,6 +1058,33 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": { "item": item, "purpose": purpose, "request_id": request_id },
                 "required": ["item", "purpose", "request_id"],
+            },
+        },
+        {
+            "name": "plan",
+            "description": "Ask the owner once for a whole piece of work or for work that comes \
+                            back, instead of at each use. Until the time is over you can look and \
+                            log in with these items without asking. Changes through call_api \
+                            still ask. The owner has 12 hours to answer",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "description": "The refs that find gives. Only what the work needs",
+                    },
+                    "hours": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 720,
+                        "description": "No longer than the work takes",
+                    },
+                    "purpose": purpose,
+                    "request_id": request_id,
+                },
+                "required": ["items", "hours", "purpose", "request_id"],
             },
         },
         {

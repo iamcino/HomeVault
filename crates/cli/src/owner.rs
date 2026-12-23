@@ -6,7 +6,7 @@ use std::{collections::HashMap, time::Duration};
 use clap::{Args, Subcommand};
 use uuid::Uuid;
 use vault_api::Use;
-use vault_client::{Agent, AgentLogin, Decision, Entry, Session, Vault};
+use vault_client::{Agent, AgentLogin, Decision, Entry, Plan, Session, Vault};
 use vault_core::{
     code::Code,
     generator,
@@ -15,8 +15,8 @@ use vault_core::{
 };
 
 use crate::{
-    broker::LONGEST_GRANT,
-    home::Home,
+    broker::{LONGEST_GRANT, LONGEST_PLAN},
+    home::{Home, SavedPlan},
     now,
     prompt::{duration, plain, Prompt},
     reference::{names, pick, Field, Reference},
@@ -85,6 +85,13 @@ pub struct Approve {
     /// Stay open and ask as requests come in
     #[arg(long)]
     watch: bool,
+}
+
+#[derive(Args)]
+pub struct Plans {
+    /// End all plans of this agent
+    #[arg(long, value_name = "AGENT")]
+    stop: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -379,6 +386,7 @@ impl Owner {
         let request = vault.read_request(agent, one.request, &one.sealed)?;
         let wants = match &request.passkey {
             Some(_) => "save a new passkey in",
+            None if request.plan.is_some() => "use as often as it needs",
             None => "use",
         };
         eprintln!("\n{} wants to {wants}", plain(&agent.name));
@@ -392,11 +400,47 @@ impl Owner {
             let (site, user) = (plain(&passkey.rp_id), plain(&passkey.user_name));
             eprintln!("  for {site}, account {user}");
         }
-        eprintln!("  runs: {}", plain(&request.command));
+        match request.plan {
+            Some(asked) => eprintln!(
+                "  for {}, to look and to log in. Changes through the gateway still ask",
+                lasting(asked)
+            ),
+            None => eprintln!("  runs: {}", plain(&request.command)),
+        }
         if !request.purpose.is_empty() {
             eprintln!("  says: {}", plain(&request.purpose));
         }
         let decision = loop {
+            if let Some(asked) = request.plan {
+                match planned(
+                    &self
+                        .prompt
+                        .line("Allow? no, yes, or a shorter time such as 2d")?,
+                    asked,
+                ) {
+                    Ok(None) => {
+                        break Decision {
+                            allow: false,
+                            seconds: 0,
+                            plan: None,
+                        }
+                    }
+                    Ok(Some(seconds)) => {
+                        let plan = Plan {
+                            items: request.items.clone(),
+                            until: now() + seconds,
+                            purpose: request.purpose.clone(),
+                        };
+                        break Decision {
+                            allow: true,
+                            seconds: 0,
+                            plan: Some(plan),
+                        };
+                    }
+                    Err(why) => eprintln!("{why}"),
+                }
+                continue;
+            }
             let label = match &request.passkey {
                 Some(_) => "Allow? no or once",
                 None => "Allow? no, once, or a time such as 30m (at most 8h)",
@@ -417,15 +461,54 @@ impl Owner {
             .ok_or("the item is gone")?;
             vault.add_passkey(&mut entry, passkey)?;
         }
+        let allowed = decision.allow;
         let sealed = vault.decide(agent, one.request, decision)?;
         let decide = Ask::Decide {
             request: one.request,
             sealed,
         };
         match wire::ask(&self.home, decide, || {}) {
-            Ok(_) if decision.allow => println!("Allowed."),
+            Ok(_) if allowed => println!("Allowed."),
             Ok(_) => println!("Refused."),
             Err(error) => println!("Too late: {error}."),
+        }
+        Ok(())
+    }
+
+    pub fn plans(&mut self, args: Plans) -> Result<()> {
+        let vault = self.vault()?;
+        if let Some(name) = args.stop {
+            let agent = find_agent(&vault, &name)?;
+            let stop = Ask::StopPlans {
+                agent: agent.account,
+            };
+            wire::ask(&self.home, stop, || {})?;
+            println!("{} asks again for each use.", plain(&agent.name));
+            return Ok(());
+        }
+        let items: HashMap<_, _> = vault
+            .items()?
+            .into_iter()
+            .map(|entry| (entry.id, entry.item.name))
+            .collect();
+        let mut none = true;
+        for agent in vault.agents()? {
+            for SavedPlan { plan, .. } in self.home.plans(agent.account) {
+                let left = plan.until.saturating_sub(now());
+                if left == 0 {
+                    continue;
+                }
+                none = false;
+                println!("{}, for {} more", plain(&agent.name), lasting(left));
+                println!("  says: {}", plain(&plan.purpose));
+                for item in &plan.items {
+                    let name = items.get(item).map_or("(deleted)", String::as_str);
+                    println!("  {}", plain(name));
+                }
+            }
+        }
+        if none {
+            println!("No agent has a plan on this machine.");
         }
         Ok(())
     }
@@ -470,7 +553,32 @@ fn decision(text: &str) -> std::result::Result<Decision, String> {
     if seconds > LONGEST_GRANT {
         return Err("at most 8h".into());
     }
-    Ok(Decision { allow, seconds })
+    Ok(Decision {
+        allow,
+        seconds,
+        plan: None,
+    })
+}
+
+/// For how long a plan is allowed, or `None` for a no.
+fn planned(text: &str, asked: u64) -> std::result::Result<Option<u64>, String> {
+    let asked = asked.min(LONGEST_PLAN);
+    match text.trim().to_lowercase().as_str() {
+        "" | "n" | "no" => Ok(None),
+        "y" | "yes" => Ok(Some(asked)),
+        time => match duration(time)?.as_secs() {
+            seconds if seconds <= asked => Ok(Some(seconds)),
+            _ => Err("that is longer than the agent asked for".into()),
+        },
+    }
+}
+
+fn lasting(seconds: u64) -> String {
+    match seconds / 3600 {
+        0 => format!("{} minutes", seconds.div_ceil(60)),
+        hours @ 1..48 => format!("{hours} hours"),
+        hours => format!("{} days", hours / 24),
+    }
 }
 
 /// Two accounts on one site often share a name, so show what sets them apart.

@@ -102,6 +102,19 @@ pub enum Ask {
         /// Those that the site would take. When empty, any for the site.
         allow: Vec<String>,
     },
+    /// One approval for a whole piece of work.
+    Plan {
+        ticket: String,
+        items: Vec<String>,
+        seconds: u64,
+        purpose: String,
+        /// How many seconds to wait for the owner.
+        wait: u64,
+    },
+    /// Ends every plan of an agent.
+    StopPlans {
+        agent: Uuid,
+    },
     /// Requests that wait for the owner.
     Waiting,
     Decide {
@@ -114,6 +127,8 @@ pub enum Ask {
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Item(FoundItem),
+    /// Until when it lasts.
+    Planned(u64),
     NewPasskey(Registration),
     Signed(Signed),
     Found(Found),
@@ -152,6 +167,7 @@ pub struct FoundItem {
     pub urls: Vec<String>,
     pub fields: Vec<Field>,
     /// The owner is asked before each use.
+    /// Whether the owner has to approve the next use.
     pub asks: bool,
     /// Whether the agent can log in with it in a browser of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

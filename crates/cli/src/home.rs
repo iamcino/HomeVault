@@ -7,7 +7,9 @@ use std::{
 
 use data_encoding::HEXLOWER;
 use serde::{Deserialize, Serialize};
-use vault_client::{AgentLogin, Session};
+use uuid::Uuid;
+use vault_api::Blob;
+use vault_client::{AgentLogin, Plan, Session};
 use vault_core::code::{Code, Purpose};
 
 use crate::Result;
@@ -22,12 +24,21 @@ pub struct Home(PathBuf);
 pub struct UseRecord {
     pub at: u64,
     pub agent: String,
-    pub item: uuid::Uuid,
+    pub item: Uuid,
     pub field: String,
     pub command: String,
     /// What the agent said it was for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub purpose: String,
+}
+
+/// A plan that the owner allowed. `plan` is only there to be shown: what counts
+/// is `sealed`, which only the owner can make.
+#[derive(Serialize, Deserialize)]
+pub struct SavedPlan {
+    pub request: Uuid,
+    pub sealed: Blob,
+    pub plan: Plan,
 }
 
 impl Home {
@@ -88,6 +99,18 @@ impl Home {
     fn agent_file(&self, ticket: &Code) -> PathBuf {
         let name = HEXLOWER.encode(&ticket.proof(Purpose::AgentTicket));
         self.path("agents").join(name)
+    }
+
+    pub fn plans(&self, agent: Uuid) -> Vec<SavedPlan> {
+        let file = fs::read(self.path("plans").join(agent.to_string()));
+        let plans = file.map(|bytes| serde_json::from_slice(&bytes).unwrap_or_default());
+        plans.unwrap_or_default()
+    }
+
+    pub fn save_plans(&self, agent: Uuid, plans: &[SavedPlan]) -> Result<()> {
+        create_private_dir(&self.path("plans"))?;
+        let path = self.path("plans").join(agent.to_string());
+        write_private(&path, &serde_json::to_vec(plans)?)
     }
 
     pub fn log_uses(&self, uses: &[UseRecord]) -> Result<()> {
