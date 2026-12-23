@@ -4,6 +4,7 @@
 //! Nothing here does I/O. The server never needs the keys this crate produces,
 //! apart from [`keys::LoginKey`], which proves the password without revealing it.
 
+pub mod code;
 pub mod error;
 pub mod generator;
 pub mod item;
