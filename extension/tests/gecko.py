@@ -77,7 +77,8 @@ class Test:
         return self.until("a result", lambda: self.driver.find_element(By.ID, "out").text)
 
     def set_up(self, server, invite):
-        self.driver.get(f"moz-extension://{UUID}/setup.html")
+        # The extension opens this page by itself. A test may not go there.
+        self.until("the first page", self.first_page)
         self.button("Create a new account").click()
         for label, value in {
             "Server address": server,
@@ -90,6 +91,12 @@ class Test:
         self.button("Create account").click()
         self.button("I have stored it").click()
         self.until("ready", lambda: "Home Vault is ready" in self.driver.page_source)
+
+    def first_page(self):
+        for window in self.driver.window_handles:
+            self.driver.switch_to.window(window)
+            if self.driver.current_url == f"moz-extension://{UUID}/setup.html":
+                return True
 
     def save_login(self):
         self.driver.get(self.site)
@@ -151,9 +158,6 @@ def main():
             package = pathlib.Path(folder) / "home-vault.xpi"
             package.write_bytes(PACKAGE.read_bytes())
             driver.install_addon(str(package), temporary=True)
-            time.sleep(1)
-            # Installing opens the first page by itself.
-            driver.switch_to.window(driver.window_handles[0])
             test = Test(driver, common.serve_site())
             test.set_up(server, invite)
             test.save_login()
@@ -162,7 +166,9 @@ def main():
             test.passkeys()
             test.rests()
         except Exception:
-            print(driver.current_url, driver.page_source[:3000], file=sys.stderr)
+            for window in driver.window_handles:
+                driver.switch_to.window(window)
+                print(driver.current_url, driver.page_source[:3000], file=sys.stderr)
             raise
         finally:
             driver.quit()
