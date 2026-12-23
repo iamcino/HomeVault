@@ -2,13 +2,32 @@ import { Theme, Lang, TextField, PillButton, LinkText, NoticeStrip, NoticeKind }
 import { State, Stage } from "state.slint";
 import { SecretField, Labelled } from "parts.slint";
 
-// Before the vault is open: log in, make an account, or unlock.
+enum Way { choose, here, server }
+
+component Note inherits Text {
+    horizontal-alignment: center;
+    wrap: word-wrap;
+    font-size: Theme.fs-sub;
+    color: Theme.label2;
+}
+
+// Before the vault is open: choose where it is, make it, log in, or unlock.
 export component Welcome {
-    in-out property <bool> registering;
     property <bool> locked: State.stage == Stage.locked;
-    in-out property <string> server;
-    in-out property <string> name;
+    property <Way> way: Way.choose;
+    property <bool> choosing: !root.locked && !root.recovering && root.way == Way.choose;
+    property <bool> server-form: !root.locked && !root.recovering && root.way == Way.server;
+    // With an invite, on a server.
+    property <bool> registering;
+    // The master password of the vault on this computer is forgotten.
+    property <bool> recovering;
+    property <bool> new-password: root.recovering
+        || (root.server-form && root.registering)
+        || (!root.locked && root.way == Way.here && !State.has-here);
+    property <string> server;
+    property <string> name;
     property <string> invite;
+    property <string> code;
     property <string> password;
     property <string> again;
 
@@ -16,8 +35,14 @@ export component Welcome {
         if (!State.busy) {
             State.busy = true;
             State.error = "";
-            if (root.locked) {
+            if (root.recovering) {
+                State.recover(root.code, root.password, root.again);
+            } else if (root.locked) {
                 State.unlock(root.password);
+            } else if (root.way == Way.here && State.has-here) {
+                State.open-here(root.password);
+            } else if (root.way == Way.here) {
+                State.create(root.password, root.again);
             } else if (root.registering) {
                 State.register(root.server, root.invite, root.name, root.password, root.again);
             } else {
@@ -25,9 +50,21 @@ export component Welcome {
             }
         }
     }
+    function clear() {
+        root.password = "";
+        root.again = "";
+        root.invite = "";
+        root.code = "";
+    }
+    function go(way: Way) {
+        root.clear();
+        State.error = "";
+        root.recovering = false;
+        root.way = way;
+    }
     property <Stage> stage: State.stage;
     // What was typed must not wait here for the next person.
-    changed stage => { root.password = ""; root.again = ""; root.invite = ""; }
+    changed stage => { root.clear(); root.recovering = false; root.way = Way.choose; }
 
     VerticalLayout {
         alignment: center;
@@ -43,7 +80,11 @@ export component Welcome {
                 VerticalLayout {
                     spacing: Theme.sp-1;
                     Text {
-                        text: root.locked ? Lang.t("Kho đang khóa", "Your vault is locked")
+                        text: root.recovering ? Lang.t("Đặt lại mật khẩu chính", "Set a new master password")
+                            : root.locked ? Lang.t("Kho đang khóa", "Your vault is locked")
+                            : root.way == Way.choose ? Lang.t("Kho của bạn nằm ở đâu?", "Where is your vault?")
+                            : root.way == Way.here && State.has-here ? Lang.t("Mở kho trên máy này", "Open the vault on this computer")
+                            : root.way == Way.here ? Lang.t("Tạo kho trên máy này", "Make a vault on this computer")
                             : root.registering ? Lang.t("Tạo tài khoản", "Create an account")
                             : Lang.t("Đăng nhập Home Vault", "Log in to Home Vault");
                         horizontal-alignment: center;
@@ -51,51 +92,77 @@ export component Welcome {
                         font-weight: 600;
                         color: Theme.label;
                     }
-                    Text {
+                    if !root.choosing: Note {
                         text: State.has-passkey ? Lang.t(State.passkey-site + " cần passkey. Mở kho để tiếp tục", State.passkey-site + " needs a passkey. Unlock to go on")
+                            : root.recovering ? Lang.t("Dùng mã khôi phục bạn đã ghi lại", "With the recovery code that you wrote down")
+                            : root.locked && State.here ? State.account + " · " + Lang.t("Trên máy này", "On this computer")
                             : root.locked ? State.account + " · " + State.server
+                            : root.way == Way.here && State.has-here ? Lang.t("Dữ liệu chỉ nằm trên máy này", "Your data is only on this computer")
+                            : root.way == Way.here ? Lang.t("Dữ liệu chỉ nằm trên máy này. Hãy sao lưu trong Cài đặt", "Your data is only on this computer. Back it up in Settings")
                             : Lang.t("Dữ liệu nằm trên máy chủ của bạn", "Your data stays on your own server");
-                        horizontal-alignment: center;
-                        overflow: elide;
-                        font-size: Theme.fs-sub;
-                        color: Theme.label2;
                     }
                 }
                 if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
-                if !root.locked: Labelled {
+                if root.choosing: VerticalLayout {
+                    spacing: Theme.sp-2;
+                    PillButton {
+                        text: State.has-here ? Lang.t("Mở kho trên máy này", "Open the vault on this computer") : Lang.t("Dùng trên máy này", "Use this computer");
+                        primary: true;
+                        enabled: !State.busy;
+                        clicked => { root.go(Way.here); }
+                    }
+                    Note { text: Lang.t("Không cần máy chủ hay tài khoản", "No server and no account needed"); }
+                }
+                if root.choosing: VerticalLayout {
+                    spacing: Theme.sp-2;
+                    PillButton {
+                        text: Lang.t("Dùng máy chủ của tôi", "Use my own server");
+                        enabled: !State.busy;
+                        clicked => { root.go(Way.server); }
+                    }
+                    Note { text: Lang.t("Dùng chung kho trên nhiều thiết bị", "One vault on all your devices"); }
+                }
+                if root.server-form: Labelled {
                     label: Lang.t("Địa chỉ máy chủ", "Server address");
                     TextField { label: Lang.t("Địa chỉ máy chủ", "Server address"); placeholder: "vault.example.com"; text <=> root.server; accepted => { root.send(); } }
                 }
-                if !root.locked && root.registering: Labelled {
+                if root.server-form && root.registering: Labelled {
                     label: Lang.t("Mã mời", "Invite code");
                     TextField { label: Lang.t("Mã mời", "Invite code"); text <=> root.invite; accepted => { root.send(); } }
                 }
-                if !root.locked: Labelled {
+                if root.server-form: Labelled {
                     label: Lang.t("Tên tài khoản", "Account name");
                     TextField { label: Lang.t("Tên tài khoản", "Account name"); text <=> root.name; accepted => { root.send(); } }
                 }
-                Labelled {
-                    label: Lang.t("Mật khẩu chính", "Master password");
+                if root.recovering: Labelled {
+                    label: Lang.t("Mã khôi phục", "Recovery code");
+                    TextField { label: Lang.t("Mã khôi phục", "Recovery code"); placeholder: "ABCD-EFGH-…"; text <=> root.code; accepted => { root.send(); } }
+                }
+                if !root.choosing: Labelled {
+                    label: root.recovering ? Lang.t("Mật khẩu chính mới", "New master password") : Lang.t("Mật khẩu chính", "Master password");
                     secret := SecretField {
-                        label: Lang.t("Mật khẩu chính", "Master password");
+                        label: root.recovering ? Lang.t("Mật khẩu chính mới", "New master password") : Lang.t("Mật khẩu chính", "Master password");
                         text <=> root.password;
                         accepted => { root.send(); }
-                        init => { if (root.locked) { self.focus-input(); } }
+                        init => { if (root.locked || root.way == Way.here) { self.focus-input(); } }
                     }
                 }
-                if !root.locked && root.registering: Labelled {
+                if root.new-password: Labelled {
                     label: Lang.t("Nhập lại mật khẩu chính", "Master password again");
                     SecretField { label: Lang.t("Nhập lại mật khẩu chính", "Master password again"); text <=> root.again; accepted => { root.send(); } }
                 }
-                PillButton {
-                    text: root.locked ? Lang.t("Mở khóa", "Unlock")
+                if !root.choosing: PillButton {
+                    text: root.recovering ? Lang.t("Đổi mật khẩu", "Change password")
+                        : root.locked ? Lang.t("Mở khóa", "Unlock")
+                        : root.way == Way.here && State.has-here ? Lang.t("Mở kho", "Open")
+                        : root.way == Way.here ? Lang.t("Tạo kho", "Create vault")
                         : root.registering ? Lang.t("Tạo tài khoản", "Create account")
                         : Lang.t("Đăng nhập", "Log in");
                     primary: true;
                     loading: State.busy;
                     clicked => { root.send(); }
                 }
-                if root.locked && State.hello: PillButton {
+                if root.locked && State.hello && !root.recovering: PillButton {
                     text: Lang.t("Dùng Windows Hello", "Use Windows Hello");
                     enabled: !State.busy;
                     clicked => {
@@ -107,14 +174,32 @@ export component Welcome {
                 if State.has-passkey: PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.refuse-passkey(); } }
                 if !State.has-passkey: HorizontalLayout {
                     alignment: center;
-                    LinkText {
-                        text: root.locked ? Lang.t("Dùng tài khoản khác", "Use another account")
-                            : root.registering ? Lang.t("Đã có tài khoản", "I have an account")
-                            : Lang.t("Tạo tài khoản mới", "Create a new account");
+                    spacing: Theme.sp-4;
+                    if root.choosing: LinkText {
+                        text: Lang.t("Mở từ tệp sao lưu", "Open a backup file");
                         clicked => {
-                            State.error = "";
-                            if (root.locked) { State.logout(); } else { root.registering = !root.registering; }
+                            if (!State.busy) {
+                                State.busy = true;
+                                State.error = "";
+                                State.restore();
+                            }
                         }
+                    }
+                    if root.recovering || (!root.locked && root.way != Way.choose): LinkText {
+                        text: Lang.t("Quay lại", "Back");
+                        clicked => { root.go(root.recovering ? root.way : Way.choose); }
+                    }
+                    if root.server-form: LinkText {
+                        text: root.registering ? Lang.t("Đã có tài khoản", "I have an account") : Lang.t("Tạo tài khoản mới", "Create a new account");
+                        clicked => { State.error = ""; root.registering = !root.registering; }
+                    }
+                    if !root.recovering && (root.locked ? State.here : root.way == Way.here && State.has-here): LinkText {
+                        text: Lang.t("Quên mật khẩu", "Forgot the password");
+                        clicked => { root.clear(); State.error = ""; root.recovering = true; }
+                    }
+                    if root.locked && !root.recovering: LinkText {
+                        text: State.here ? Lang.t("Đăng xuất", "Log out") : Lang.t("Dùng tài khoản khác", "Use another account");
+                        clicked => { State.error = ""; State.logout(); }
                     }
                 }
             }

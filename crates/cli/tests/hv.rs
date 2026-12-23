@@ -1444,3 +1444,111 @@ fn how_fast_it_is_with_many_agents() {
     report("hv find, all agents at once", times);
     println!("500 calls in {:?}", started.elapsed());
 }
+
+/// The vault of someone without a server, on this computer only.
+#[test]
+fn a_vault_without_a_server() {
+    let id = Uuid::new_v4().simple().to_string();
+    let folder = std::env::temp_dir().join(format!("hv-{}", &id[..8]));
+    let mut world = World {
+        server: String::new(),
+        runtime: None,
+        folder,
+    };
+    let fails = |world: &World, args: &[&str], answers: &[&str], why: &str| {
+        let out = world.try_owner(args, answers);
+        assert!(!out.status.success(), "{args:?} worked");
+        assert!(stderr(&out).contains(why), "{}", stderr(&out));
+    };
+    fails(&world, &["login", "--here"], &[], "there is no vault");
+    let made = world.owner(&["register", "--here"], &[]);
+    let code = made.lines().last().unwrap().trim().to_owned();
+    fails(&world, &["register", "--here"], &[], "already");
+    world.owner(&["add", "GitHub"], &[SECRET]);
+
+    // An agent works as with a server.
+    let ticket = world.agent("claude");
+    world.owner(&["share", "GitHub", "claude", "--auto"], &[]);
+    let read = ["run", "--env", "X=hv://GitHub/password", "--", "sh", "-c"];
+    let read = [&read[..], &["test $X = s3cret-of-github"]].concat();
+    if cfg!(unix) {
+        let out = world.run_as(&ticket, &read);
+        assert!(out.status.success(), "{}", stderr(&out));
+    }
+    let elsewhere = ["agent", "add", "far", "--elsewhere"];
+    fails(&world, &elsewhere, &[], "only on this computer");
+
+    let saved = world.folder.join("saved.homevault");
+    let saved = saved.to_str().unwrap();
+    world.owner(&["backup", saved], &[]);
+    // A second time to the same file.
+    world.owner(&["backup", saved], &[]);
+    world.owner(&["add", "Later"], &["x"]);
+
+    // Moving the folder does not lose the vault.
+    world.owner(&["broker", "--stop"], &[]);
+    let moved = world.folder.with_extension("moved");
+    fs::rename(&world.folder, &moved).unwrap();
+    world.folder = moved;
+    assert!(world.owner(&["list"], &[]).contains("Later"));
+    assert!(world
+        .as_agent(&ticket, &["find"])
+        .status()
+        .unwrap()
+        .success());
+
+    // Back to how it was, with what is here now kept.
+    let saved = world.folder.join("saved.homevault");
+    let saved = saved.to_str().unwrap();
+    let broken = world.folder.join("broken");
+    fs::write(&broken, "no database").unwrap();
+    fails(
+        &world,
+        &["restore", broken.to_str().unwrap()],
+        &[],
+        "not a Home Vault backup",
+    );
+    assert!(world.owner(&["list"], &[]).contains("Later"));
+    let out = world.owner(&["restore", saved], &[]);
+    assert!(out.contains("before-"), "{out}");
+    fails(&world, &["list"], &[], "not logged in");
+    world.owner(&["login", "--here"], &[]);
+    let list = world.owner(&["list"], &[]);
+    assert!(list.contains("GitHub") && !list.contains("Later"), "{list}");
+
+    // The password is forgotten.
+    let run = |args: &[&str], input: &str| {
+        let mut child = world.hv(args);
+        let child = child.arg("--password-stdin").stdin(Stdio::piped());
+        let child = child.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = child.spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let new = "another long password\n";
+    let other = vault_core::code::Code::generate().unwrap().to_text();
+    let out = run(&["recover"], &format!("{}\n{new}", *other));
+    assert!(
+        stderr(&out).contains("the recovery code is wrong"),
+        "{}",
+        stderr(&out)
+    );
+    let out = run(&["recover"], &format!("{code}\n{new}"));
+    assert!(out.status.success(), "{}", stderr(&out));
+    let list = run(&["list"], new);
+    assert!(stdout(&list).contains("GitHub"), "{}", stderr(&list));
+    let old = run(&["login", "--here"], &format!("{PASSWORD}\n"));
+    assert!(
+        stderr(&old).contains("password is wrong"),
+        "{}",
+        stderr(&old)
+    );
+    // The old code went with the old password.
+    let again = run(&["recover"], &format!("{code}\n{new}"));
+    assert!(stderr(&again).contains("the recovery code is wrong"));
+}

@@ -28,6 +28,8 @@ pub enum Error {
     InsecureConnection,
     #[error("the system random number generator failed")]
     Random,
+    #[error("{0}")]
+    Internal(String),
     #[error("database: {0}")]
     Database(#[from] rusqlite::Error),
 }
@@ -44,7 +46,7 @@ impl IntoResponse for Error {
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Taken => StatusCode::CONFLICT,
             Error::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
-            Error::Random | Error::Database(_) => {
+            Error::Random | Error::Internal(_) | Error::Database(_) => {
                 eprintln!("error: {self}");
                 return (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response();
             }

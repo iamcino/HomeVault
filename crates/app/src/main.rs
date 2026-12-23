@@ -11,6 +11,7 @@ mod tests;
 mod windows;
 
 use std::{
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
@@ -124,6 +125,10 @@ impl System {
     }
 }
 
+fn backups() -> rfd::FileDialog {
+    rfd::FileDialog::new().add_filter("Home Vault", &["homevault"])
+}
+
 impl Computer for System {
     fn set(&mut self, text: &str) -> Result<()> {
         let set = self.get()?.set();
@@ -142,6 +147,14 @@ impl Computer for System {
         if clipboard.get_text().is_ok_and(|now| now == text) {
             let _ = clipboard.clear();
         }
+    }
+
+    fn file_to_save(&mut self, name: &str) -> Option<PathBuf> {
+        backups().set_file_name(name).save_file()
+    }
+
+    fn file_to_open(&mut self) -> Option<PathBuf> {
+        backups().pick_file()
     }
 
     fn tell_browsers(&self, home: &Home) -> Result<()> {

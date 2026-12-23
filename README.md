@@ -1,6 +1,6 @@
 # Home Vault
 
-Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ giữ dữ liệu đã mã hóa.
+Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ giữ dữ liệu đã mã hóa. Không có máy chủ thì kho nằm ngay trên máy bạn.
 
 Đang ở giai đoạn đầu, chưa có ai ngoài dự án kiểm tra bảo mật. **Chưa dùng để lưu mật khẩu thật.**
 
@@ -53,11 +53,25 @@ cargo run --release -p vault-app
 
 Trên Linux, cần cài `libfontconfig1-dev` trước khi biên dịch.
 
+Lần đầu mở, app hỏi kho nằm ở đâu: trên máy này, hay trên máy chủ của bạn.
+
 Trong app, bạn thêm và tìm mật khẩu, lấy mã 2FA, chọn agent nào được dùng mục nào, và trả lời yêu cầu của agent trên máy đó. Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa sau 15 phút không dùng, đổi được trong Cài đặt.
 
 Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn được.
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.
+
+### Không cần máy chủ
+
+Chọn "Dùng trên máy này" rồi đặt mật khẩu chính. Không cần địa chỉ, mã mời hay tên tài khoản. Agent và extension (ghép với app) dùng được như khi có máy chủ.
+
+- Kho là tệp `vault.db` trong thư mục cấu hình của Home Vault, mã hóa giống như trên máy chủ. App đọc thẳng tệp này, không mở cổng mạng nào.
+- Hỏng máy là mất kho, nên hãy sao lưu: Cài đặt > "Lưu vào tệp". Cất tệp ở nơi khác. Tệp chỉ mở được bằng mật khẩu chính, nhưng ai có tệp vẫn thấy được tên agent và số mục.
+- Để lấy lại kho, chọn "Mở từ tệp sao lưu" ở màn hình đầu. Nếu máy đang có kho khác, kho đó được giữ lại trong một tệp riêng. Sang máy mới thì kết nối lại các AI.
+- Quên mật khẩu chính thì dùng mã khôi phục đã ghi lại khi tạo kho.
+- Chưa có đồng bộ giữa các máy.
+
+Không có màn hình thì dùng `hv register --here`, `hv login --here`, `hv backup TỆP`, `hv restore TỆP` và `hv recover`.
 
 ### Kết nối AI trên máy
 

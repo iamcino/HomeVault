@@ -50,6 +50,18 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
             again: again.into(),
         }
     });
+    on!(on_create, |password, again| Cmd::Create {
+        password: password.into(),
+        again: again.into(),
+    });
+    on!(on_open_here, |password| Cmd::OpenHere(password.into()));
+    on!(on_recover, |code, password, again| Cmd::Recover {
+        code: code.into(),
+        password: password.into(),
+        again: again.into(),
+    });
+    on!(on_backup, || Cmd::Backup);
+    on!(on_restore, || Cmd::Restore);
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
@@ -217,6 +229,8 @@ fn show(state: &State, view: View) {
         state.set_draft(Draft::default());
         state.set_pairing("".into());
     }
+    state.set_here(stage != Stage::LoggedOut && view.server.is_empty());
+    state.set_has_here(view.has_here);
     state.set_server(view.server.into());
     state.set_account(view.account.into());
     state.set_lock_after(view.lock_after as i32);

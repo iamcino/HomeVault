@@ -5,6 +5,7 @@
 pub mod error;
 pub mod http;
 pub mod limit;
+pub mod local;
 pub mod mail;
 pub mod store;
 

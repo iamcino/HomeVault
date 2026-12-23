@@ -46,6 +46,10 @@ export struct AddressRow { url: string, rule: int }
 export global State {
     in-out property <Stage> stage;
     in property <string> server;
+    // The vault is only on this computer.
+    in property <bool> here;
+    // There is such a vault, but nobody is logged in to it.
+    in property <bool> has-here;
     in property <string> account;
     in-out property <int> lock-after;
     in property <int> total;
@@ -92,6 +96,11 @@ export global State {
     in-out property <Draft> draft;
     in-out property <[AddressRow]> addresses;
 
+    callback create(password: string, again: string);
+    callback open-here(password: string);
+    callback recover(code: string, password: string, again: string);
+    callback backup();
+    callback restore();
     callback login(server: string, name: string, password: string);
     callback register(server: string, invite: string, name: string, password: string, again: string);
     callback unlock(password: string);
