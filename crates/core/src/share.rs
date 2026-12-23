@@ -89,11 +89,26 @@ impl Identity {
     }
 
     pub fn share(&self, key: &ItemKey, receiver: &PublicKey, share: Share) -> Result<Vec<u8>> {
+        self.send(receiver, &share.context(), key.as_bytes())
+    }
+
+    /// Fails unless `sender` made this share, for this receiver and this item.
+    pub fn accept(&self, sealed: &[u8], sender: &PublicKey, share: Share) -> Result<ItemKey> {
+        self.receive(sender, &share.context(), sealed)?
+            .as_slice()
+            .try_into()
+            .map(ItemKey::from_bytes)
+            .map_err(|_| Error::Format)
+    }
+
+    /// Seals a message that only `receiver` can open. `context` says what the
+    /// message is for; each use needs one that no other use has.
+    pub fn send(&self, receiver: &PublicKey, context: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
         let (encapped, body) = hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, Kem>(
             &OpModeS::Auth((self.private.clone(), self.public.clone())),
             &receiver.parse()?,
-            &share.context(),
-            key.as_bytes(),
+            context,
+            plain,
             &[],
         )
         .map_err(|_| Error::Format)?;
@@ -103,27 +118,27 @@ impl Identity {
         Ok(out)
     }
 
-    /// Fails unless `sender` made this share, for this receiver and this item.
-    pub fn accept(&self, sealed: &[u8], sender: &PublicKey, share: Share) -> Result<ItemKey> {
+    /// Fails unless `sender` sealed this message for this identity.
+    pub fn receive(
+        &self,
+        sender: &PublicKey,
+        context: &[u8],
+        sealed: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>> {
         if sealed.len() < 1 + ENCAPPED_LEN || sealed[0] != VERSION {
             return Err(Error::Format);
         }
         let (encapped, body) = sealed[1..].split_at(ENCAPPED_LEN);
-        let plain = hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(
+        hpke::single_shot_open::<ChaCha20Poly1305, HkdfSha256, Kem>(
             &OpModeR::Auth(sender.parse()?),
             &self.private,
             &Encapped::from_bytes(encapped).map_err(|_| Error::Format)?,
-            &share.context(),
+            context,
             body,
             &[],
         )
         .map(Zeroizing::new)
-        .map_err(|_| Error::Decrypt)?;
-        plain
-            .as_slice()
-            .try_into()
-            .map(ItemKey::from_bytes)
-            .map_err(|_| Error::Format)
+        .map_err(|_| Error::Decrypt)
     }
 }
 

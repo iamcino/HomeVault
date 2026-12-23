@@ -2,13 +2,15 @@
 
 Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ giữ dữ liệu đã mã hóa.
 
-Đang ở giai đoạn đầu: mới có phần lõi và máy chủ, chưa có app. **Chưa dùng để lưu mật khẩu thật.**
+Đang ở giai đoạn đầu: mới có phần lõi, máy chủ và công cụ dòng lệnh `hv`, chưa có app. **Chưa dùng để lưu mật khẩu thật.**
 
 | Thư mục | Nội dung |
 | --- | --- |
 | `crates/core` | Khóa, mã hóa và chia sẻ từng mục, tạo mật khẩu, mã 2FA |
 | `crates/server` | Máy chủ: tài khoản, đồng bộ, chia sẻ, gửi mail |
 | `crates/api` | Những gì app và máy chủ trao đổi |
+| `crates/client` | Nối máy chủ và mở kho, dùng chung cho `hv` và các app |
+| `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
 | `assets/logo` | Logo cho nền tối và nền sáng |
 
 ```sh
@@ -32,6 +34,51 @@ vault.example.com {
 ```
 
 rồi chạy máy chủ với `HOME_VAULT_BEHIND_PROXY=1`. Khi đó đừng mở cổng 8770 ra ngoài, vì máy chủ tin địa chỉ mà proxy báo.
+
+## Dùng `hv`
+
+`hv` chạy trên Windows và Linux.
+
+```sh
+cargo install --path crates/cli
+hv register --server https://vault.example.com --name TÊN --invite MÃ
+hv add GitHub --username cino --totp
+hv list
+```
+
+`hv` hỏi mật khẩu chính mỗi lần mở kho. `hv help` liệt kê mọi lệnh.
+
+### Cho AI agent
+
+Mỗi agent có tài khoản và khóa riêng, và chỉ thấy những mục bạn chia sẻ. Bạn cài một lần cho mỗi agent:
+
+```sh
+hv agent add claude            # in ra biến HV_AGENT, đặt cho riêng agent này
+hv share GitHub claude         # mỗi lần dùng phải hỏi bạn
+hv share GitHub claude --auto  # tự dùng, không cần hỏi
+hv approve --watch             # trả lời các yêu cầu đang chờ
+hv log                         # agent nào đã dùng gì trên máy này
+```
+
+Agent dùng ba lệnh:
+
+```sh
+hv find github                                          # tìm, không hiện bí mật
+hv run --env GH_TOKEN=hv://GitHub/password -- gh pr list  # đưa bí mật thẳng cho lệnh cần nó
+hv totp GitHub                                          # mã 2FA
+```
+
+- `hv run` thay mọi biến có giá trị `hv://MỤC/TRƯỜNG`, và che bí mật nếu lệnh in chúng ra.
+- Một mã 2FA không bao giờ được đưa cho hai agent. Agent đến sau chờ mã kế tiếp.
+- Thu hồi có hiệu lực trong 15 giây. Mất kết nối tới máy chủ quá 15 phút thì `hv` ngừng đưa bí mật.
+
+**Giới hạn cần biết.** Việc che bí mật chỉ ngăn lộ do vô ý. Agent nào được dùng một mục thì cũng có thể cố tình lấy bí mật của mục đó. Nếu agent chạy cùng tài khoản hệ điều hành với bạn, nó còn có thể tự đọc khóa của chính nó và bỏ qua bước hỏi, kể cả với mục chưa đặt `--auto`. Vì vậy chỉ chia sẻ những mục mà bạn chấp nhận cho agent đó biết.
+
+## Riêng tư
+
+- Không thu thập số liệu và không tự gửi báo cáo lỗi.
+- `hv` chỉ kết nối tới máy chủ của bạn. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép
 

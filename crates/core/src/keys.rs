@@ -120,6 +120,16 @@ impl VaultKey {
         &self.0
     }
 
+    /// For small things the account keeps besides items. `context` says what the
+    /// value is and where it belongs.
+    pub fn seal(&self, context: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
+        seal::seal(&self.0, &own_context(context), plain)
+    }
+
+    pub fn open(&self, context: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        seal::open(&self.0, &own_context(context), sealed)
+    }
+
     /// Changing the master password only needs a new wrap: items stay as they are.
     pub fn wrap(&self, with: &WrappingKey, account: Uuid) -> Result<Vec<u8>> {
         seal::seal(&with.0, &context(account), &self.0)
@@ -166,6 +176,10 @@ impl ItemKey {
             .map(Self)
             .map_err(|_| Error::Format)
     }
+}
+
+fn own_context(context: &[u8]) -> Vec<u8> {
+    [b"own:".as_slice(), context].concat()
 }
 
 fn item_key_context(account: Uuid, item: Uuid) -> Vec<u8> {

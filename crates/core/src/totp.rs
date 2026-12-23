@@ -93,6 +93,11 @@ impl Totp {
         })
     }
 
+    /// How long each code is valid, in seconds.
+    pub fn period(&self) -> u64 {
+        self.period
+    }
+
     /// The code at `unix_seconds`, and how many seconds it stays valid.
     pub fn code(&self, unix_seconds: u64) -> (String, u64) {
         let counter = (unix_seconds / self.period).to_be_bytes();

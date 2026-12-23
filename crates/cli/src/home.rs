@@ -1,0 +1,133 @@
+//! Where `hv` keeps its files on this machine.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use data_encoding::HEXLOWER;
+use serde::{Deserialize, Serialize};
+use vault_client::{AgentLogin, Session};
+use vault_core::code::{Code, Purpose};
+
+use crate::Result;
+
+const MAX_LOG: u64 = 5 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct Home(PathBuf);
+
+/// One use of an item. Names are left out, because item names are secret too.
+#[derive(Serialize, Deserialize)]
+pub struct UseRecord {
+    pub at: u64,
+    pub agent: String,
+    pub item: uuid::Uuid,
+    pub field: String,
+    pub command: String,
+}
+
+impl Home {
+    pub fn open() -> Result<Self> {
+        let path = match std::env::var_os("HOME_VAULT_HOME") {
+            Some(path) => PathBuf::from(path),
+            None => dirs::config_dir()
+                .ok_or("no home folder found. Set HOME_VAULT_HOME")?
+                .join("home-vault"),
+        };
+        create_private_dir(&path)
+            .map_err(|error| format!("cannot use {}: {error}", path.display()))?;
+        Ok(Self(fs::canonicalize(path)?))
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    pub fn session(&self) -> Result<Session> {
+        match fs::read(self.path("session.json")) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err("this device is not logged in. Run: hv login".into())
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn save_session(&self, session: &Session) -> Result<()> {
+        write_private(&self.path("session.json"), &serde_json::to_vec(session)?)
+    }
+
+    pub fn forget_session(&self) -> Result<()> {
+        Ok(fs::remove_file(self.path("session.json"))?)
+    }
+
+    /// The file is sealed with the ticket, so agents on one machine cannot
+    /// read each other's keys.
+    pub fn save_agent(&self, ticket: &Code, login: &AgentLogin) -> Result<()> {
+        let plain = zeroize::Zeroizing::new(serde_json::to_vec(login)?);
+        let sealed = ticket.seal(Purpose::AgentTicket, b"login", &plain)?;
+        create_private_dir(&self.path("agents"))?;
+        write_private(&self.agent_file(ticket), &sealed)
+    }
+
+    pub fn agent(&self, ticket: &Code) -> Result<AgentLogin> {
+        let sealed = fs::read(self.agent_file(ticket))
+            .map_err(|_| "no agent on this machine has this ticket. Ask the owner")?;
+        let plain = ticket.open(Purpose::AgentTicket, b"login", &sealed)?;
+        Ok(serde_json::from_slice(&plain)?)
+    }
+
+    fn agent_file(&self, ticket: &Code) -> PathBuf {
+        let name = HEXLOWER.encode(&ticket.proof(Purpose::AgentTicket));
+        self.path("agents").join(name)
+    }
+
+    pub fn log_uses(&self, uses: &[UseRecord]) -> Result<()> {
+        let path = self.path("uses.jsonl");
+        if fs::metadata(&path).is_ok_and(|file| file.len() > MAX_LOG) {
+            fs::rename(&path, self.path("uses.old.jsonl"))?;
+        }
+        let mut lines = Vec::new();
+        for one in uses {
+            serde_json::to_writer(&mut lines, one)?;
+            lines.push(b'\n');
+        }
+        let mut options = private_options();
+        io::Write::write_all(&mut options.append(true).create(true).open(path)?, &lines)?;
+        Ok(())
+    }
+
+    pub fn uses(&self) -> Vec<UseRecord> {
+        let text = fs::read_to_string(self.path("uses.jsonl")).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    }
+}
+
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
+fn private_options() -> fs::OpenOptions {
+    #[allow(unused_mut)]
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+/// Never leaves a half-written file behind.
+fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    let new = path.with_extension(format!("{}.new", std::process::id()));
+    let mut file = private_options().write(true).create_new(true).open(&new)?;
+    io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()?;
+    drop(file);
+    Ok(fs::rename(new, path)?)
+}

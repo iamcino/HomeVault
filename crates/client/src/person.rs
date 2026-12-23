@@ -1,0 +1,360 @@
+//! The owner's side: an account opened with a master password.
+
+use serde::{Deserialize, Serialize};
+use ureq::http::Method;
+use uuid::Uuid;
+use vault_api::*;
+use vault_core::{
+    code::{Code, Purpose},
+    item::{Item, Place},
+    keys::{self, ItemKey, KdfSettings, VaultKey},
+    share::{Identity, PublicKey, Share},
+};
+
+use crate::{
+    agent::{approval_context, request_context, AgentKeys},
+    Api, Decision, Error, Request, Result,
+};
+
+/// A device that is logged in. It holds the token, but the vault stays closed
+/// without the master password.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub server: String,
+    pub name: String,
+    pub account: Uuid,
+    token: String,
+    kdf: KdfSettings,
+    vault_key: Blob,
+    identity: Blob,
+}
+
+/// An open vault.
+pub struct Vault {
+    api: Api,
+    account: Uuid,
+    key: VaultKey,
+    identity: Identity,
+}
+
+/// One item, with what is needed to change or share it.
+pub struct Entry {
+    pub id: Uuid,
+    pub item: Item,
+    revision: u64,
+    key: ItemKey,
+}
+
+pub struct Agent {
+    pub account: Uuid,
+    pub name: String,
+    pub public_key: PublicKey,
+}
+
+impl Session {
+    /// Gives back the recovery code too. It is shown once and stored nowhere.
+    pub fn register(
+        server: &str,
+        invite: &str,
+        name: &str,
+        password: &str,
+        device_name: &str,
+    ) -> Result<(Self, Code)> {
+        let api = Api::new(server, None)?;
+        let account = Uuid::new_v4();
+        let vault = VaultKey::generate()?;
+        let identity = Identity::generate()?;
+        let code = Code::generate()?;
+        let kdf = KdfSettings::generate()?;
+        let (login_key, wrapping) = keys::derive(password, &kdf)?;
+        let vault_key = Blob(vault.wrap(&wrapping, account)?);
+        let sealed = code.seal(Purpose::Recovery, account.as_bytes(), vault.as_bytes())?;
+        let new = Register {
+            invite: invite.into(),
+            account,
+            name: name.into(),
+            device_name: device_name.into(),
+            password: Password {
+                kdf: kdf.clone(),
+                login_key: Blob(login_key.as_bytes().to_vec()),
+                vault_key: vault_key.clone(),
+            },
+            recovery: Recovery {
+                proof: Blob(code.proof(Purpose::Recovery).to_vec()),
+                vault_key: Blob(sealed),
+            },
+            public_key: identity.public(),
+            identity: Blob(identity.wrap(&vault, account)?),
+        };
+        let Token { token } = api.call(Method::POST, "/api/register", &new)?;
+        let session = Self {
+            server: api.server().into(),
+            name: name.trim().into(),
+            account,
+            token,
+            kdf,
+            vault_key,
+            identity: new.identity,
+        };
+        Ok((session, code))
+    }
+
+    pub fn login(server: &str, name: &str, password: &str, device_name: &str) -> Result<Self> {
+        let api = Api::new(server, None)?;
+        let start = LoginStart { name: name.into() };
+        let kdf: KdfSettings = api.call(Method::POST, "/api/login/start", &start)?;
+        let (login_key, _) = keys::derive(password, &kdf)?;
+        let login = Login {
+            name: name.into(),
+            login_key: Blob(login_key.as_bytes().to_vec()),
+            device_name: device_name.into(),
+        };
+        let done: LoggedIn = api.call(Method::POST, "/api/login", &login)?;
+        Ok(Self {
+            server: api.server().into(),
+            name: name.trim().into(),
+            account: done.account,
+            token: done.token,
+            kdf,
+            vault_key: done.vault_key,
+            identity: done.identity,
+        })
+    }
+
+    pub fn unlock(&self, password: &str) -> Result<Vault> {
+        let (_, wrapping) = keys::derive(password, &self.kdf)?;
+        let key = VaultKey::unwrap(&self.vault_key.0, &wrapping, self.account)
+            .map_err(|_| Error::Invalid("the master password is wrong".into()))?;
+        Ok(Vault {
+            api: self.api()?,
+            account: self.account,
+            identity: Identity::unwrap(&self.identity.0, &key, self.account)?,
+            key,
+        })
+    }
+
+    /// Logs this device out on the server.
+    pub fn logout(&self) -> Result<()> {
+        let api = self.api()?;
+        let devices: Vec<Device> = api.get("/api/devices")?;
+        for device in devices.iter().filter(|device| device.current) {
+            let path = format!("/api/devices/{}", device.id);
+            api.tell(Method::DELETE, &path, &())?;
+        }
+        Ok(())
+    }
+
+    /// Needs no password, so it is quick when something looks wrong.
+    pub fn stop_agents(&self) -> Result<()> {
+        self.api()?.tell(Method::POST, "/api/agents/stop", &())
+    }
+
+    fn api(&self) -> Result<Api> {
+        Api::new(&self.server, Some(&self.token))
+    }
+}
+
+impl Vault {
+    pub fn items(&self) -> Result<Vec<Entry>> {
+        let all: Changes = self.api.get("/api/items")?;
+        all.items
+            .iter()
+            .filter(|stored| !stored.deleted)
+            .map(|stored| self.open(stored))
+            .collect()
+    }
+
+    fn open(&self, stored: &StoredItem) -> Result<Entry> {
+        let key = ItemKey::unwrap(&stored.key.0, &self.key, self.account, stored.id)?;
+        let place = self.place(stored.id, stored.revision);
+        Ok(Entry {
+            id: stored.id,
+            item: Item::open(&stored.content.0, &key, place)?,
+            revision: stored.revision,
+            key,
+        })
+    }
+
+    pub fn add(&self, item: Item) -> Result<Entry> {
+        let mut entry = Entry {
+            id: Uuid::new_v4(),
+            item,
+            revision: 0,
+            key: ItemKey::generate()?,
+        };
+        self.save(&mut entry, None)?;
+        Ok(entry)
+    }
+
+    pub fn delete(&self, entry: &Entry) -> Result<()> {
+        let path = format!("/api/items/{}?base={}", entry.id, entry.revision);
+        self.api.tell(Method::DELETE, &path, &())
+    }
+
+    fn save(&self, entry: &mut Entry, shares: Option<Vec<ShareKey>>) -> Result<()> {
+        let place = self.place(entry.id, entry.revision + 1);
+        let put = PutItem {
+            base: entry.revision,
+            key: Blob(entry.key.wrap(&self.key, self.account, entry.id)?),
+            content: Blob(entry.item.seal(&entry.key, place)?),
+            shares,
+        };
+        let path = format!("/api/items/{}", entry.id);
+        let saved: Saved = self.api.call(Method::PUT, &path, &put)?;
+        entry.revision = saved.revision;
+        Ok(())
+    }
+
+    fn place(&self, item: Uuid, revision: u64) -> Place {
+        Place {
+            account: self.account,
+            item,
+            revision,
+        }
+    }
+
+    // --- agents -----------------------------------------------------------
+
+    /// This owner's agents. Their public keys come out of what the owner
+    /// sealed, not from what the server claims.
+    pub fn agents(&self) -> Result<Vec<Agent>> {
+        let members: Vec<Member> = self.api.get("/api/members")?;
+        members
+            .into_iter()
+            .filter(|member| member.owner == Some(self.account))
+            .map(|member| {
+                let keys = self.agent_keys(&member)?;
+                Ok(Agent {
+                    account: member.account,
+                    name: member.name,
+                    public_key: keys.identity()?.public(),
+                })
+            })
+            .collect()
+    }
+
+    fn agent_keys(&self, member: &Member) -> Result<AgentKeys> {
+        let copy = member.owner_copy.as_ref().ok_or(Error::Answer)?;
+        let plain = self
+            .key
+            .open(&owner_copy_context(member.account), &copy.0)?;
+        serde_json::from_slice(&plain).map_err(|_| Error::Answer)
+    }
+
+    /// Makes an account for an agent. The code sets up one machine.
+    pub fn add_agent(&self, name: &str) -> Result<Code> {
+        let account = Uuid::new_v4();
+        let keys = AgentKeys::generate(name.trim(), self.identity.public())?;
+        let code = Code::generate()?;
+        let new = NewAgent {
+            account,
+            name: name.into(),
+            public_key: keys.identity()?.public(),
+            owner_copy: Blob(
+                self.key
+                    .seal(&owner_copy_context(account), &keys.to_json()?)?,
+            ),
+            setup: keys.setup(&code, account)?,
+        };
+        self.api.tell(Method::POST, "/api/agents", &new)?;
+        Ok(code)
+    }
+
+    /// A new code for an agent that exists. Its old machine stops working.
+    pub fn move_agent(&self, agent: Uuid) -> Result<Code> {
+        let members: Vec<Member> = self.api.get("/api/members")?;
+        let member = members
+            .iter()
+            .find(|member| member.account == agent)
+            .ok_or_else(|| Error::Invalid("there is no such agent".into()))?;
+        let code = Code::generate()?;
+        let setup = self.agent_keys(member)?.setup(&code, agent)?;
+        let path = format!("/api/agents/{agent}/setup");
+        self.api.tell(Method::POST, &path, &setup)?;
+        Ok(code)
+    }
+
+    pub fn remove_agent(&self, agent: Uuid) -> Result<()> {
+        self.api
+            .tell(Method::DELETE, &format!("/api/agents/{agent}"), &())
+    }
+
+    pub fn shares(&self) -> Result<Vec<GivenShare>> {
+        self.api.get("/api/shares")
+    }
+
+    pub fn share(
+        &self,
+        entry: &Entry,
+        agent: &Agent,
+        usage: Use,
+        expires: Option<i64>,
+    ) -> Result<()> {
+        let new = NewShare {
+            item: entry.id,
+            to: agent.account,
+            sealed: self.sealed_key(entry, agent)?,
+            usage,
+            expires,
+        };
+        self.api.tell(Method::PUT, "/api/shares", &new)
+    }
+
+    /// Also gives the item a new key, so what the agent still holds does not
+    /// open later versions.
+    pub fn unshare(&self, entry: &mut Entry, agent: &Agent) -> Result<()> {
+        let agents = self.agents()?;
+        let staying: Vec<GivenShare> = self
+            .shares()?
+            .into_iter()
+            .filter(|share| share.item == entry.id && share.to != agent.account)
+            .collect();
+        entry.key = ItemKey::generate()?;
+        let keep = staying
+            .iter()
+            .map(|share| {
+                let to = agents
+                    .iter()
+                    .find(|agent| agent.account == share.to)
+                    .ok_or_else(|| {
+                        Error::Invalid("the item is shared with someone this version cannot".into())
+                    })?;
+                Ok(ShareKey {
+                    to: to.account,
+                    sealed: self.sealed_key(entry, to)?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        self.save(entry, Some(keep))
+    }
+
+    /// Fails unless this agent made the request.
+    pub fn read_request(&self, agent: &Agent, id: Uuid, sealed: &Blob) -> Result<Request> {
+        let context = request_context(id, agent.account);
+        let plain = self
+            .identity
+            .receive(&agent.public_key, &context, &sealed.0)?;
+        serde_json::from_slice(&plain).map_err(|_| Error::Answer)
+    }
+
+    pub fn decide(&self, agent: &Agent, request: Uuid, decision: Decision) -> Result<Blob> {
+        let plain = serde_json::to_vec(&decision).map_err(|_| Error::Answer)?;
+        let context = approval_context(request, agent.account);
+        let sealed = self.identity.send(&agent.public_key, &context, &plain)?;
+        Ok(Blob(sealed))
+    }
+
+    fn sealed_key(&self, entry: &Entry, agent: &Agent) -> Result<Blob> {
+        let share = Share {
+            from: self.account,
+            to: agent.account,
+            item: entry.id,
+        };
+        let sealed = self.identity.share(&entry.key, &agent.public_key, share)?;
+        Ok(Blob(sealed))
+    }
+}
+
+fn owner_copy_context(agent: Uuid) -> Vec<u8> {
+    [b"agent-keys".as_slice(), agent.as_bytes()].concat()
+}
