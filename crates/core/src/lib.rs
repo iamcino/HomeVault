@@ -1,0 +1,14 @@
+//! The part of Home Vault that every client shares: turning a master password
+//! into keys, encrypting items, generating passwords and one-time codes.
+//!
+//! Nothing here does I/O. The server never needs the keys this crate produces,
+//! apart from [`keys::LoginKey`], which proves the password without revealing it.
+
+pub mod error;
+pub mod generator;
+pub mod item;
+pub mod keys;
+pub mod seal;
+pub mod totp;
+
+pub use error::{Error, Result};
