@@ -20,6 +20,8 @@ python3 -m venv ~/hv && curl -fsS -H "Authorization: Bearer $HOME_VAULT_TOKEN" "
 ~/hv/bin/pip install playwright && ~/hv/bin/playwright install --with-deps chromium
 ```
 
+The browser is a download of about 500 MB and takes a few minutes, once.
+
 - `HOME_VAULT_GATEWAY` is the address of the gateway without `/mcp`.
 - `HOME_VAULT_TOKEN` is your token, or the stand-in that your platform swaps for it on the way out.
 - `HOME_VAULT_PROXY` is only needed when the gateway is behind another proxy than the web, such as a tunnel. The `curl` above then needs `--proxy "$HOME_VAULT_PROXY"`.

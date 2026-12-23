@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
@@ -34,6 +34,9 @@ jobs:
             target
           key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Install what the window needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

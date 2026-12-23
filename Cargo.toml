@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/api", "crates/cli", "crates/client", "crates/core", "crates/server"]
+members = ["crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,5 +9,28 @@ rust-version = "1.95"
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 publish = false
 
+# Fast enough to run, and much quicker to build than with everything at 3.
 [profile.dev.package."*"]
+opt-level = 1
+
+# The key derivation is slow on purpose, and very slow without this.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Small downloads.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
 opt-level = 3

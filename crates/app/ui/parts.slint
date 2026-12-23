@@ -1,0 +1,189 @@
+import {
+    Theme, Lang, Fluent, Icon, IconData, FocusRing, SmoothRect, InputModality, Motion, TooltipBubble,
+} from "@cino-ui";
+
+export component IconButton {
+    in property <IconData> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <color> ink: Theme.label2;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    opacity: root.enabled ? 1 : 0.4;
+    Rectangle {
+        border-radius: Theme.r-control;
+        background: area.pressed ? Theme.sidebar-sel : area.has-hover ? Theme.sidebar-hover : transparent;
+        animate background { duration: Motion.fast; }
+    }
+    Icon { width: 16px; height: 16px; icon: root.icon; color: area.has-hover ? Theme.label : root.ink; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Tooltip { TooltipBubble { text: root.label; } }
+}
+
+// The kit's text field shows what is typed. This one hides it, with an eye to
+// look at it.
+export component SecretField {
+    in property <string> placeholder;
+    in property <string> label: root.placeholder;
+    in-out property <string> text;
+    in property <bool> enabled: true;
+    in-out property <bool> visible-text;
+    callback accepted(string);
+    public function focus-input() { input.focus(); }
+
+    height: Theme.h-control + Theme.line-grow;
+    min-width: 120px;
+    horizontal-stretch: 1;
+    SmoothRect {
+        width: parent.width;
+        height: parent.height;
+        radius: Theme.r-control;
+        fill: Theme.group-alt;
+        stroke: input.has-focus ? Theme.accent-fill : Theme.separator;
+        stroke-width: 1px;
+    }
+    FocusRing { focused: input.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+    if root.text == "": Text {
+        x: 10px;
+        width: max(parent.width - 50px, 0px);
+        height: 100%;
+        overflow: elide;
+        text: root.placeholder;
+        color: Theme.label2;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 10px;
+        height: 100%;
+        width: parent.width - 50px;
+        text <=> root.text;
+        input-type: root.visible-text ? InputType.text : InputType.password;
+        color: Theme.label;
+        font-size: Theme.fs-body;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-role: text-input;
+        accessible-label: root.label;
+        accessible-value: root.visible-text ? self.text : "";
+        accessible-action-set-value(text) => { root.text = text; }
+        accessible-enabled: root.enabled;
+        enabled: root.enabled;
+        accepted => { root.accepted(self.text); }
+        key-pressed(event) => {
+            if (event.text == Key.Tab) { InputModality.tab(); }
+            reject
+        }
+    }
+    IconButton {
+        x: parent.width - self.width - 2px;
+        icon: root.visible-text ? Fluent.eye-filled : Fluent.eye;
+        label: root.visible-text ? Lang.t("Ẩn", "Hide") : Lang.t("Hiện", "Show");
+        clicked => { root.visible-text = !root.visible-text; }
+    }
+}
+
+// For more than one line.
+export component LongField {
+    in property <string> label;
+    in-out property <string> text;
+    height: 84px;
+    horizontal-stretch: 1;
+    SmoothRect {
+        width: parent.width;
+        height: parent.height;
+        radius: Theme.r-control;
+        fill: Theme.group-alt;
+        stroke: input.has-focus ? Theme.accent-fill : Theme.separator;
+        stroke-width: 1px;
+    }
+    FocusRing { focused: input.has-focus; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+    lines := Flickable {
+        x: 10px;
+        y: 6px;
+        width: parent.width - 20px;
+        height: parent.height - 12px;
+        content-width: self.width;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: lines.width;
+            height: lines.content-height;
+            text <=> root.text;
+            single-line: false;
+            wrap: word-wrap;
+            color: Theme.label;
+            font-size: Theme.fs-body;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-value <=> self.text;
+            // What is being typed stays in sight.
+            cursor-position-changed(at) => {
+                if (at.y + lines.content-y < 0) {
+                    lines.content-y = -at.y;
+                } else if (at.y + 20px + lines.content-y > lines.height) {
+                    lines.content-y = lines.height - at.y - 20px;
+                }
+            }
+        }
+    }
+}
+
+// A field in a form: what it is called above, what is typed below.
+export component Labelled {
+    in property <string> label;
+    VerticalLayout {
+        spacing: Theme.sp-1;
+        Text {
+            text: root.label;
+            color: Theme.label2;
+            font-size: Theme.fs-sub;
+        }
+        HorizontalLayout {
+            spacing: Theme.sp-2;
+            @children
+        }
+    }
+}
+
+// The first letter of a name, until there are icons of websites.
+export component Letter {
+    in property <string> text;
+    in property <length> size: 32px;
+    width: root.size;
+    height: root.size;
+    SmoothRect {
+        width: parent.width;
+        height: parent.height;
+        radius: root.size / 4;
+        fill: Theme.accent.with-alpha(0.14);
+    }
+    Text {
+        text: root.text;
+        color: Theme.accent-text;
+        font-size: root.size * 0.44;
+        font-weight: 600;
+    }
+}

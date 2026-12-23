@@ -6,7 +6,7 @@ use std::{collections::HashMap, time::Duration};
 use clap::{Args, Subcommand};
 use uuid::Uuid;
 use vault_api::Use;
-use vault_client::{Agent, AgentLogin, Decision, Entry, Lasts, Plan, Session, Vault};
+use vault_client::{Agent, Entry, Lasts, Session, Vault};
 use vault_core::{
     code::Code,
     generator,
@@ -15,6 +15,8 @@ use vault_core::{
 };
 
 use crate::{
+    approve::{self, Reply},
+    device_name,
     home::{Home, SavedPlan},
     now,
     prompt::{duration, plain, Prompt},
@@ -275,12 +277,10 @@ impl Owner {
             println!("  {}", *code.to_text());
             return Ok(());
         }
-        let login = AgentLogin::redeem(server, code, &device_name())?;
-        let ticket = Code::generate()?;
-        self.home.save_agent(&ticket, &login)?;
-        println!("{} is set up on this machine.", plain(login.name()));
+        let (name, ticket) = approve::set_up_agent(&self.home, server, code)?;
+        println!("{} is set up on this machine.", plain(&name));
         println!("Set this variable for the agent, and for nothing else:\n");
-        println!("  {TICKET}={}", *ticket.to_text());
+        println!("  {TICKET}={}", *ticket);
         println!("\nSo that agents know how to use it, run once: hv guide --install");
         Ok(())
     }
@@ -336,13 +336,7 @@ impl Owner {
         let vault = self.vault()?;
         let mut entry = find_item(&vault, item)?;
         let agent = find_agent(&vault, agent)?;
-        vault.unshare(&mut entry, &agent)?;
-        // Else an old yes would count again when it is shared again.
-        let stop = Ask::StopPlans {
-            agent: agent.account,
-            item: Some(entry.id),
-        };
-        wire::ask(&self.home, stop, || {})?;
+        approve::unshare(&self.home, &vault, &mut entry, &agent)?;
         println!(
             "{} can no longer use {}. It may have seen the password, so change it if in doubt.",
             plain(&agent.name),
@@ -427,45 +421,16 @@ impl Owner {
             (None, None) => "Allow? no, once, a time such as 30m or 7d, or always",
         };
         let answer = loop {
-            match reply(&self.prompt.line(label)?, request.plan) {
+            match Reply::parse(&self.prompt.line(label)?, request.plan) {
                 Ok(Reply::For(_)) if request.passkey.is_some() => eprintln!("no or once"),
                 Ok(answer) => break answer,
                 Err(why) => eprintln!("{why}"),
             }
         };
-        let plan = match answer {
-            Reply::For(lasts) => Some(Plan {
-                items: request.items.clone(),
-                until: match lasts {
-                    Lasts::Seconds(seconds) => Some(now().saturating_add(seconds)),
-                    Lasts::Always => None,
-                },
-                changes: request.change,
-                purpose: request.purpose.clone(),
-            }),
-            _ => None,
-        };
-        let decision = Decision {
-            allow: answer != Reply::No,
-            plan,
-        };
-        if let (Some(passkey), true) = (request.passkey, decision.allow) {
-            let mut entry = match request.items[..] {
-                [id] => vault.items()?.into_iter().find(|entry| entry.id == id),
-                _ => None,
-            }
-            .ok_or("the item is gone")?;
-            vault.add_passkey(&mut entry, passkey)?;
-        }
-        let allowed = decision.allow;
-        let sealed = vault.decide(agent, one.request, decision)?;
-        let decide = Ask::Decide {
-            request: one.request,
-            sealed,
-        };
-        match wire::ask(&self.home, decide, || {}) {
-            Ok(_) if allowed => println!("Allowed."),
-            Ok(_) => println!("Refused."),
+        let allowed = answer != Reply::No;
+        match approve::answer(&self.home, vault, agent, one.request, request, answer) {
+            Ok(()) if allowed => println!("Allowed."),
+            Ok(()) => println!("Refused."),
             Err(error) => println!("Too late: {error}."),
         }
         Ok(())
@@ -475,14 +440,11 @@ impl Owner {
         let vault = self.vault()?;
         if let Some(name) = args.stop {
             let agent = find_agent(&vault, &name)?;
-            let stop = Ask::StopPlans {
-                agent: agent.account,
-                item: match &args.item {
-                    Some(item) => Some(find_item(&vault, item)?.id),
-                    None => None,
-                },
+            let item = match &args.item {
+                Some(item) => Some(find_item(&vault, item)?.id),
+                None => None,
             };
-            wire::ask(&self.home, stop, || {})?;
+            approve::stop(&self.home, agent.account, item)?;
             println!("{} asks again.", plain(&agent.name));
             return Ok(());
         }
@@ -550,24 +512,6 @@ impl Owner {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reply {
-    No,
-    Once,
-    For(Lasts),
-}
-
-/// Only a plan can have a plain yes, because it says how long it is for.
-fn reply(text: &str, plan: Option<Lasts>) -> std::result::Result<Reply, String> {
-    Ok(match (text.trim().to_lowercase().as_str(), plan) {
-        ("" | "n" | "no", _) | ("0", Some(_)) => Reply::No,
-        ("0" | "o" | "once", None) => Reply::Once,
-        ("y" | "yes", Some(asked)) => Reply::For(asked),
-        ("always", _) => Reply::For(Lasts::Always),
-        (time, _) => Reply::For(Lasts::Seconds(duration(time)?.as_secs())),
-    })
-}
-
 fn lasting(lasts: Lasts) -> String {
     let Lasts::Seconds(seconds) = lasts else {
         return "until you stop it".into();
@@ -611,38 +555,5 @@ fn ago(seconds: u64) -> String {
         60..3600 => format!("{}m ago", seconds / 60),
         3600..86400 => format!("{}h ago", seconds / 3600),
         _ => format!("{}d ago", seconds / 86400),
-    }
-}
-
-/// Shown in the owner's list of devices.
-fn device_name() -> String {
-    let name = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::fs::read_to_string("/etc/hostname"))
-        .unwrap_or_default();
-    match name.trim() {
-        "" => "hv".into(),
-        name => format!("hv on {name}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_clear_yes_allows() {
-        let read = |text: &str| reply(text, None);
-        assert_eq!(read(""), Ok(Reply::No));
-        assert_eq!(read("no"), Ok(Reply::No));
-        assert_eq!(read("Once"), Ok(Reply::Once));
-        assert_eq!(read("0"), Ok(Reply::Once));
-        assert_eq!(read("30m"), Ok(Reply::For(Lasts::Seconds(1800))));
-        assert_eq!(read("always"), Ok(Reply::For(Lasts::Always)));
-        assert!(read("yes").is_err());
-        assert!(read("alway").is_err());
-        let plan = Some(Lasts::Seconds(60));
-        assert_eq!(reply("yes", plan), Ok(Reply::For(Lasts::Seconds(60))));
-        assert_eq!(reply("", plan), Ok(Reply::No));
-        assert_eq!(reply("0", plan), Ok(Reply::No));
     }
 }

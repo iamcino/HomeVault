@@ -1,0 +1,288 @@
+import {
+    Theme, Lang, Fluent, NavigationView, Page, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
+    AppearanceGroup, Dialog, DialogFrame, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
+    Segmented, Toast,
+} from "@cino-ui";
+import { State, Stage, Draft } from "state.slint";
+import { SecretField, LongField, Labelled } from "parts.slint";
+import { Welcome } from "welcome.slint";
+import { Items } from "items.slint";
+import { Agents } from "agents.slint";
+import { AboutSlint, Palette } from "std-widgets.slint";
+
+export { Theme, Lang, AppearanceEvents, Motion } from "@cino-ui";
+export { State }
+
+component Veil {
+    // The window gives the size, so that it can decide what fits.
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    TouchArea { }
+    Rectangle { background: Theme.scrim; }
+    @children
+}
+
+component Form inherits Veil {
+    init => { name.focus-input(); }
+    FocusScope {
+        // With a place of its own, it has no say in the size of the window.
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        DialogFrame {
+            content-width: min(460px, root.width - 32px);
+            DialogHeader { title: State.draft.id == "" ? Lang.t("Thêm mục", "Add an item") : Lang.t("Sửa mục", "Edit item"); }
+            if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+            DialogBody {
+                limit-height: max(160px, root.height - 220px);
+                if State.draft.id == "": Segmented {
+                    options: [Lang.t("Đăng nhập", "Login"), Lang.t("Ghi chú", "Note")];
+                    current: State.draft.login ? 0 : 1;
+                    selected(at) => { State.draft.login = at == 0; }
+                }
+                Labelled {
+                    label: Lang.t("Tên", "Name");
+                    name := TextField { label: Lang.t("Tên", "Name"); placeholder: "GitHub"; text <=> State.draft.name; accepted => { root.save(); } }
+                }
+                if State.draft.login: Labelled {
+                    label: Lang.t("Tên đăng nhập", "User name");
+                    TextField { label: Lang.t("Tên đăng nhập", "User name"); text <=> State.draft.username; accepted => { root.save(); } }
+                }
+                if State.draft.login: Labelled {
+                    label: Lang.t("Mật khẩu", "Password");
+                    SecretField { label: Lang.t("Mật khẩu", "Password"); text <=> State.draft.password; accepted => { root.save(); } }
+                    PillButton { text: Lang.t("Tạo", "Generate"); clicked => { State.generate(); } }
+                }
+                if State.draft.login: Labelled {
+                    label: Lang.t("Mã thiết lập 2FA", "One-time code setup");
+                    SecretField { label: Lang.t("Mã thiết lập 2FA", "One-time code setup"); placeholder: Lang.t("Khóa hoặc otpauth://", "Key or otpauth://"); text <=> State.draft.totp; accepted => { root.save(); } }
+                }
+                Labelled {
+                    label: Lang.t("Trang web", "Website");
+                    TextField { label: Lang.t("Trang web", "Website"); placeholder: "https://github.com"; text <=> State.draft.url; accepted => { root.save(); } }
+                }
+                Labelled {
+                    label: Lang.t("Ghi chú", "Notes");
+                    LongField { label: Lang.t("Ghi chú", "Notes"); text <=> State.draft.notes; }
+                }
+            }
+            DialogFooter {
+                PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.cancel(); } }
+                PillButton { text: Lang.t("Lưu", "Save"); primary: true; loading: State.busy; clicked => { root.save(); } }
+            }
+        }
+    }
+    function cancel() {
+        State.error = "";
+        State.form-open = false;
+    }
+    function save() {
+        if (!State.busy) {
+            State.busy = true;
+            State.save(State.draft);
+        }
+    }
+}
+
+component AddAgent inherits Veil {
+    callback closed();
+    property <string> name;
+    init => { field.focus-input(); }
+    function add() {
+        State.busy = true;
+        State.add-agent(root.name);
+        root.closed();
+    }
+    DialogFrame {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: Lang.t("Thêm agent", "Add an agent");
+            subtitle: Lang.t("Mỗi agent có tên và khóa riêng, nên bạn thấy ai đã dùng gì.", "Each agent has its own name and key, so you see who used what.");
+        }
+        Labelled {
+            label: Lang.t("Tên", "Name");
+            field := TextField { label: Lang.t("Tên agent", "Agent name"); placeholder: "claude"; text <=> root.name; accepted => { root.add(); } }
+        }
+        DialogFooter {
+            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.closed(); } }
+            PillButton { text: Lang.t("Thêm", "Add"); primary: true; enabled: root.name != ""; clicked => { root.add(); } }
+        }
+    }
+}
+
+// Something that is shown only now.
+component Once inherits Veil {
+    in property <string> title;
+    in property <string> body;
+    in property <string> value;
+    in property <string> close;
+    callback closed();
+    DialogFrame {
+        content-width: min(460px, root.width - 32px);
+        DialogHeader { title: root.title; subtitle: root.body; }
+        TextInput {
+            text: root.value;
+            read-only: true;
+            single-line: false;
+            wrap: char-wrap;
+            font-size: Theme.fs-body;
+            color: Theme.label;
+            accessible-label: root.title;
+        }
+        DialogFooter {
+            PillButton { text: Lang.t("Sao chép", "Copy"); clicked => { State.copy-text(root.value); } }
+            PillButton { text: root.close; primary: true; clicked => { root.closed(); } }
+        }
+    }
+}
+
+component Settings {
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    property <[int]> minutes: [1, 5, 15, 60, 240, 0];
+    Page {
+        title: Lang.t("Cài đặt", "Settings");
+        entrance: false;
+        GroupBox {
+            title: Lang.t("Bảo mật", "Security");
+            Row {
+                title: Lang.t("Tự khóa khi không dùng", "Lock when not used");
+                subtitle: Lang.t("Khi khóa, khóa giải mã bị xóa khỏi bộ nhớ của app.", "Locking removes the keys from the app's memory.");
+                ComboBox {
+                    label: Lang.t("Tự khóa sau", "Lock after");
+                    width: 150px;
+                    current-index: State.lock-after == 1 ? 0 : State.lock-after == 5 ? 1 : State.lock-after == 15 ? 2
+                        : State.lock-after == 60 ? 3 : State.lock-after == 240 ? 4 : 5;
+                    model: [
+                        Lang.t("1 phút", "1 minute"), Lang.t("5 phút", "5 minutes"), Lang.t("15 phút", "15 minutes"),
+                        Lang.t("1 giờ", "1 hour"), Lang.t("4 giờ", "4 hours"), Lang.t("Không bao giờ", "Never"),
+                    ];
+                    selected(at, _) => { State.set-lock-after(root.minutes[at]); }
+                }
+            }
+            RowSeparator { }
+            Row {
+                title: Lang.t("Khóa ngay", "Lock now");
+                subtitle: "Ctrl+L";
+                PillButton { text: Lang.t("Khóa", "Lock"); clicked => { State.lock(); } }
+            }
+        }
+        AppearanceGroup { }
+        GroupBox {
+            title: Lang.t("Tài khoản", "Account");
+            Row {
+                title: State.account;
+                subtitle: State.server;
+                PillButton { text: Lang.t("Đăng xuất", "Log out"); clicked => { State.logout(); } }
+            }
+        }
+        // Asked for by the licence of Slint.
+        HorizontalLayout {
+            alignment: center;
+            AboutSlint { width: 180px; height: 90px; }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Home Vault";
+    icon: @image-url("logo.svg");
+    preferred-width: 1100px;
+    preferred-height: 700px;
+    min-width: 480px;
+    min-height: 480px;
+    background: Theme.window-bg;
+    default-font-family: Theme.font;
+
+    in-out property <int> page: 0;
+    // Scroll bars come from Slint, not from the kit.
+    property <bool> dark: Theme.dark;
+    changed dark => { self.colours(); }
+    init => { self.colours(); }
+    function colours() { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+    property <bool> deleting;
+    property <bool> adding-agent;
+    property <bool> open: State.stage == Stage.open;
+    // Nothing that was open may still be there after the vault was locked.
+    changed open => { root.deleting = false; root.adding-agent = false; State.form-open = false; }
+
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            State.touch();
+            if (root.open && event.modifiers.control && event.text == "l") {
+                State.lock();
+                return accept;
+            }
+            reject
+        }
+        if !root.open: Welcome { }
+        if root.open: NavigationView {
+            brand: "Home Vault";
+            logo: @image-url("logo.svg");
+            title: root.page == 0 ? Lang.t("Mật khẩu", "Passwords") : root.page == 1 ? "Agent" : Lang.t("Cài đặt", "Settings");
+            selected <=> root.page;
+            item-selected => { State.error = ""; State.touch(); }
+            items: [
+                { text: Lang.t("Mật khẩu", "Passwords"), icon: Fluent.key, selected-icon: Fluent.key-filled },
+                { text: State.waiting.length > 0 ? "Agent (" + State.waiting.length + ")" : "Agent", icon: Fluent.apps, selected-icon: Fluent.apps-filled, dot: State.waiting.length > 0 ? Theme.warning : transparent },
+            ];
+            footer-items: [{ text: Lang.t("Cài đặt", "Settings"), icon: Fluent.settings, selected-icon: Fluent.settings-filled }];
+            if root.page == 0: Items { ask-delete => { root.deleting = true; } }
+            if root.page == 1: Agents { add => { root.adding-agent = true; } }
+            if root.page == 2: Settings { }
+        }
+    }
+
+    if root.open && root.page == 0 && !State.form-open && State.error != "": NoticeStrip {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - Theme.sp-4;
+        width: min(440px, parent.width - 32px);
+        kind: NoticeKind.danger;
+        text: State.error;
+        dismissible: true;
+        dismissed => { State.error = ""; }
+    }
+    if State.form-open: Form { }
+    if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
+    if State.recovery != "": Once {
+        title: Lang.t("Ghi lại mã khôi phục", "Write down your recovery code");
+        body: Lang.t("Mã chỉ hiện lần này. Đây là cách duy nhất vào lại nếu bạn quên mật khẩu chính.", "It is shown only now. It is the only way back in if you forget the master password.");
+        value: State.recovery;
+        close: Lang.t("Tôi đã ghi lại", "I wrote it down");
+        closed => { State.recovery = ""; }
+    }
+    if State.ticket != "": Once {
+        title: Lang.t(State.ticket-agent + " đã sẵn sàng", State.ticket-agent + " is ready");
+        body: Lang.t("Đặt biến này cho riêng agent đó. Với agent ở máy khác, phần sau dấu = là token. Mã chỉ hiện lần này.", "Set this variable for that agent only. For an agent elsewhere, the part after = is its token. It is shown only now.");
+        value: "HV_AGENT=" + State.ticket;
+        close: Lang.t("Xong", "Done");
+        closed => { State.ticket = ""; }
+    }
+    if root.deleting: Dialog {
+        heading: Lang.t("Xóa " + State.detail.name + "?", "Delete " + State.detail.name + "?");
+        body: Lang.t("Agent đang dùng mục này cũng mất quyền. Không khôi phục lại được.", "Agents that use it lose it too. This cannot be undone.");
+        buttons: [Lang.t("Hủy", "Cancel"), Lang.t("Xóa", "Delete")];
+        answered(at) => {
+            root.deleting = false;
+            if (at == 1) { State.delete(); }
+        }
+    }
+    Toast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - Theme.sp-6;
+        text: State.toast;
+        shown <=> State.toast-shown;
+    }
+}

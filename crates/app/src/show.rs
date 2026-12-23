@@ -1,0 +1,273 @@
+//! Between the window and the rest of the app.
+
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+
+use crate::desk::{self, Cmd, Sharing as How, Text, Update, View};
+
+slint::include_modules!();
+
+/// Turns what people do in the window into commands.
+pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
+    let state = ui.global::<State>();
+    macro_rules! on {
+        ($name:ident, |$($arg:ident),*| $cmd:expr) => {{
+            let send = send.clone();
+            state.$name(move |$($arg),*| send($cmd));
+        }};
+        ($name:ident, || $cmd:expr) => {
+            on!($name, | | $cmd)
+        };
+    }
+    on!(on_login, |server, name, password| Cmd::Login {
+        server: server.into(),
+        name: name.into(),
+        password: password.into(),
+    });
+    on!(on_register, |server, invite, name, password, again| {
+        Cmd::Register {
+            server: server.into(),
+            invite: invite.into(),
+            name: name.into(),
+            password: password.into(),
+            again: again.into(),
+        }
+    });
+    on!(on_unlock, |password| Cmd::Unlock(password.into()));
+    on!(on_lock, || Cmd::Lock);
+    on!(on_logout, || Cmd::Logout);
+    on!(on_set_lock_after, |minutes| Cmd::LockAfter(
+        minutes.max(0) as u32
+    ));
+    on!(on_touch, || Cmd::Touch);
+    on!(on_refresh, || Cmd::Refresh);
+    on!(on_search, |query| Cmd::Search(query.into()));
+    on!(on_select, |id| Cmd::Select(id.into()));
+    on!(on_copy, |key| Cmd::Copy(key.into()));
+    on!(on_copy_text, |text| Cmd::CopyText(text.into()));
+    on!(on_reveal, |key| Cmd::Reveal(key.into()));
+    on!(on_edit, |new| Cmd::Edit { new });
+    on!(on_generate, || Cmd::Generate);
+    on!(on_save, |draft| Cmd::Save(desk::Draft {
+        id: draft.id.into(),
+        login: draft.login,
+        name: draft.name.into(),
+        username: draft.username.into(),
+        password: draft.password.into(),
+        totp: draft.totp.into(),
+        url: draft.url.into(),
+        notes: draft.notes.into(),
+    }));
+    on!(on_delete, || Cmd::Delete);
+    on!(on_share, |agent, how, browser| Cmd::Share {
+        agent: agent.into(),
+        how: match how {
+            Sharing::No => How::No,
+            Sharing::Ask => How::Ask,
+            Sharing::Auto => How::Auto,
+        },
+        browser,
+    });
+    on!(on_add_agent, |name| Cmd::AddAgent(name.into()));
+    on!(on_answer, |request, reply, password| Cmd::Answer {
+        request: request.into(),
+        reply: reply.into(),
+        password: password.into(),
+    });
+    on!(on_stop, |agent, item| Cmd::Stop {
+        agent: agent.into(),
+        item: item.into(),
+    });
+}
+
+pub fn update(ui: &AppWindow, updates: Vec<Update>) {
+    let state = ui.global::<State>();
+    let english = ui.global::<Lang>().get_english();
+    let say = |text: Text| match english {
+        true => text.1,
+        false => text.0,
+    };
+    for update in updates {
+        match update {
+            Update::All(view) => {
+                state.set_busy(false);
+                show(&state, *view);
+            }
+            Update::Code(code) => show_code(&state, Some(code)),
+            Update::Form(draft) => {
+                state.set_error("".into());
+                state.set_draft(Draft {
+                    id: draft.id.into(),
+                    login: draft.login,
+                    name: draft.name.into(),
+                    username: draft.username.into(),
+                    password: draft.password.into(),
+                    totp: draft.totp.into(),
+                    url: draft.url.into(),
+                    notes: draft.notes.into(),
+                });
+                state.set_form_open(true);
+            }
+            Update::Password(password) => {
+                let mut draft = state.get_draft();
+                draft.password = password.into();
+                state.set_draft(draft);
+            }
+            Update::Recovery(code) => state.set_recovery(code.into()),
+            Update::Ticket { agent, ticket } => {
+                state.set_ticket_agent(agent.into());
+                state.set_ticket(ticket.into());
+            }
+            Update::Done(text) => {
+                state.set_error("".into());
+                state.set_form_open(false);
+                // What was typed must not stay behind in the closed form.
+                state.set_draft(Draft::default());
+                state.set_toast(say(text).into());
+                state.set_toast_shown(true);
+            }
+            Update::Failed(text) => state.set_error(say(text).into()),
+        }
+    }
+}
+
+fn show(state: &State, view: View) {
+    let stage = match view.stage {
+        desk::Stage::LoggedOut => Stage::LoggedOut,
+        desk::Stage::Locked => Stage::Locked,
+        desk::Stage::Open => Stage::Open,
+    };
+    if stage != state.get_stage() {
+        state.set_error("".into());
+        state.set_draft(Draft::default());
+    }
+    state.set_server(view.server.into());
+    state.set_account(view.account.into());
+    state.set_lock_after(view.lock_after as i32);
+    state.set_total(view.total as i32);
+    set(
+        &state.get_items(),
+        |new| state.set_items(new),
+        rows(view.items, item),
+    );
+    state.set_has_detail(view.detail.is_some());
+    let detail = view.detail.unwrap_or_default();
+    state.set_detail(item(detail.row));
+    set(
+        &state.get_fields(),
+        |new| state.set_fields(new),
+        rows(detail.fields, |one| FieldRow {
+            key: one.key.into(),
+            label: words(one.label),
+            value: one.value.into(),
+            secret: one.secret,
+        }),
+    );
+    set(
+        &state.get_shares(),
+        |new| state.set_shares(new),
+        rows(detail.shares, |one| ShareRow {
+            agent: one.agent.into(),
+            name: one.name.into(),
+            how: match one.how {
+                How::No => Sharing::No,
+                How::Ask => Sharing::Ask,
+                How::Auto => Sharing::Auto,
+            },
+            browser: one.browser,
+        }),
+    );
+    state.set_passkeys(detail.passkeys.join(", ").into());
+    show_code(state, detail.code);
+    set(
+        &state.get_agents(),
+        |new| state.set_agents(new),
+        rows(view.agents, |one| AgentRow {
+            name: one.name.into(),
+            items: one.items.join(", ").into(),
+        }),
+    );
+    set(
+        &state.get_waiting(),
+        |new| state.set_waiting(new),
+        rows(view.waiting, |one| WaitingRow {
+            request: one.request.into(),
+            agent: one.agent.into(),
+            items: one.items.join(", ").into(),
+            command: one.command.into(),
+            purpose: one.purpose.into(),
+            change: one.change,
+            passkey: one.passkey,
+            plan: one.plan.is_some(),
+            lasts: words(one.plan.unwrap_or_default()),
+        }),
+    );
+    set(
+        &state.get_plans(),
+        |new| state.set_plans(new),
+        rows(view.plans, |one| PlanRow {
+            agent: one.agent.into(),
+            agent_name: one.agent_name.into(),
+            item: one.item.into(),
+            item_name: one.item_name.into(),
+            lasts: words(one.lasts),
+            changes: one.changes,
+        }),
+    );
+    state.set_stage(stage);
+}
+
+fn show_code(state: &State, code: Option<desk::Code>) {
+    state.set_has_code(code.is_some());
+    let code = code.unwrap_or_default();
+    state.set_code(code.value.into());
+    state.set_code_seconds(code.seconds as i32);
+    state.set_code_period(code.period.max(1) as i32);
+}
+
+fn item(row: desk::Row) -> ItemRow {
+    let first = row.name.chars().find(|letter| letter.is_alphanumeric());
+    let first = first.map_or("?".into(), |letter| letter.to_uppercase().to_string());
+    ItemRow {
+        id: row.id.into(),
+        initial: first.into(),
+        name: row.name.into(),
+        about: row.about.into(),
+    }
+}
+
+fn words(text: Text) -> Words {
+    Words {
+        vi: text.0.into(),
+        en: text.1.into(),
+    }
+}
+
+fn rows<A, B>(rows: Vec<A>, to: impl Fn(A) -> B) -> Vec<B> {
+    rows.into_iter().map(to).collect()
+}
+
+/// Changes only the rows that are different. A new list would throw away what
+/// is being typed in a row, and where the list was scrolled to.
+fn set<T: Clone + PartialEq + 'static>(
+    old: &ModelRc<T>,
+    replace: impl Fn(ModelRc<T>),
+    rows: Vec<T>,
+) {
+    let known = old.as_any().downcast_ref::<VecModel<T>>();
+    let Some(known) = known.filter(|known| known.row_count() > 0 && !rows.is_empty()) else {
+        if old.row_count() != rows.len() {
+            replace(ModelRc::new(VecModel::from(rows)));
+        }
+        return;
+    };
+    while known.row_count() > rows.len() {
+        known.remove(known.row_count() - 1);
+    }
+    for (at, row) in rows.into_iter().enumerate() {
+        match known.row_data(at) {
+            None => known.push(row),
+            Some(same) if same == row => {}
+            Some(_) => known.set_row_data(at, row),
+        }
+    }
+}

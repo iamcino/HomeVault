@@ -2,7 +2,12 @@
 
 Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ giữ dữ liệu đã mã hóa.
 
-Đang ở giai đoạn đầu: mới có phần lõi, máy chủ và công cụ dòng lệnh `hv`, chưa có app. **Chưa dùng để lưu mật khẩu thật.**
+Đang ở giai đoạn đầu, chưa có ai ngoài dự án kiểm tra bảo mật. **Chưa dùng để lưu mật khẩu thật.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/item-dark-vi.png">
+  <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.png">
+</picture>
 
 | Thư mục | Nội dung |
 | --- | --- |
@@ -11,6 +16,7 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/api` | Những gì app và máy chủ trao đổi |
 | `crates/client` | Nối máy chủ và mở kho, dùng chung cho `hv` và các app |
 | `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
+| `crates/app` | App `home-vault` cho Windows và Linux |
 | `assets/logo` | Logo cho nền tối và nền sáng |
 
 ```sh
@@ -36,6 +42,20 @@ vault.example.com {
 ```
 
 rồi chạy máy chủ với `HOME_VAULT_BEHIND_PROXY=1`. Khi đó đừng mở cổng 8770 ra ngoài, vì máy chủ tin địa chỉ mà proxy báo.
+
+## Dùng app
+
+```sh
+cargo run --release -p vault-app
+```
+
+Trên Linux, cần cài `libfontconfig1-dev` trước khi biên dịch.
+
+Trong app, bạn thêm và tìm mật khẩu, lấy mã 2FA, chọn agent nào được dùng mục nào, và trả lời yêu cầu của agent trên máy đó. Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa sau 15 phút không dùng, đổi được trong Cài đặt.
+
+Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn được.
+
+App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.
 
 ## Dùng `hv`
 
@@ -116,7 +136,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- `hv` chỉ kết nối tới máy chủ của bạn. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App và `hv` chỉ kết nối tới máy chủ của bạn. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép
