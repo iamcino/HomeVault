@@ -1,5 +1,6 @@
 use std::{io::Write, time::Duration};
 
+pub use vault_client::plain;
 use zeroize::Zeroizing;
 
 use crate::Result;
@@ -66,19 +67,6 @@ pub fn duration(text: &str) -> std::result::Result<Duration, String> {
         return Err(bad());
     }
     Ok(Duration::from_secs(u64::from(count) * seconds))
-}
-
-/// Makes text from elsewhere safe to show: it stays on one line and cannot
-/// move the cursor, hide something or change the reading direction.
-pub fn plain(text: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
-    text.chars()
-        .map(|c| if hidden(c) { ' ' } else { c })
-        .take(200)
-        .collect()
 }
 
 #[cfg(test)]

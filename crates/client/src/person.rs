@@ -1,7 +1,7 @@
 //! The owner's side: an account opened with a master password.
 
+use http::Method;
 use serde::{Deserialize, Serialize};
-use ureq::http::Method;
 use uuid::Uuid;
 use vault_api::*;
 use vault_core::{
@@ -11,6 +11,7 @@ use vault_core::{
     passkey::Passkey,
     share::{Identity, PublicKey, Share},
 };
+use zeroize::Zeroizing;
 
 use crate::{
     agent::{approval_context, request_context, AgentKeys},
@@ -125,7 +126,16 @@ impl Session {
     pub fn unlock(&self, password: &str) -> Result<Vault> {
         let (_, wrapping) = keys::derive(password, &self.kdf)?;
         let key = VaultKey::unwrap(&self.vault_key.0, &wrapping, self.account)
-            .map_err(|_| Error::Invalid("the master password is wrong".into()))?;
+            .map_err(|_| Error::WrongPassword)?;
+        self.open(key)
+    }
+
+    /// With what [`Vault::key`] gave.
+    pub fn unlock_with_key(&self, key: [u8; 32]) -> Result<Vault> {
+        self.open(VaultKey::from_bytes(key))
+    }
+
+    fn open(&self, key: VaultKey) -> Result<Vault> {
         Ok(Vault {
             api: self.api()?,
             account: self.account,
@@ -156,8 +166,22 @@ impl Session {
 }
 
 impl Vault {
+    /// An open vault to keep for later, instead of the master password.
+    pub fn key(&self) -> &[u8; 32] {
+        self.key.as_bytes()
+    }
+
     pub fn items(&self) -> Result<Vec<Entry>> {
-        let all: Changes = self.api.get("/api/items")?;
+        self.read(&self.sealed_items()?)
+    }
+
+    /// The items as the server has them, which nobody can read without the
+    /// key. A device can keep them for when the server is out of reach.
+    pub fn sealed_items(&self) -> Result<Changes> {
+        self.api.get("/api/items")
+    }
+
+    pub fn read(&self, all: &Changes) -> Result<Vec<Entry>> {
         all.items
             .iter()
             .filter(|stored| !stored.deleted)
@@ -227,6 +251,16 @@ impl Vault {
         };
         login.passkeys.push(passkey);
         self.save(entry, None)
+    }
+
+    /// For what this device keeps besides the vault. Only the open vault can
+    /// read it. `context` says what it is.
+    pub fn seal(&self, context: &str, plain: &[u8]) -> Result<Vec<u8>> {
+        Ok(self.key.seal(context.as_bytes(), plain)?)
+    }
+
+    pub fn unseal(&self, context: &str, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        Ok(self.key.open(context.as_bytes(), sealed)?)
     }
 
     // --- agents -----------------------------------------------------------

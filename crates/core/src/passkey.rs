@@ -117,8 +117,13 @@ impl Passkey {
     /// `client_data` is the JSON that names the site and its challenge. Only
     /// sign it after checking that the site is the passkey's own.
     pub fn sign(&self, client_data: &[u8]) -> Result<Signed> {
+        self.sign_hash(&Sha256::digest(client_data).into())
+    }
+
+    /// For when the system made the client data, and tells only its hash.
+    pub fn sign_hash(&self, client_data: &[u8; 32]) -> Result<Signed> {
         let data = self.head(FLAGS);
-        let message = [data.as_slice(), &Sha256::digest(client_data)].concat();
+        let message = [data.as_slice(), client_data].concat();
         let signature: Signature = self.key()?.sign(&message);
         Ok(Signed {
             id: self.id.clone(),
@@ -138,6 +143,31 @@ impl Passkey {
         let bytes = Zeroizing::new(decode(self.key.as_str())?);
         SigningKey::from_slice(&bytes).map_err(|_| Error::Format)
     }
+}
+
+/// What a page's own script would have been told by the browser. The origin has
+/// to come from the browser, never from the page.
+pub fn client_data(kind: &str, challenge: &str, origin: &str) -> Result<String> {
+    decode(challenge)?;
+    let text = |text| serde_json::to_string(text).map_err(|_| Error::Format);
+    // In the order that the standard gives.
+    Ok(format!(
+        r#"{{"type":{},"challenge":{},"origin":{},"crossOrigin":false}}"#,
+        text(kind)?,
+        text(challenge)?,
+        text(origin)?
+    ))
+}
+
+/// A page may use passkeys of its own domain and of those above it.
+pub fn may_use(host: &str, rp_id: &str) -> bool {
+    let above = || {
+        rp_id.contains('.')
+            && host
+                .strip_suffix(rp_id)
+                .is_some_and(|rest| rest.ends_with('.'))
+    };
+    !rp_id.is_empty() && (host == rp_id || above())
 }
 
 fn decode(text: &str) -> Result<Vec<u8>> {
@@ -171,6 +201,21 @@ mod tests {
         let signature = Signature::from_der(&decode(&signed.signature).unwrap()).unwrap();
         public.verify(&message, &signature).unwrap();
         assert!(public.verify(b"other", &signature).is_err());
+    }
+
+    #[test]
+    fn a_page_uses_only_passkeys_of_its_own_site() {
+        assert!(may_use("example.com", "example.com"));
+        assert!(may_use("login.example.com", "example.com"));
+        for (host, site) in [
+            ("example.com", "login.example.com"),
+            ("badexample.com", "example.com"),
+            ("example.com", "com"),
+            ("example.com", ""),
+            ("", ""),
+        ] {
+            assert!(!may_use(host, site), "{host} {site}");
+        }
     }
 
     #[test]

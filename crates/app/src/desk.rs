@@ -7,6 +7,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use uuid::Uuid;
 use vault_api::{GivenShare, Use};
 use vault_cli::{
@@ -18,12 +19,14 @@ use vault_cli::{
     reference::Field,
     wire::{self, Answer, Ask},
 };
-use vault_client::{Agent, Entry, Lasts, Request, Session, Vault};
+use vault_client::{site::Call, Agent, Entry, Lasts, Request, Session, Vault};
 use vault_core::{
     generator,
     item::{Item, Kind, Login, Secret},
     totp::Totp,
 };
+
+use crate::browser::{Asked, Browsers, Question};
 
 type Result<T> = vault_cli::Result<T>;
 
@@ -84,6 +87,11 @@ pub enum Cmd {
         item: String,
     },
     CopyText(String),
+    /// Shows a code for a new browser. Whoever has it gets every password, so
+    /// it needs the master password.
+    PairBrowser(String),
+    ForgetBrowser(String),
+    Browser(Question),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +114,10 @@ pub enum Update {
         agent: String,
         ticket: String,
     },
+    /// The code for a new browser. Empty when it was used.
+    Pairing(String),
+    /// Brings the window up.
+    Front,
     /// What was asked for is done, so its form can close.
     Done(Text),
     Failed(Text),
@@ -139,6 +151,13 @@ pub struct View {
     pub agents: Vec<AgentRow>,
     pub waiting: Vec<WaitingRow>,
     pub plans: Vec<PlanRow>,
+    pub browsers: Vec<BrowserRow>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserRow {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -236,15 +255,18 @@ impl Default for Settings {
     }
 }
 
-pub trait Clipboard {
+/// What the app changes on this computer.
+pub trait Computer {
     fn set(&mut self, text: &str) -> Result<()>;
     /// Only if nothing else was copied since.
     fn clear(&mut self, text: &str);
+    /// So that browsers find this program.
+    fn tell_browsers(&self, home: &Home) -> Result<()>;
 }
 
 pub struct Desk {
     home: Home,
-    clipboard: Box<dyn Clipboard>,
+    computer: Box<dyn Computer>,
     settings: Settings,
     session: Option<Session>,
     open: Option<Open>,
@@ -264,16 +286,17 @@ struct Open {
     chosen: Option<Uuid>,
     revealed: Vec<Field>,
     fetched: Instant,
+    browsers: Browsers,
 }
 
 impl Desk {
-    pub fn new(home: Home, clipboard: Box<dyn Clipboard>) -> Self {
+    pub fn new(home: Home, computer: Box<dyn Computer>) -> Self {
         let settings = std::fs::read(home.path("app.json"));
         let settings = settings.map(|file| serde_json::from_slice(&file).unwrap_or_default());
         Self {
             session: home.session().ok(),
             home,
-            clipboard,
+            computer,
             settings: settings.unwrap_or_default(),
             open: None,
             copied: None,
@@ -284,6 +307,9 @@ impl Desk {
     pub fn handle(&mut self, cmd: Cmd) -> Vec<Update> {
         if matches!(cmd, Cmd::Tick) {
             return self.tick();
+        }
+        if let Cmd::Browser(question) = cmd {
+            return self.browser(question);
         }
         self.last_use = Instant::now();
         let quiet = matches!(
@@ -303,7 +329,7 @@ impl Desk {
 
     fn run(&mut self, cmd: Cmd) -> Result<Vec<Update>> {
         match cmd {
-            Cmd::Start | Cmd::Touch | Cmd::Tick => {}
+            Cmd::Start | Cmd::Touch | Cmd::Tick | Cmd::Browser(_) => {}
             Cmd::Login {
                 server,
                 name,
@@ -353,6 +379,7 @@ impl Desk {
                 self.open = None;
                 let told = session.logout();
                 self.home.forget_session()?;
+                Browsers::forget_all(&self.home);
                 told.map_err(|_| "logged out here, but the server did not hear it")?;
             }
             Cmd::LockAfter(minutes) => {
@@ -450,13 +477,94 @@ impl Desk {
                 let done = text("Đã thu hồi quyền", "Taken back");
                 return Ok(vec![Update::Done(done)]);
             }
+            Cmd::PairBrowser(password) => {
+                self.check_password(&password)?;
+                self.computer.tell_browsers(&self.home)?;
+                let code = self.opened()?.browsers.offer()?;
+                return Ok(vec![Update::Pairing(code)]);
+            }
+            Cmd::ForgetBrowser(id) => {
+                let home = self.home.clone();
+                let open = self.opened()?;
+                open.browsers.forget(&home, &open.vault, &id)?;
+            }
         }
         Ok(Vec::new())
+    }
+
+    fn check_password(&self, password: &str) -> Result<()> {
+        let session = self
+            .session
+            .as_ref()
+            .ok_or("this device is not logged in")?;
+        session.unlock(password)?;
+        Ok(())
+    }
+
+    /// Always answers, because the browser waits for it.
+    fn browser(&mut self, question: Question) -> Vec<Update> {
+        let mut updates = Vec::new();
+        let state = match (&self.session, &self.open) {
+            (_, Some(_)) => "open",
+            _ => "locked",
+        };
+        let answer = match (question.asked, &mut self.open) {
+            (Asked::State, _) => json!({ "state": state }),
+            (Asked::Show, _) => {
+                updates.push(Update::Front);
+                json!({ "state": state })
+            }
+            (Asked::Sealed(..), None) => json!({ "error": "locked" }),
+            (Asked::Sealed(greeting, message), Some(open)) => {
+                let (mut in_use, mut changed, mut met) = (false, false, None);
+                let (computer, copied) = (&mut self.computer, &mut self.copied);
+                let vault = &open.vault;
+                let entries = &mut open.entries;
+                let answer = open.browsers.answer(&greeting, &message, |call| {
+                    if let Call::Hello { browser } = &call {
+                        met = Some(browser.clone());
+                    }
+                    let done = call.run(vault, entries, vault_cli::now())?;
+                    (in_use, changed) = (done.in_use, done.changed);
+                    if let Some(value) = done.copy {
+                        computer.set(&value)?;
+                        *copied = Some((value.into(), Instant::now()));
+                    }
+                    Ok(done.answer)
+                });
+                if in_use {
+                    self.last_use = Instant::now();
+                }
+                if let Some(name) = met {
+                    // When it cannot be saved, the browser has to be paired
+                    // again next time.
+                    let met = open.browsers.meet(&self.home, vault, &message.id, &name);
+                    if met.unwrap_or_default() {
+                        changed = true;
+                        updates.push(Update::Pairing(String::new()));
+                        updates.push(Update::Done(text(
+                            "Đã ghép trình duyệt",
+                            "The browser is paired",
+                        )));
+                    }
+                }
+                if changed {
+                    // It was saved. Seeing it can wait for the next try.
+                    let _ = open.fetch();
+                    updates.insert(0, self.view());
+                }
+                answer
+            }
+        };
+        // Failing means that the browser went away.
+        let _ = question.answer.send(answer);
+        updates
     }
 
     fn open(&mut self, session: Session, password: &str) -> Result<()> {
         let vault = session.unlock(password)?;
         self.session = Some(session);
+        let browsers = Browsers::load(&self.home, &vault);
         let mut open = Open {
             vault,
             entries: Vec::new(),
@@ -468,6 +576,7 @@ impl Desk {
             chosen: None,
             revealed: Vec::new(),
             fetched: Instant::now(),
+            browsers,
         };
         open.fetch()?;
         open.look_for_requests(&self.home)?;
@@ -482,7 +591,7 @@ impl Desk {
     }
 
     fn copy(&mut self, value: String) -> Result<()> {
-        self.clipboard.set(&value)?;
+        self.computer.set(&value)?;
         self.copied = Some((value.into(), Instant::now()));
         Ok(())
     }
@@ -503,9 +612,8 @@ impl Desk {
         let (_, account, request) = open.waiting[at].clone();
         let reply = Reply::parse(reply, request.plan)?;
         if reply != Reply::No {
-            session
-                .ok_or("this device is not logged in")?
-                .unlock(password)?;
+            let session = session.ok_or("this device is not logged in")?;
+            session.unlock(password)?;
         }
         let agent = open.agents.iter().find(|one| one.account == account);
         let passkey = request.passkey.is_some();
@@ -522,7 +630,7 @@ impl Desk {
 
     fn tick(&mut self) -> Vec<Update> {
         if let Some((value, _)) = self.copied.take_if(|(_, at)| at.elapsed() > CLIPBOARD) {
-            self.clipboard.clear(value.as_str());
+            self.computer.clear(value.as_str());
         }
         let limit = Duration::from_secs(u64::from(self.settings.lock_after) * 60);
         if self.open.is_some() && !limit.is_zero() && self.last_use.elapsed() > limit {
@@ -558,6 +666,13 @@ impl Desk {
         if let Some(open) = &self.open {
             view.stage = Stage::Open;
             open.show(&self.home, &mut view);
+            let browsers = open.browsers.paired.iter();
+            view.browsers = browsers
+                .map(|one| BrowserRow {
+                    id: one.id.clone(),
+                    name: one.name.clone(),
+                })
+                .collect();
         }
         Update::All(Box::new(view))
     }

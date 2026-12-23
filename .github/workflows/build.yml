@@ -5,7 +5,7 @@ name: Build
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "skills/**", "Cargo.*", ".github/workflows/build.yml"]
+    paths: ["crates/**", "extension/**", "skills/**", "Cargo.*", ".github/workflows/build.yml"]
   workflow_dispatch:
 
 permissions:
@@ -47,4 +47,25 @@ jobs:
             target/release/vault-server
             target/release/vault-server.exe
             LICENSE
+          retention-days: 14
+
+  extension:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - run: python3 extension/pack.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-vault-extension
+          path: |
+            extension/dist/chromium
+            extension/dist/home-vault-gecko.zip
           retention-days: 14

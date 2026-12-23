@@ -1,0 +1,190 @@
+// The vault of people who have a server: opened right here, without the app.
+
+import { makeRoom } from "./room.js";
+import * as store from "./store.js";
+
+/** The server has something new for us at the latest after this. */
+const FRESH = 60 * 1000;
+export const LOCK_AFTER = 15;
+
+export class Trouble extends Error {
+  constructor({ kind, message }) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+let room = null;
+async function send(method, args) {
+  if (!chrome.offscreen) {
+    room ??= makeRoom();
+    return room(method, args);
+  }
+  if (!(await chrome.offscreen.hasDocument())) {
+    room ??= chrome.offscreen
+      .createDocument({
+        url: "offscreen.html",
+        reasons: ["WORKERS"],
+        justification: "Opens the vault and reads it apart from the browser's own work.",
+      })
+      .finally(() => (room = null));
+    await room;
+  }
+  return chrome.runtime.sendMessage({ to: "offscreen", method, args });
+}
+
+async function run(method, ...args) {
+  const { result, error } = await send(method, args);
+  if (error) throw new Trouble(error);
+  return result;
+}
+
+const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+const fromBase64 = (words) => Uint8Array.from(atob(words), (letter) => letter.charCodeAt(0));
+
+export const settings = async () => ({
+  lockAfter: LOCK_AFTER,
+  stay: false,
+  ...(await store.get("settings")),
+});
+
+export const isSetUp = async () => !!(await store.get("session"));
+
+// The key of the open vault is only in memory, where it survives when the
+// browser puts the extension to rest, and is gone when the browser ends. Only
+// people who want to stay unlocked have it on the disk, sealed with a key that
+// the browser does not give out.
+
+const CONTEXT = { name: "AES-GCM", iv: new Uint8Array(12) };
+
+async function keep(key) {
+  await chrome.storage.session.set({ key: toBase64(key), used: Date.now() });
+  if (!(await settings()).stay) return store.remove("stay");
+  // Each key seals once, so the fixed number above never repeats with it.
+  const use = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  await store.put("stay", { use, sealed: await crypto.subtle.encrypt(CONTEXT, use, Uint8Array.from(key)) });
+}
+
+async function keptKey() {
+  const { key, used } = await chrome.storage.session.get(["key", "used"]);
+  const { stay, lockAfter } = await settings();
+  if (key) {
+    if (!stay && lockAfter && Date.now() - used > lockAfter * 60 * 1000) return null;
+    return [...fromBase64(key)];
+  }
+  const kept = stay && (await store.get("stay"));
+  if (!kept) return null;
+  const opened = new Uint8Array(await crypto.subtle.decrypt(CONTEXT, kept.use, kept.sealed));
+  await chrome.storage.session.set({ key: toBase64(opened), used: Date.now() });
+  return [...opened];
+}
+
+let fetched = 0;
+let fetching = null;
+
+/** Gets the items from the server. Without it, those from last time stay. */
+function refresh() {
+  fetching ??= (async () => {
+    try {
+      await store.put("items", await run("fetch"));
+      fetched = Date.now();
+    } catch (why) {
+      // Another device logged this one out.
+      if (why.kind === "logged_out") await forgetHere();
+      throw why;
+    } finally {
+      fetching = null;
+    }
+  })();
+  return fetching;
+}
+
+/** Opens the vault again when it should be open. */
+let opening = null;
+export function state() {
+  opening ??= reopen().finally(() => (opening = null));
+  return opening;
+}
+
+async function reopen() {
+  const session = await store.get("session");
+  if (!session) return "unpaired";
+  const key = await keptKey();
+  if (!key) {
+    await lock();
+    return "locked";
+  }
+  if (await run("is_open")) return "open";
+  await run("set_session", session);
+  await run("unlock_with_key", key);
+  const items = await store.get("items");
+  if (items) await run("load", items);
+  const news = refresh();
+  if (items) news.catch(() => {});
+  else await news;
+  return "open";
+}
+
+async function opened() {
+  await store.put("session", await run("session"));
+  await keep(await run("key"));
+  fetched = 0;
+  const items = await store.get("items");
+  if (items) await run("load", items).catch(() => store.remove("items"));
+  await refresh().catch((why) => {
+    if (!items) throw why;
+  });
+}
+
+export async function login({ server, name, password, device }) {
+  await run("login", server, name, password, device);
+  await store.remove("items");
+  await opened();
+}
+
+export async function register({ server, invite, name, password, device }) {
+  const recovery = await run("register", server, invite, name, password, device);
+  // The account is there from here on, so the code must come out.
+  await store.remove("items");
+  await opened().catch(() => {});
+  return { recovery };
+}
+
+export async function unlock(password) {
+  const session = await store.get("session");
+  await run("set_session", session);
+  await run("unlock", password);
+  await opened();
+}
+
+export async function lock() {
+  await chrome.storage.session.remove(["key", "used"]);
+  await store.remove("stay");
+  await run("lock");
+}
+
+export async function change(wanted) {
+  await store.put("settings", { ...(await settings()), ...wanted });
+  if (await run("is_open")) await keep(await run("key"));
+}
+
+async function forgetHere() {
+  await chrome.storage.session.remove(["key", "used"]);
+  await store.clear();
+  await run("lock");
+}
+
+export async function logout() {
+  const session = await store.get("session");
+  if (session) await run("set_session", session);
+  await run("logout");
+  await forgetHere();
+}
+
+export async function ask(call) {
+  const { answer, changed, in_use, copy } = JSON.parse(await run("ask", JSON.stringify(call)));
+  if (in_use) await chrome.storage.session.set({ used: Date.now() });
+  if (changed) await refresh().catch(() => {});
+  else if (Date.now() - fetched > FRESH) refresh().catch(() => {});
+  return copy == null ? answer : { ...answer, copy };
+}

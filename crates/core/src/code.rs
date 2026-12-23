@@ -1,5 +1,5 @@
 //! Codes that people copy by hand: the recovery code, and the one-time code
-//! that sets up an agent.
+//! that sets up an agent or a browser.
 //!
 //! A code is 160 random bits, so unlike a password it cannot be guessed and
 //! needs no slow derivation. HKDF turns it into a proof for the server and a
@@ -29,6 +29,8 @@ pub enum Purpose {
     AgentSetup,
     /// Tells the agents on one machine apart, and seals each one's keys there.
     AgentTicket,
+    /// Lets a browser and the app on the same computer talk in private.
+    Browser,
 }
 
 impl Purpose {
@@ -37,6 +39,7 @@ impl Purpose {
             Purpose::Recovery => b"home-vault/recovery/v1",
             Purpose::AgentSetup => b"home-vault/agent-setup/v1",
             Purpose::AgentTicket => b"home-vault/agent-ticket/v1",
+            Purpose::Browser => b"home-vault/browser/v1",
         }
     }
 }
@@ -105,7 +108,7 @@ impl Code {
         seal::open(&key, context, sealed)
     }
 
-    fn derive(&self, purpose: Purpose, part: &[u8]) -> [u8; 32] {
+    pub(crate) fn derive(&self, purpose: Purpose, part: &[u8]) -> [u8; 32] {
         let mut out = [0; 32];
         Hkdf::<Sha256>::new(Some(purpose.label()), &self.0)
             .expand(part, &mut out)

@@ -1,0 +1,411 @@
+//! What browser extensions ask of an open vault, whether it is open in the app
+//! on the same computer or in the extension itself.
+//!
+//! The extension tells the address of the page as the browser knows it, and
+//! every answer is only for items of that site.
+
+use data_encoding::BASE64URL_NOPAD;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use url::{Host, Url};
+use uuid::Uuid;
+use vault_core::{
+    generator,
+    item::{Item, Kind, Login},
+    passkey::{client_data, may_use, Passkey},
+    totp::Totp,
+};
+
+use crate::{plain, Entry, Error, Result, Vault};
+
+#[derive(Deserialize)]
+#[serde(tag = "call", rename_all = "snake_case")]
+pub enum Call {
+    Hello {
+        browser: String,
+    },
+    /// The items for a page, without anything secret.
+    Logins {
+        url: Url,
+    },
+    Fill {
+        url: Url,
+        id: Uuid,
+    },
+    /// Copies through the app, which clears it again after a while.
+    Copy {
+        url: Url,
+        id: Uuid,
+        field: Field,
+    },
+    Generate,
+    Save {
+        url: Url,
+        /// The item to change. Without it, a new one.
+        id: Option<Uuid>,
+        username: String,
+        password: String,
+    },
+    Passkeys {
+        url: Url,
+        rp_id: String,
+        /// Those that the site would take. When empty, any for the site.
+        #[serde(default)]
+        allow: Vec<String>,
+    },
+    NewPasskey {
+        url: Url,
+        rp_id: String,
+        rp_name: String,
+        user_id: String,
+        user_name: String,
+        challenge: String,
+        exclude: Vec<String>,
+        /// Where to keep it. Without it, in a new item.
+        id: Option<Uuid>,
+    },
+    SignPasskey {
+        url: Url,
+        rp_id: String,
+        challenge: String,
+        id: String,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Field {
+    Password,
+    Code,
+}
+
+/// What came of a call.
+pub struct Done {
+    pub answer: Value,
+    /// The vault has something new.
+    pub changed: bool,
+    /// Someone is there, so the vault should not lock itself now.
+    pub in_use: bool,
+    /// Belongs into the clipboard.
+    pub copy: Option<String>,
+}
+
+impl Call {
+    pub fn run(self, vault: &Vault, entries: &mut [Entry], time: u64) -> Result<Done> {
+        let (mut changed, mut copy) = (false, None);
+        let in_use = !matches!(
+            self,
+            Call::Hello { .. } | Call::Logins { .. } | Call::Passkeys { .. }
+        );
+        let answer = match self {
+            Call::Hello { .. } => json!({}),
+            Call::Logins { url } => {
+                let mut found: Vec<_> = entries
+                    .iter()
+                    .filter_map(|entry| Some((nearness(&entry.item, &url)?, entry)))
+                    .filter_map(|(near, entry)| Some((near, entry, login(&entry.item)?)))
+                    .collect();
+                found.sort_by_key(|(near, ..)| *near);
+                let items = found.iter().map(|(_, entry, login)| {
+                    json!({
+                        "id": entry.id,
+                        "name": plain(&entry.item.name),
+                        "username": plain(&login.username),
+                        "password": !login.password.as_str().is_empty(),
+                        "totp": !login.totp.as_str().is_empty(),
+                    })
+                });
+                json!({ "items": items.collect::<Vec<_>>() })
+            }
+            Call::Fill { url, id } => {
+                let login = login_for(entries, &url, id)?;
+                let code = Totp::parse(login.totp.as_str()).ok().map(|totp| {
+                    json!({
+                        "value": totp.code(time).0,
+                        "seconds": totp.period() - time % totp.period(),
+                    })
+                });
+                json!({
+                    "username": login.username,
+                    "password": login.password.as_str(),
+                    "code": code,
+                })
+            }
+            Call::Copy { url, id, field } => {
+                let login = login_for(entries, &url, id)?;
+                copy = Some(match field {
+                    Field::Password => login.password.as_str().into(),
+                    Field::Code => Totp::parse(login.totp.as_str())?.code(time).0,
+                });
+                json!({})
+            }
+            Call::Generate => {
+                json!({ "password": *generator::password(&Default::default())? })
+            }
+            Call::Save {
+                url,
+                id,
+                username,
+                password,
+            } => {
+                changed = true;
+                let id = match id {
+                    Some(id) => {
+                        let entry = entries.iter_mut().find(|one| one.id == id);
+                        let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                        nearness(&entry.item, &url)
+                            .ok_or_else(|| no("this item belongs to another site"))?;
+                        change(vault, entry, |login| login.password = password.into())?;
+                        id
+                    }
+                    None => {
+                        let login = Login {
+                            username,
+                            password: password.into(),
+                            ..Login::default()
+                        };
+                        vault.add(new_item(&url, "", login)?)?.id
+                    }
+                };
+                json!({ "id": id })
+            }
+            Call::Passkeys { url, rp_id, allow } => {
+                check(&url, &rp_id)?;
+                let items = entries.iter().flat_map(|entry| {
+                    let passkeys = login(&entry.item).map_or(&[][..], |login| &login.passkeys);
+                    passkeys
+                        .iter()
+                        .filter(|one| one.rp_id == rp_id)
+                        .filter(|one| allow.is_empty() || allow.contains(&one.id))
+                        .map(|one| {
+                            json!({
+                                "id": one.id,
+                                "item": plain(&entry.item.name),
+                                "username": plain(&one.user_name),
+                            })
+                        })
+                });
+                json!({ "items": items.collect::<Vec<_>>() })
+            }
+            Call::NewPasskey {
+                url,
+                rp_id,
+                rp_name,
+                user_id,
+                user_name,
+                challenge,
+                exclude,
+                id,
+            } => {
+                check(&url, &rp_id)?;
+                let data = client_data("webauthn.create", &challenge, &origin(&url))?;
+                let mut known = entries.iter().filter_map(|entry| login(&entry.item));
+                if known.any(|login| login.passkeys.iter().any(|one| exclude.contains(&one.id))) {
+                    return Err(no("the vault has a passkey for this account already"));
+                }
+                let passkey = Passkey::generate(&rp_id, &user_id, &user_name)?;
+                let mut answer = value(passkey.register()?)?;
+                answer["client_data"] = BASE64URL_NOPAD.encode(data.as_bytes()).into();
+                changed = true;
+                match id {
+                    Some(id) => {
+                        let entry = entries.iter_mut().find(|one| one.id == id);
+                        let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                        nearness(&entry.item, &url)
+                            .ok_or_else(|| no("this item belongs to another site"))?;
+                        change(vault, entry, |login| {
+                            // A site has one passkey for an account at a time.
+                            login
+                                .passkeys
+                                .retain(|one| one.rp_id != rp_id || one.user_id != user_id);
+                            login.passkeys.push(passkey);
+                        })?;
+                    }
+                    None => {
+                        let login = Login {
+                            username: user_name,
+                            passkeys: vec![passkey],
+                            ..Login::default()
+                        };
+                        vault.add(new_item(&url, &rp_name, login)?)?;
+                    }
+                }
+                answer
+            }
+            Call::SignPasskey {
+                url,
+                rp_id,
+                challenge,
+                id,
+            } => {
+                check(&url, &rp_id)?;
+                let data = client_data("webauthn.get", &challenge, &origin(&url))?;
+                let mut passkeys = entries
+                    .iter()
+                    .filter_map(|entry| login(&entry.item))
+                    .flat_map(|login| &login.passkeys);
+                let passkey = passkeys.find(|one| one.id == id && one.rp_id == rp_id);
+                let signed = passkey
+                    .ok_or_else(|| no("the item is gone"))?
+                    .sign(data.as_bytes())?;
+                let mut answer = value(signed)?;
+                answer["client_data"] = BASE64URL_NOPAD.encode(data.as_bytes()).into();
+                answer
+            }
+        };
+        Ok(Done {
+            answer,
+            changed,
+            in_use,
+            copy,
+        })
+    }
+}
+
+fn no(why: &str) -> Error {
+    Error::Invalid(why.into())
+}
+
+fn value(of: impl Serialize) -> Result<Value> {
+    serde_json::to_value(of).map_err(|_| Error::Answer)
+}
+
+fn login_for<'a>(entries: &'a [Entry], url: &Url, id: Uuid) -> Result<&'a Login> {
+    let entry = entries.iter().find(|one| one.id == id);
+    let entry = entry.ok_or_else(|| no("the item is gone"))?;
+    nearness(&entry.item, url).ok_or_else(|| no("this item belongs to another site"))?;
+    login(&entry.item).ok_or_else(|| no("the item is not a login"))
+}
+
+/// Leaves the item as it was when saving fails.
+fn change(vault: &Vault, entry: &mut Entry, edit: impl FnOnce(&mut Login)) -> Result<()> {
+    let before = entry.item.clone();
+    let Kind::Login(login) = &mut entry.item.kind else {
+        return Err(no("the item is not a login"));
+    };
+    edit(login);
+    let saved = vault.update(entry);
+    if saved.is_err() {
+        entry.item = before;
+    }
+    saved
+}
+
+fn new_item(url: &Url, name: &str, login: Login) -> Result<Item> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| no("the page has no address"))?;
+    let name = match name.trim() {
+        "" => host.strip_prefix("www.").unwrap_or(host),
+        name => name,
+    };
+    Ok(Item {
+        name: name.into(),
+        kind: Kind::Login(login),
+        urls: vec![origin(url)],
+        ..Item::default()
+    })
+}
+
+fn login(item: &Item) -> Option<&Login> {
+    match &item.kind {
+        Kind::Login(login) => Some(login),
+        _ => None,
+    }
+}
+
+fn origin(url: &Url) -> String {
+    url.origin().ascii_serialization()
+}
+
+/// Browsers offer passkeys only to pages that nobody on the way can change.
+fn check(url: &Url, rp_id: &str) -> Result<()> {
+    let host = url.host_str().unwrap_or_default();
+    let safe = url.scheme() == "https" || host == "localhost" || host.ends_with(".localhost");
+    match safe && may_use(host, rp_id) {
+        true => Ok(()),
+        false => Err(no("the page asks for a passkey of another site")),
+    }
+}
+
+/// How well an item fits a page: 0 for the very same place, 1 for another
+/// part of the same site. `None` when it is for another site.
+fn nearness(item: &Item, page: &Url) -> Option<u8> {
+    let near = item.urls.iter().filter_map(|saved| {
+        let saved = match saved.contains("://") {
+            true => Url::parse(saved),
+            false => Url::parse(&format!("{}://{saved}", page.scheme())),
+        };
+        same_site(&saved.ok()?, page)
+    });
+    near.min()
+}
+
+fn same_site(saved: &Url, page: &Url) -> Option<u8> {
+    if !matches!(page.scheme(), "http" | "https") {
+        return None;
+    }
+    // Others on the network can pose as a page without encryption.
+    if saved.scheme() == "https" && page.scheme() == "http" {
+        return None;
+    }
+    if saved.host_str()? == page.host_str()? {
+        // Without a domain, each port is a program of its own.
+        let whole = match page.host()? {
+            Host::Domain(name) => name.contains('.'),
+            _ => false,
+        };
+        let same_port = saved.port_or_known_default() == page.port_or_known_default();
+        return (whole || same_port).then_some(0);
+    }
+    let site = |url: &Url| {
+        let host = url.domain()?;
+        // Such as example.co.uk. Without a known ending there is no telling
+        // where a site ends.
+        let site = psl::domain(host.as_bytes())?;
+        let known = site.suffix().is_known();
+        known.then(|| site.as_bytes().to_vec())
+    };
+    (site(saved)? == site(page)?).then_some(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_is_offered_only_to_its_own_site() {
+        let near = |saved: &str, page: &str| {
+            let item = Item {
+                urls: vec![saved.into()],
+                ..Item::default()
+            };
+            nearness(&item, &Url::parse(page).unwrap())
+        };
+        assert_eq!(
+            near("https://github.com", "https://github.com/login"),
+            Some(0)
+        );
+        assert_eq!(near("github.com", "https://github.com/login"), Some(0));
+        assert_eq!(
+            near("https://example.co.uk", "https://id.example.co.uk"),
+            Some(1)
+        );
+        assert_eq!(
+            near("http://192.168.1.5:8080", "http://192.168.1.5:8080/x"),
+            Some(0)
+        );
+        for (saved, page) in [
+            ("https://github.com", "http://github.com"),
+            ("https://github.com", "https://github.com.evil.example"),
+            ("https://a.co.uk", "https://b.co.uk"),
+            ("https://a.github.io", "https://b.github.io"),
+            ("http://192.168.1.5:8080", "http://192.168.1.5:9090"),
+            ("http://nas:80", "http://nas:81"),
+            ("https://a.lan", "https://b.lan"),
+            ("https://github.com", "file:///github.com"),
+        ] {
+            assert_eq!(near(saved, page), None, "{saved} {page}");
+        }
+    }
+}

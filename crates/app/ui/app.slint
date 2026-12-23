@@ -146,7 +146,37 @@ component Once inherits Veil {
     }
 }
 
+component PairBrowser inherits Veil {
+    callback closed();
+    property <string> password;
+    init => { field.focus-input(); }
+    function go-on() {
+        if (!State.busy && root.password != "") {
+            State.busy = true;
+            State.error = "";
+            State.pair-browser(root.password);
+        }
+    }
+    DialogFrame {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: Lang.t("Ghép trình duyệt", "Pair a browser");
+            subtitle: Lang.t("Trình duyệt đã ghép điền được mọi mật khẩu khi kho đang mở.", "A paired browser can fill in every password while the vault is open.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        Labelled {
+            label: Lang.t("Mật khẩu chính", "Master password");
+            field := SecretField { label: Lang.t("Mật khẩu chính", "Master password"); text <=> root.password; accepted => { root.go-on(); } }
+        }
+        DialogFooter {
+            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; root.closed(); } }
+            PillButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.go-on(); } }
+        }
+    }
+}
+
 component Settings {
+    callback pair();
     preferred-width: 100%;
     preferred-height: 100%;
     min-width: 0px;
@@ -177,6 +207,22 @@ component Settings {
                 title: Lang.t("Khóa ngay", "Lock now");
                 subtitle: "Ctrl+L";
                 PillButton { text: Lang.t("Khóa", "Lock"); clicked => { State.lock(); } }
+            }
+        }
+        GroupBox {
+            title: Lang.t("Trình duyệt", "Browsers");
+            for browser in State.browsers: VerticalLayout {
+                Row {
+                    title: browser.name;
+                    subtitle: Lang.t("Đã ghép", "Paired");
+                    PillButton { text: Lang.t("Bỏ ghép", "Forget"); clicked => { State.forget-browser(browser.id); } }
+                }
+                RowSeparator { }
+            }
+            Row {
+                title: Lang.t("Extension Home Vault", "Home Vault extension");
+                subtitle: Lang.t("Extension cũng có thể đăng nhập thẳng vào server mà không cần app.", "It can also log in to your server by itself, without this app.");
+                PillButton { text: Lang.t("Ghép trình duyệt", "Pair a browser"); clicked => { root.pair(); } }
             }
         }
         AppearanceGroup { }
@@ -214,9 +260,12 @@ export component AppWindow inherits Window {
     function colours() { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
     property <bool> deleting;
     property <bool> adding-agent;
+    property <bool> pairing;
+    property <bool> has-code: State.pairing != "";
+    changed has-code => { root.pairing = false; }
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
-    changed open => { root.deleting = false; root.adding-agent = false; State.form-open = false; }
+    changed open => { root.deleting = false; root.adding-agent = false; root.pairing = false; State.form-open = false; }
 
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -241,7 +290,7 @@ export component AppWindow inherits Window {
             footer-items: [{ text: Lang.t("Cài đặt", "Settings"), icon: Fluent.settings, selected-icon: Fluent.settings-filled }];
             if root.page == 0: Items { ask-delete => { root.deleting = true; } }
             if root.page == 1: Agents { add => { root.adding-agent = true; } }
-            if root.page == 2: Settings { }
+            if root.page == 2: Settings { pair => { State.error = ""; root.pairing = true; } }
         }
     }
 
@@ -256,6 +305,14 @@ export component AppWindow inherits Window {
     }
     if State.form-open: Form { }
     if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
+    if root.pairing: PairBrowser { closed => { root.pairing = false; } }
+    if root.has-code: Once {
+        title: Lang.t("Dán mã này vào extension", "Paste this code into the extension");
+        body: Lang.t("Khi thiết lập extension, chọn Không có server rồi dán mã. Đừng đưa mã cho ai.", "When you set up the extension, choose I have no server and paste it there. Give it to nobody.");
+        value: State.pairing;
+        close: Lang.t("Đóng", "Close");
+        closed => { State.pairing = ""; }
+    }
     if State.recovery != "": Once {
         title: Lang.t("Ghi lại mã khôi phục", "Write down your recovery code");
         body: Lang.t("Mã chỉ hiện lần này. Đây là cách duy nhất vào lại nếu bạn quên mật khẩu chính.", "It is shown only now. It is the only way back in if you forget the master password.");

@@ -1,0 +1,25 @@
+// Only in the package for tests: does in the extension's own pages what people
+// would do there.
+const act = {
+  press(document, { words }) {
+    const buttons = [...document.querySelectorAll("button")];
+    const button = buttons.find((one) => one.textContent.includes(words) && !one.disabled);
+    button?.click();
+    return !!button;
+  },
+  fill(document, { label, value }) {
+    const labels = [...document.querySelectorAll("label")];
+    const field = labels.find((one) => one.firstChild.textContent === label)?.querySelector("input, textarea");
+    if (field) field.value = value;
+    return !!field;
+  },
+  text: (document) => document.body.innerText,
+};
+
+chrome.runtime.onMessage.addListener((message, _, reply) => {
+  const asks = message?.testAsks;
+  if (!asks) return false;
+  const view = chrome.extension.getViews().find((one) => one.location.pathname === `/${asks.page}`);
+  reply(view ? act[asks.act](view.document, asks) : null);
+  return false;
+});

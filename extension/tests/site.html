@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>A site to log in to</title>
+<style>
+  body { font: 16px system-ui; margin: 48px; max-width: 360px; }
+  input { display: block; width: 100%; height: 40px; margin: 8px 0 16px; box-sizing: border-box; padding: 0 12px; }
+  #cover { display: none; }
+</style>
+<form id="login" action="/welcome">
+  <label>User <input name="user" autocomplete="username webauthn" /></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" /></label>
+  <button>Log in</button>
+</form>
+<form id="code"><label>Code <input name="otp" autocomplete="one-time-code" /></label></form>
+<form id="split">
+  <div id="boxes" hidden>
+    <input name="otp1" maxlength="1" /><input name="otp2" maxlength="1" /><input name="otp3" maxlength="1" />
+    <input name="otp4" maxlength="1" /><input name="otp5" maxlength="1" /><input name="otp6" maxlength="1" />
+  </div>
+</form>
+<pre id="out"></pre>
+<script>
+  // Checks passkeys the way a server would.
+  const bytes = (words) => new TextEncoder().encode(words);
+  const same = (a, b) => new Uint8Array(a).join() === new Uint8Array(b).join();
+  const sha = (what) => crypto.subtle.digest("SHA-256", what);
+  let known = null;
+
+  async function checkData(response, type, challenge) {
+    const data = JSON.parse(new TextDecoder().decode(response.clientDataJSON));
+    if (data.type !== type || data.origin !== location.origin) throw Error("client data");
+    const sent = btoa(String.fromCharCode(...challenge)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    if (data.challenge !== sent) throw Error("challenge");
+  }
+
+  async function create(name = "ann@example.com", more = {}) {
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const made = await navigator.credentials.create({
+      publicKey: {
+        rp: { name: "Test site" },
+        user: { id: bytes(`id of ${name}`), name, displayName: name },
+        challenge,
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        extensions: { credProps: true },
+        ...more,
+      },
+    });
+    if (!(made instanceof PublicKeyCredential) || !(made.response instanceof AuthenticatorAttestationResponse)) throw Error("shape");
+    await checkData(made.response, "webauthn.create", challenge);
+    const key = await crypto.subtle.importKey("spki", made.response.getPublicKey(), { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]);
+    if (!same(made.response.getAuthenticatorData().slice(0, 32), await sha(bytes(location.hostname)))) throw Error("site");
+    known = { id: made.rawId, key, user: `id of ${name}` };
+    return { id: made.id, json: made.toJSON(), props: made.getClientExtensionResults() };
+  }
+
+  function toRaw(der) {
+    // The two numbers of the signature, without what DER puts around them.
+    const all = new Uint8Array(der);
+    const out = new Uint8Array(64);
+    let at = 2;
+    for (const end of [32, 64]) {
+      const length = all[at + 1];
+      const number = all.slice(at + 2, at + 2 + length);
+      const plain = number.slice(Math.max(0, length - 32));
+      out.set(plain, end - plain.length);
+      at += 2 + length;
+    }
+    return out;
+  }
+
+  async function login(options = {}) {
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const { allow = [], ...rest } = options;
+    const got = await navigator.credentials.get({ publicKey: { challenge, allowCredentials: allow }, ...rest });
+    if (!(got instanceof PublicKeyCredential)) throw Error("shape");
+    const { response } = got;
+    await checkData(response, "webauthn.get", challenge);
+    const hash = new Uint8Array(await sha(response.clientDataJSON));
+    const signed = new Uint8Array([...new Uint8Array(response.authenticatorData), ...hash]);
+    const right = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, known.key, toRaw(response.signature), signed);
+    if (!right || !same(got.rawId, known.id)) throw Error("signature");
+    if (new TextDecoder().decode(response.userHandle) !== known.user) throw Error("user");
+    return "right";
+  }
+
+  /** Runs in the background, and leaves what came of it in the page. */
+  function start(work) {
+    out.textContent = "";
+    work.then((result) => (out.textContent = `done ${JSON.stringify(result)}`), (why) => (out.textContent = `${why.name}: ${why.message}`));
+  }
+  document.getElementById("code").addEventListener("submit", (event) => event.preventDefault());
+</script>

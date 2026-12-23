@@ -1,0 +1,270 @@
+{
+  "name": {
+    "message": "Home Vault"
+  },
+  "about": {
+    "message": "Mật khẩu, mã một lần và passkey từ app Home Vault trên máy này"
+  },
+  "pairTitle": {
+    "message": "Ghép với app Home Vault"
+  },
+  "pairSteps": {
+    "message": "Trong app, mở Cài đặt, bấm Ghép trình duyệt, rồi dán mã vào đây."
+  },
+  "code": {
+    "message": "Mã ghép"
+  },
+  "pair": {
+    "message": "Ghép"
+  },
+  "badCode": {
+    "message": "Mã không đúng. Hãy sao chép lại từ app."
+  },
+  "noHost": {
+    "message": "Trình duyệt chưa tìm thấy app. Hãy mở mục Ghép trình duyệt trong app trước, rồi thử lại."
+  },
+  "unknown": {
+    "message": "App không còn nhận trình duyệt này. Hãy ghép lại."
+  },
+  "closed": {
+    "message": "Home Vault chưa mở"
+  },
+  "open": {
+    "message": "Mở Home Vault"
+  },
+  "locked": {
+    "message": "Kho đang khóa"
+  },
+  "lockedHint": {
+    "message": "Mở khóa trong app rồi quay lại đây."
+  },
+  "unlock": {
+    "message": "Mở khóa Home Vault"
+  },
+  "noneHere": {
+    "message": "Chưa có mục nào cho trang này"
+  },
+  "noneHint": {
+    "message": "Khi bạn đăng nhập, Home Vault sẽ hỏi có lưu không."
+  },
+  "fill": {
+    "message": "Điền"
+  },
+  "copyPassword": {
+    "message": "Sao chép mật khẩu của $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyCode": {
+    "message": "Sao chép mã một lần của $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "copied": {
+    "message": "Đã sao chép. Tự xóa sau 30 giây"
+  },
+  "filled": {
+    "message": "Đã điền"
+  },
+  "notFilled": {
+    "message": "Không thấy ô đăng nhập trên trang"
+  },
+  "unpair": {
+    "message": "Bỏ ghép"
+  },
+  "usePasskey": {
+    "message": "Đăng nhập $WHAT$ bằng passkey",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "newPasskey": {
+    "message": "Tạo passkey cho $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "newPasskeyFor": {
+    "message": "Tài khoản: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "keepIn": {
+    "message": "Lưu vào"
+  },
+  "newItem": {
+    "message": "Mục mới"
+  },
+  "login": {
+    "message": "Đăng nhập"
+  },
+  "create": {
+    "message": "Tạo passkey"
+  },
+  "other": {
+    "message": "Dùng cách khác"
+  },
+  "passkey": {
+    "message": "Passkey"
+  },
+  "noUser": {
+    "message": "Không có tên đăng nhập"
+  },
+  "generate": {
+    "message": "Tạo mật khẩu mạnh"
+  },
+  "generateHint": {
+    "message": "Home Vault sẽ hỏi lưu sau khi bạn đăng ký"
+  },
+  "saveTitle": {
+    "message": "Lưu đăng nhập cho $WHAT$?",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "changeTitle": {
+    "message": "Đổi mật khẩu đã lưu của $WHAT$?",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "save": {
+    "message": "Lưu"
+  },
+  "change": {
+    "message": "Đổi"
+  },
+  "notNow": {
+    "message": "Không"
+  },
+  "saved": {
+    "message": "Đã lưu"
+  },
+  "failed": {
+    "message": "Không làm được: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "show": {
+    "message": "Home Vault: tài khoản cho trang này"
+  },
+  "setupTitle": {
+    "message": "Đăng nhập Home Vault"
+  },
+  "setupHint": {
+    "message": "Kho được mở ngay trong trình duyệt này. Server không biết mật khẩu chính của bạn."
+  },
+  "server": {
+    "message": "Địa chỉ server"
+  },
+  "account": {
+    "message": "Tên tài khoản"
+  },
+  "master": {
+    "message": "Mật khẩu chính"
+  },
+  "repeat": {
+    "message": "Nhập lại mật khẩu chính"
+  },
+  "invite": {
+    "message": "Mã mời"
+  },
+  "newAccount": {
+    "message": "Tạo tài khoản mới"
+  },
+  "newAccountHint": {
+    "message": "Không ai lấy lại được mật khẩu chính, kể cả người giữ server. Hãy chọn một câu dài mà bạn nhớ được."
+  },
+  "createAccount": {
+    "message": "Tạo tài khoản"
+  },
+  "haveAccount": {
+    "message": "Đã có tài khoản"
+  },
+  "noServer": {
+    "message": "Không có server"
+  },
+  "haveServer": {
+    "message": "Dùng server của tôi"
+  },
+  "notSame": {
+    "message": "Hai mật khẩu không giống nhau."
+  },
+  "tooShort": {
+    "message": "Mật khẩu chính cần ít nhất 12 ký tự."
+  },
+  "recovery": {
+    "message": "Mã khôi phục"
+  },
+  "recoveryHint": {
+    "message": "Hãy cất mã này ở nơi an toàn ngoài máy tính. Nó chỉ hiện một lần, và là cách duy nhất để vào lại khi quên mật khẩu chính."
+  },
+  "stored": {
+    "message": "Tôi đã cất mã"
+  },
+  "copy": {
+    "message": "Sao chép"
+  },
+  "copiedShort": {
+    "message": "Đã sao chép"
+  },
+  "done": {
+    "message": "Home Vault đã sẵn sàng"
+  },
+  "doneHint": {
+    "message": "Ở trang đăng nhập, bấm biểu tượng Home Vault trong ô nhập. Khi trang hỏi passkey, Home Vault sẽ tự hiện ra."
+  },
+  "wrongPassword": {
+    "message": "Mật khẩu chính không đúng"
+  },
+  "offline": {
+    "message": "Không kết nối được server"
+  },
+  "loggedOut": {
+    "message": "Tên, mật khẩu không đúng, hoặc thiết bị này đã bị đăng xuất"
+  },
+  "unpaired": {
+    "message": "Chưa thiết lập Home Vault"
+  },
+  "setUp": {
+    "message": "Thiết lập"
+  },
+  "unlockButton": {
+    "message": "Mở khóa"
+  },
+  "lockNow": {
+    "message": "Khóa"
+  },
+  "logout": {
+    "message": "Đăng xuất"
+  },
+  "sure": {
+    "message": "Bấm lần nữa để chắc chắn"
+  },
+  "stay": {
+    "message": "Luôn mở khóa trên máy này"
+  },
+  "stayHint": {
+    "message": "Ai dùng được trình duyệt này đều mở được kho."
+  }
+}

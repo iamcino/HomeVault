@@ -1,7 +1,7 @@
 //! The agent's side: an account made by its owner.
 
+use http::Method;
 use serde::{Deserialize, Serialize};
-use ureq::http::Method;
 use uuid::Uuid;
 use vault_api::*;
 use vault_core::{

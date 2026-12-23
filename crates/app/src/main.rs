@@ -1,7 +1,9 @@
 //! The desktop app of Home Vault.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browser;
 mod desk;
+mod host;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -17,19 +19,28 @@ use std::{
 use slint::ComponentHandle;
 use vault_cli::{broker, home::Home, Result};
 
-use desk::{Clipboard, Cmd, Desk};
+use desk::{Cmd, Computer, Desk};
 use show::*;
 
 fn main() -> Result<()> {
     let home = Home::open()?;
     // The app starts its own program again to hold the agents' keys.
-    if std::env::args().nth(1).as_deref() == Some("broker") {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "broker") {
         return broker::run(home, true);
+    }
+    if host::is_wanted(&args) {
+        return host::run(&home);
+    }
+    let (sender, commands) = mpsc::channel();
+    let asked = sender.clone();
+    let ask = move |question| drop(asked.send(Cmd::Browser(question)));
+    if browser::serve(&home, ask)?.is_none() {
+        return browser::show_running(&home);
     }
     let ui = AppWindow::new()?;
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
 
-    let (sender, commands) = mpsc::channel();
     let ticking = Arc::new(AtomicBool::new(false));
     let window = ui.as_weak();
     let ticked = ticking.clone();
@@ -76,7 +87,7 @@ impl System {
     }
 }
 
-impl Clipboard for System {
+impl Computer for System {
     fn set(&mut self, text: &str) -> Result<()> {
         let set = self.get()?.set();
         #[cfg(windows)]
@@ -94,5 +105,9 @@ impl Clipboard for System {
         if clipboard.get_text().is_ok_and(|now| now == text) {
             let _ = clipboard.clear();
         }
+    }
+
+    fn tell_browsers(&self, home: &Home) -> Result<()> {
+        host::register(home)
     }
 }

@@ -1,0 +1,80 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_name__",
+  "description": "__MSG_about__",
+  "version": "0.1.0",
+  "default_locale": "en",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2Fxov5m0h5YB6736ve64HHh6f6O2u731J0176gmZxtKIsVbzMnHa7P0bSP5rUKkoazn2RdKA7AXrIazuCKldma+7g5YT8ieIC2Ptv4QQdQ95RUolsl514YMrNz/x116pPhP+a5PM5zog/p3j9KOnJilOq+/Ial0DmHzTp+xxyqjBowvml6F92A2zmxElFmpqlI0EqRn61AvCfRDvmqxxLMpRzCutmK/dN05vo62oaqrDMrMB4bwlC+N4mbiK4sifyixmdwwSCkB4wQ/+KBGpykM6VpFKfg4S3VtLzOtPyOn1IyPbO8EQMarc9WCI9lbmxzrEI4Jg1fqMR02J6W5u1wIDAQAB",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "permissions": [
+    "alarms",
+    "clipboardWrite",
+    "nativeMessaging",
+    "offscreen",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ],
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": [
+        "shared.js",
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "home-vault@cino.pw",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https: http:"
+  }
+}

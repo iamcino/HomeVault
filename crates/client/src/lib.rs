@@ -4,10 +4,14 @@
 mod agent;
 mod http;
 mod person;
+pub mod site;
+mod transport;
 
 pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
-pub use http::{connections, Api};
+pub use http::Api;
 pub use person::{Agent, Entry, Session, Vault};
+#[cfg(not(target_arch = "wasm32"))]
+pub use transport::connections;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -15,6 +19,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("{0}")]
     Invalid(String),
+    #[error("the master password is wrong")]
+    WrongPassword,
     /// The server took the request and said no.
     #[error("{message}")]
     Refused { status: u16, message: String },
@@ -30,4 +36,17 @@ impl Error {
     pub fn is_logged_out(&self) -> bool {
         matches!(self, Error::Refused { status: 401, .. })
     }
+}
+
+/// Makes text from elsewhere safe to show: it stays on one line and cannot
+/// move the cursor, hide something or change the reading direction.
+pub fn plain(text: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    text.chars()
+        .map(|c| if hidden(c) { ' ' } else { c })
+        .take(200)
+        .collect()
 }
