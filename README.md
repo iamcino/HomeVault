@@ -94,8 +94,9 @@ hv guide --gateway                # hướng dẫn để đưa cho agent
 Ở phía agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp` với token là giá trị `HV_AGENT`. Muse xin bạn duyệt khi nó gọi một địa chỉ Tailscale lần đầu, nên lần gọi đó có thể bị quá giờ. Nhập token ở trang cấu hình bảo mật của nền tảng, đừng dán vào khung chat.
 
 - Bí mật chỉ được gửi tới địa chỉ đã lưu trong mục. Địa chỉ `http://` không mã hóa trên đường truyền, nên chỉ lưu loại này cho mạng bạn tin cậy.
-- Để khỏi duyệt từng lần, agent gửi được một kế hoạch: cần mục nào, trong bao lâu, để làm gì. Bạn duyệt một lần bằng `hv approve`, tối đa 30 ngày. `hv plans` xem các kế hoạch đang chạy, `hv plans --stop muse` dừng chúng.
-- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto` hay có kế hoạch, trừ khi bạn vừa cho phép chính loại yêu cầu đó trong một khoảng thời gian. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
+- Để khỏi duyệt từng lần, agent gửi được một kế hoạch: cần mục nào, trong bao lâu, để làm gì. Bạn duyệt một lần bằng `hv approve`.
+- Khi duyệt, bạn chọn thời gian: `0` hay `once` cho một lần, `30m`, `8h` hay `7d` cho một khoảng thời gian, `always` cho tới khi bạn thu hồi. `hv plans` xem những gì đang được phép, `hv plans --stop muse` thu hồi, thêm `--item GitHub` để chỉ thu hồi một mục.
+- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto` hay có kế hoạch, trừ khi trước đó bạn đã trả lời một yêu cầu thay đổi của mục đó bằng một khoảng thời gian hoặc `always`. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
 - Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
 - Cổng phải đang chạy thì agent mới dùng được, nên hãy đặt nó trên máy luôn bật nếu bạn cần agent làm việc lúc PC tắt.
 

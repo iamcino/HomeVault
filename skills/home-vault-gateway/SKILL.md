@@ -31,12 +31,12 @@ The owner's computer runs an MCP server (streamable HTTP, address ends in `/mcp`
 
 When the work needs an item more than once, or comes back every day, call `plan` first with everything it needs. Until the time is over you can look things up and log in with these items without asking.
 
-- Name only what the work needs, for no longer than it takes. At most 720 hours, which is 30 days.
+- Name only what the work needs. Give `hours` for work that ends. Leave it out for work that goes on, such as a daily report: then it lasts until the owner stops it. The owner can choose another time.
 - The owner has 12 hours to answer, so for work at night ask in the evening.
 - If you find out later that you need another item, make a second plan with only that item.
 - `find` shows `"asks": false` for what you may use now. A plan can end early: then you get `pending` again.
 
-Calls through `call_api` that change something (POST, PUT, PATCH, DELETE) are approved each time, also with a plan, unless the owner allowed changes for a while. In a browser nobody stops you, so before you buy, delete, send or change a security setting there, show the owner exactly what you will do and wait for a yes.
+Calls through `call_api` that change something (POST, PUT, PATCH, DELETE) are approved each time, also with a plan, unless the owner answered an earlier change with a time or with "always". In a browser nobody stops you, so before you buy, delete, send or change a security setting there, show the owner exactly what you will do and wait for a yes.
 
 ## Log in to a website
 

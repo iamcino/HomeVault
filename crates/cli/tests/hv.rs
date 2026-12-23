@@ -757,21 +757,20 @@ fn one_approval_can_cover_a_whole_piece_of_work() {
         gateway.call(&muse, "plan", arguments)
     };
 
-    assert_eq!(plan("too-long", 721)["status"], "failed");
+    assert_eq!(plan("no-time-at-all", 0)["status"], "failed");
     let pending = plan("plan-number-1", 48);
     assert_eq!(pending["about"]["items"], json!(["Api"]), "{pending}");
     assert!(pending["expires_in_seconds"].as_u64().unwrap() > 40_000);
-    // Longer than the agent asked for is a mistake, so hv asks again.
     let mut child = world.hv(&["approve", "--password-stdin"]);
     let child = child.stdin(Stdio::piped()).stderr(Stdio::piped());
     let mut child = child.stdout(Stdio::piped()).spawn().unwrap();
-    let answers = format!("{PASSWORD}\n30d\nyes\n");
+    let answers = format!("{PASSWORD}\nonce\nyes\n");
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(answers.as_bytes()).unwrap();
     let asked = stderr(&child.wait_with_output().unwrap());
     assert!(asked.contains("as often as it needs"), "{asked}");
     assert!(
-        asked.contains("for 2 days") && asked.contains("longer than"),
+        asked.contains("for 2 days") && asked.contains("is not a time"),
         "{asked}"
     );
     let done = gateway.call(&muse, "status", json!({ "request_id": "plan-number-1" }));
@@ -796,12 +795,62 @@ fn one_approval_can_cover_a_whole_piece_of_work() {
     let _ = world.hv(&["broker", "--stop"]).output();
     assert_eq!(ask("GET"), "done");
     world.owner(&["plans", "--stop", "muse"], &[]);
-    assert!(world.owner(&["plans"], &[]).contains("No agent has a plan"));
+    assert!(world.owner(&["plans"], &[]).contains("Nothing is allowed"));
     assert_eq!(ask("GET"), "pending");
     // Neither does a yes to a look allow a change.
     world.approve("5m");
     assert_eq!(ask("GET"), "done");
     assert_eq!(ask("DELETE"), "pending");
+}
+
+#[test]
+fn an_approval_can_last_until_the_owner_takes_it_back() {
+    let world = World::new();
+    let (service, _) = echo(&world);
+    let muse = world.agent("muse");
+    for item in ["Api", "Other"] {
+        world.owner(&["add", item, "--url", &service], &["key-of-the-api"]);
+        world.owner(&["share", item, "muse"], &[]);
+    }
+    let gateway = Gateway::start(&world);
+    let ask = |item: &str, method: &str| {
+        let arguments = json!({
+            "item": item, "method": method, "url": format!("{service}/things"),
+            "purpose": "weekly report", "request_id": Uuid::new_v4().to_string(),
+        });
+        gateway.call(&muse, "call_api", arguments)["status"].clone()
+    };
+    let restart = || world.hv(&["broker", "--stop"]).output().unwrap();
+
+    assert_eq!(ask("Api", "GET"), "pending");
+    world.approve("always");
+    restart();
+    assert_eq!(ask("Api", "GET"), "done");
+    assert_eq!(ask("Api", "DELETE"), "pending", "that was a yes to a look");
+    world.approve("always");
+    restart();
+    assert_eq!(ask("Api", "DELETE"), "done");
+    let plans = world.owner(&["plans"], &[]);
+    assert!(plans.contains("until you stop it, also changes"), "{plans}");
+
+    // Without hours, an agent asks for work that has no end.
+    let plan = json!({ "items": ["Other"], "purpose": "each day", "request_id": "request-1" });
+    let pending = gateway.call(&muse, "plan", plan);
+    let action = pending["about"]["action"].as_str().unwrap();
+    assert!(action.contains("until the owner stops it"), "{pending}");
+    world.approve("yes");
+    let done = gateway.call(&muse, "status", json!({ "request_id": "request-1" }));
+    assert_eq!(done["lasts_for_seconds"], Value::Null, "{done}");
+    assert_eq!(ask("Other", "GET"), "done");
+
+    // It ends for one item alone, and does not come back with the item.
+    world.owner(&["unshare", "Api", "muse"], &[]);
+    world.owner(&["share", "Api", "muse"], &[]);
+    restart();
+    assert_eq!(ask("Api", "GET"), "pending");
+    assert_eq!(ask("Other", "GET"), "done");
+    world.owner(&["plans", "--stop", "muse", "--item", "Other"], &[]);
+    assert_eq!(ask("Other", "GET"), "pending");
 }
 
 #[test]

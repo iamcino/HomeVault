@@ -32,9 +32,9 @@ pub struct UseRecord {
     pub purpose: String,
 }
 
-/// A plan that the owner allowed. `plan` is only there to be shown: what counts
-/// is `sealed`, which only the owner can make.
-#[derive(Serialize, Deserialize)]
+/// A plan that the owner allowed. What counts is `sealed`, which only the owner
+/// can make. `plan` can have fewer items, when some were stopped since.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct SavedPlan {
     pub request: Uuid,
     pub sealed: Blob,

@@ -17,10 +17,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use ureq::http::{Method, Request};
 use url::Url;
+use vault_client::Lasts;
 use vault_core::code::{Code, Purpose};
 
 use crate::{
-    broker::LONGEST_PLAN,
     home::Home,
     jobs::{Jobs, Progress, OWNER_HAS},
     mask::Mask,
@@ -368,9 +368,16 @@ impl Gateway {
 
     fn plan(&self, caller: &Caller, args: PlanArgs, asked: Value) -> Result<Value> {
         need_purpose(&args.purpose)?;
-        if args.items.is_empty() || !(1..=LONGEST_PLAN / 3600).contains(&args.hours) {
-            return Err("name at least one item, and 1 to 720 hours".into());
+        if args.items.is_empty() || args.hours == Some(0) {
+            return Err("name at least one item, and at least 1 hour".into());
         }
+        let (lasts, time) = match args.hours {
+            Some(hours) => (
+                Lasts::Seconds(hours.saturating_mul(3600)),
+                format!("for {hours} hours"),
+            ),
+            None => (Lasts::Always, "until the owner stops it".into()),
+        };
         let found = args
             .items
             .iter()
@@ -379,13 +386,13 @@ impl Gateway {
         let names: Vec<_> = found.iter().map(|item| plain(&item.name)).collect();
         let about = json!({
             "items": names,
-            "action": format!("use them as often as needed for {} hours", args.hours),
+            "action": format!("use them as often as needed {time}"),
             "purpose": args.purpose,
         });
         let ask = Ask::Plan {
             ticket: caller.ticket.clone(),
             items: found.iter().map(|item| item.id.to_string()).collect(),
-            seconds: args.hours * 3600,
+            lasts,
             purpose: args.purpose,
             wait: PLAN_WAITS,
         };
@@ -396,7 +403,8 @@ impl Gateway {
             Answer::Planned(until) => Ok(json!({
                 "status": "done",
                 "items": names,
-                "lasts_for_seconds": until.saturating_sub(now()),
+                // Null when it lasts until the owner stops it.
+                "lasts_for_seconds": until.map(|until| until.saturating_sub(now())),
             })),
             _ => Err("unexpected answer from the broker".into()),
         };
@@ -902,7 +910,7 @@ struct TotpArgs {
 #[serde(deny_unknown_fields)]
 struct PlanArgs {
     items: Vec<String>,
-    hours: u64,
+    hours: Option<u64>,
     purpose: String,
     request_id: String,
 }
@@ -1078,13 +1086,13 @@ fn tools() -> Value {
                     "hours": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 720,
-                        "description": "No longer than the work takes",
+                        "description": "As long as the work takes. Leave it out for work without \
+                                        an end: then it lasts until the owner stops it",
                     },
                     "purpose": purpose,
                     "request_id": request_id,
                 },
-                "required": ["items", "hours", "purpose", "request_id"],
+                "required": ["items", "purpose", "request_id"],
             },
         },
         {
