@@ -6,9 +6,13 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 
 | Thư mục | Nội dung |
 | --- | --- |
-| `crates/core` | Khóa, mã hóa từng mục, tạo mật khẩu, mã 2FA |
+| `crates/core` | Khóa, mã hóa và chia sẻ từng mục, tạo mật khẩu, mã 2FA |
 | `assets/logo` | Logo cho nền tối và nền sáng |
 
 ```sh
 cargo test
 ```
+
+## Giấy phép
+
+[PolyForm Noncommercial 1.0.0](LICENSE): miễn phí cho mục đích phi thương mại.
