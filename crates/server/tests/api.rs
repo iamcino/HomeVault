@@ -815,5 +815,7 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     let copy = Store::open(&dir.join("copy.db")).unwrap();
     let caller = copy.caller(&owner.token, 0).unwrap();
     assert_eq!(copy.changes(caller, None, 0).unwrap().items.len(), 1);
+    // Windows does not delete files that are open.
+    drop((copy, server));
     std::fs::remove_dir_all(&dir).unwrap();
 }
