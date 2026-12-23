@@ -80,6 +80,20 @@ struct Held {
     fields: Vec<Field>,
 }
 
+impl Held {
+    fn found(&self, id: Uuid, reference: String) -> FoundItem {
+        FoundItem {
+            id,
+            reference: format!("{SCHEME}{reference}"),
+            name: self.name.clone(),
+            username: self.username.clone(),
+            urls: self.urls.clone(),
+            fields: self.fields.clone(),
+            asks: self.shared.usage == Use::Ask,
+        }
+    }
+}
+
 struct Pending {
     agent: Arc<Agent>,
     sealed: Blob,
@@ -154,6 +168,14 @@ impl Broker {
 
     fn answer(&self, ask: Ask, on_asking: impl FnMut() -> Result<()>) -> Result<Answer> {
         match ask {
+            Ask::Known { ticket } => self.agent(&ticket).map(|_| Answer::Done),
+            Ask::Item { ticket, item } => {
+                let agent = self.agent(&ticket)?;
+                agent.refresh(FRESH)?;
+                let held = agent.pick(&item)?;
+                let id = held.shared.item;
+                Ok(Answer::Item(held.found(id, id.to_string())))
+            }
             Ask::Find {
                 ticket,
                 query,
@@ -510,17 +532,11 @@ impl Agent {
                         .name
                         .chars()
                         .all(|c| c.is_alphanumeric() || "-_.@+".contains(c));
-                FoundItem {
-                    reference: match simple {
-                        true => format!("{SCHEME}{}", held.name),
-                        false => format!("{SCHEME}{}", held.shared.item),
-                    },
-                    name: held.name.clone(),
-                    username: held.username.clone(),
-                    urls: held.urls.clone(),
-                    fields: held.fields.clone(),
-                    asks: held.shared.usage == Use::Ask,
-                }
+                let reference = match simple {
+                    true => held.name.clone(),
+                    false => held.shared.item.to_string(),
+                };
+                held.found(Uuid::nil(), reference)
             })
             .collect();
         Found {

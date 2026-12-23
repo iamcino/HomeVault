@@ -77,10 +77,29 @@ hv totp GitHub                                          # mã 2FA
 
 **Giới hạn cần biết.** Việc che bí mật chỉ ngăn lộ do vô ý. Agent nào được dùng một mục thì cũng có thể cố tình lấy bí mật của mục đó. Nếu agent chạy cùng tài khoản hệ điều hành với bạn, nó còn có thể tự đọc khóa của chính nó và bỏ qua bước hỏi, kể cả với mục chưa đặt `--auto`. Vì vậy chỉ chia sẻ những mục mà bạn chấp nhận cho agent đó biết.
 
+### Cho agent chạy trên cloud
+
+Agent không chạy trên máy bạn, như Muse, dùng Home Vault qua một cổng MCP. Khóa và bí mật ở lại máy bạn. Cổng tự điền bí mật vào yêu cầu rồi gửi đi, và không trả mật khẩu cho agent.
+
+```sh
+hv agent add muse                 # in ra HV_AGENT, đây là token của riêng agent này
+hv share GitHub muse              # mục cần có sẵn địa chỉ API, như https://api.github.com
+hv gateway                        # chỉ nghe trên máy này, cổng 8771
+tailscale serve --bg 8771         # địa chỉ HTTPS chỉ thiết bị trong Tailscale của bạn thấy
+hv guide --gateway                # hướng dẫn để đưa cho agent
+```
+
+Ở phía agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp` với token là giá trị `HV_AGENT`. Nhập token ở trang cấu hình bảo mật của nền tảng, đừng dán vào khung chat.
+
+- Bí mật chỉ được gửi tới địa chỉ đã lưu trong mục. Địa chỉ `http://` không mã hóa trên đường truyền, nên chỉ lưu loại này cho mạng bạn tin cậy.
+- Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.
+- Cổng không đăng nhập hộ trên trang web. Agent chỉ lấy được mã 2FA để tự gõ.
+- Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
+
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- `hv` chỉ kết nối tới máy chủ của bạn. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- `hv` chỉ kết nối tới máy chủ của bạn. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

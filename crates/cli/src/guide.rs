@@ -6,13 +6,15 @@ use std::{fs, path::PathBuf};
 use crate::Result;
 
 const TEXT: &str = include_str!("../../../skills/home-vault/SKILL.md");
+const GATEWAY: &str = include_str!("../../../skills/home-vault-gateway/SKILL.md");
 
 /// Claude Code reads the first, Codex the second, and OpenCode both.
 const PLACES: [&str; 2] = [".claude/skills/home-vault", ".agents/skills/home-vault"];
 
-pub fn run(install: bool) -> Result<()> {
+pub fn run(install: bool, gateway: bool) -> Result<()> {
     // Git on Windows may have changed the line ends of the source.
-    let text = TEXT.replace("\r\n", "\n");
+    let text = if gateway { GATEWAY } else { TEXT };
+    let text = text.replace("\r\n", "\n");
     if !install {
         print!("{text}");
         return Ok(());

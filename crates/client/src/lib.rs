@@ -6,7 +6,7 @@ mod http;
 mod person;
 
 pub use agent::{AgentLogin, Decision, Request};
-pub use http::Api;
+pub use http::{connections, Api};
 pub use person::{Agent, Entry, Session, Vault};
 
 pub type Result<T> = std::result::Result<T, Error>;

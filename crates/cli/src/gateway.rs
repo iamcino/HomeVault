@@ -1,0 +1,799 @@
+//! Lets agents that run elsewhere use what the owner shared with them. They
+//! speak MCP to this machine, where their keys and all secrets stay: the
+//! gateway uses a secret for them, and never gives one out.
+
+use std::{collections::BTreeMap, io::Read, net::SocketAddr, sync::Arc, time::Duration};
+
+use axum::{
+    body::Bytes,
+    extract::{DefaultBodyLimit, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Router,
+};
+use data_encoding::BASE64;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use ureq::http::{Method, Request};
+use url::Url;
+use vault_core::code::{Code, Purpose};
+
+use crate::{
+    home::Home,
+    jobs::{Jobs, Progress, OWNER_HAS},
+    mask::Mask,
+    prompt::plain,
+    reference::{Field, Reference},
+    wire::{self, Answer, Ask, FoundItem},
+    Result,
+};
+
+/// Versions where each request stands alone.
+const MODERN: [&str; 1] = ["2026-07-28"];
+/// Versions that begin with `initialize`.
+const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+
+const MAX_REQUEST: usize = 1024 * 1024;
+const MAX_ANSWER: u64 = 200 * 1024;
+
+const INSTRUCTIONS: &str = "Uses the passwords, API keys and one-time codes that the owner shared \
+with you, without showing them to you. Start with find. Every use needs a purpose, in words the \
+owner understands, and a request_id: a new UUID for each thing you want done. If the answer says \
+pending, call status with that request_id every 10 seconds. After a timeout or error, also call \
+status first, and never repeat a request under a new request_id unless you know that it did not \
+happen. If two items fit, ask the owner which one to use. Never ask the owner for a password.";
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// Where to listen. Only addresses of this machine are allowed. Put
+    /// something with HTTPS in front, such as `tailscale serve`
+    #[arg(long, default_value = "127.0.0.1:8771")]
+    listen: SocketAddr,
+    /// Seconds until an agent is told to ask again later. Must be less than
+    /// its program waits, which is often 30 to 45 seconds
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(..=60))]
+    answer_after: u64,
+}
+
+struct Gateway {
+    home: Home,
+    jobs: Arc<Jobs>,
+}
+
+pub fn run(home: Home, args: Args) -> Result<()> {
+    if !args.listen.ip().is_loopback() {
+        return Err(
+            "the gateway only listens on this machine, such as 127.0.0.1:8771. \
+                    Put something with HTTPS in front of it"
+                .into(),
+        );
+    }
+    let gateway = Arc::new(Gateway {
+        jobs: Arc::new(Jobs::new(
+            home.clone(),
+            Duration::from_secs(args.answer_after),
+        )),
+        home,
+    });
+    let router = Router::new()
+        .route("/mcp", post(serve))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST))
+        .with_state(gateway);
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let listener = tokio::net::TcpListener::bind(args.listen).await?;
+        println!("Listening on http://{}/mcp", listener.local_addr()?);
+        tokio::select! {
+            result = axum::serve(listener, router) => result?,
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        Ok(())
+    })
+}
+
+async fn serve(State(gateway): State<Arc<Gateway>>, headers: HeaderMap, body: Bytes) -> Response {
+    // Agents are programs. A web page has no business here.
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let work = move || gateway.answer(&headers, &body);
+    match tokio::task::spawn_blocking(work).await {
+        Ok(response) => response,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// A JSON-RPC error and the HTTP status that goes with it.
+struct Refusal(StatusCode, i32, String, Value);
+
+impl Refusal {
+    fn new(status: StatusCode, code: i32, message: impl Into<String>) -> Self {
+        Self(status, code, message.into(), Value::Null)
+    }
+}
+
+struct Caller {
+    ticket: String,
+    id: [u8; 32],
+}
+
+impl Gateway {
+    fn answer(&self, headers: &HeaderMap, body: &[u8]) -> Response {
+        let Some(caller) = self.caller(headers) else {
+            let ask = [(header::WWW_AUTHENTICATE, "Bearer")];
+            return (StatusCode::UNAUTHORIZED, ask).into_response();
+        };
+        let Ok(message) = serde_json::from_slice::<Value>(body) else {
+            let refusal = Refusal::new(StatusCode::BAD_REQUEST, -32700, "this is not JSON");
+            return reply(Value::Null, Err(refusal));
+        };
+        let id = message["id"].clone();
+        let Some(method) = message["method"].as_str() else {
+            let why = "send one JSON-RPC request";
+            return reply(id, Err(Refusal::new(StatusCode::BAD_REQUEST, -32600, why)));
+        };
+        if id.is_null() {
+            // A notification. None of them needs anything done.
+            return StatusCode::ACCEPTED.into_response();
+        }
+        reply(
+            id,
+            self.method(&caller, headers, method, &message["params"]),
+        )
+    }
+
+    fn caller(&self, headers: &HeaderMap) -> Option<Caller> {
+        let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+        let (scheme, ticket) = value.split_once(' ')?;
+        if !scheme.eq_ignore_ascii_case("bearer") {
+            return None;
+        }
+        let id = Code::parse(ticket).ok()?.proof(Purpose::AgentTicket);
+        let ticket = ticket.to_string();
+        let known = Ask::Known {
+            ticket: ticket.clone(),
+        };
+        wire::ask(&self.home, known, || {}).ok()?;
+        Some(Caller { ticket, id })
+    }
+
+    fn method(
+        &self,
+        caller: &Caller,
+        headers: &HeaderMap,
+        method: &str,
+        params: &Value,
+    ) -> std::result::Result<Value, Refusal> {
+        let modern = is_modern(headers, method, params)?;
+        let mut result = match method {
+            "initialize" if !modern => {
+                let wanted = params["protocolVersion"].as_str().unwrap_or_default();
+                let version = LEGACY.iter().find(|known| **known == wanted);
+                json!({
+                    "protocolVersion": version.unwrap_or(&LEGACY[0]),
+                    "capabilities": { "tools": {} },
+                    "serverInfo": server_info(),
+                    "instructions": INSTRUCTIONS,
+                })
+            }
+            "ping" if !modern => json!({}),
+            "server/discover" if modern => json!({
+                "supportedVersions": supported(),
+                "capabilities": { "tools": {} },
+                "instructions": INSTRUCTIONS,
+                "ttlMs": 3_600_000,
+                "cacheScope": "private",
+            }),
+            "tools/list" => {
+                let mut list = json!({ "tools": tools() });
+                if modern {
+                    list["ttlMs"] = 3_600_000.into();
+                    list["cacheScope"] = "private".into();
+                }
+                list
+            }
+            "tools/call" => {
+                let name = params["name"].as_str().unwrap_or_default();
+                let arguments = match &params["arguments"] {
+                    Value::Null => json!({}),
+                    given => given.clone(),
+                };
+                let (value, failed) = match self.call(caller, name, arguments) {
+                    Some(Ok(value)) => (value, false),
+                    Some(Err(why)) => (
+                        json!({ "status": "failed", "reason": why.to_string() }),
+                        true,
+                    ),
+                    None => {
+                        let why = format!("there is no tool named {}", plain(name));
+                        return Err(Refusal::new(StatusCode::OK, -32602, why));
+                    }
+                };
+                json!({
+                    "content": [{ "type": "text", "text": value.to_string() }],
+                    "structuredContent": value,
+                    "isError": failed,
+                })
+            }
+            _ => {
+                // Older clients take a 404 to mean that their session ended.
+                let status = match modern {
+                    true => StatusCode::NOT_FOUND,
+                    false => StatusCode::OK,
+                };
+                return Err(Refusal::new(status, -32601, "method not found"));
+            }
+        };
+        if modern {
+            result["resultType"] = "complete".into();
+            result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+        }
+        Ok(result)
+    }
+
+    /// `None` when there is no such tool.
+    fn call(&self, caller: &Caller, name: &str, arguments: Value) -> Option<Result<Value>> {
+        Some(match name {
+            "find" => parse(arguments).and_then(|args| self.find(caller, args)),
+            "totp" => parse(arguments.clone()).and_then(|args| self.totp(caller, args, arguments)),
+            "call_api" => {
+                parse(arguments.clone()).and_then(|args| self.call_api(caller, args, arguments))
+            }
+            "status" => parse(arguments)
+                .and_then(|args: StatusArgs| self.jobs.status(caller.id, &args.request_id)),
+            _ => return None,
+        })
+    }
+
+    fn find(&self, caller: &Caller, args: FindArgs) -> Result<Value> {
+        let ask = Ask::Find {
+            ticket: caller.ticket.clone(),
+            query: args.query,
+            skip: args.skip,
+            limit: 20,
+        };
+        match wire::ask(&self.home, ask, || {})? {
+            Answer::Found(found) => {
+                let mut value = serde_json::to_value(&found)?;
+                value["status"] = "done".into();
+                Ok(value)
+            }
+            _ => Err("unexpected answer from the broker".into()),
+        }
+    }
+
+    fn item(&self, caller: &Caller, item: &str) -> Result<FoundItem> {
+        let ask = Ask::Item {
+            ticket: caller.ticket.clone(),
+            item: item.into(),
+        };
+        match wire::ask(&self.home, ask, || {})? {
+            Answer::Item(item) => Ok(item),
+            _ => Err("unexpected answer from the broker".into()),
+        }
+    }
+
+    fn totp(&self, caller: &Caller, args: TotpArgs, asked: Value) -> Result<Value> {
+        need_purpose(&args.purpose)?;
+        let item = self.item(caller, &args.item)?;
+        let (home, ticket, id) = (self.home.clone(), caller.ticket.clone(), args.request_id);
+        let label = label(&item);
+        let work = move |progress: &Progress| {
+            let command = "gives it a one-time code";
+            let fields = [Field::Totp];
+            let filled = fill(
+                &home,
+                ticket,
+                &item,
+                &fields,
+                args.purpose,
+                command,
+                progress,
+            )?;
+            let code = filled.first().ok_or("no code came back")?;
+            Ok(json!({
+                "status": "done",
+                "code": code.value,
+                "works_for_seconds": code.seconds,
+            }))
+        };
+        self.jobs.run(caller.id, &id, asked, label, work)
+    }
+
+    fn call_api(&self, caller: &Caller, args: ApiArgs, asked: Value) -> Result<Value> {
+        need_purpose(&args.purpose)?;
+        let item = self.item(caller, &args.item)?;
+        let call = ApiCall::new(&args, &item)?;
+        let (home, ticket) = (self.home.clone(), caller.ticket.clone());
+        let label = label(&item);
+        let work = move |progress: &Progress| {
+            let command = call.describe();
+            let fields = call.auth.fields();
+            let filled = fill(
+                &home,
+                ticket,
+                &item,
+                fields,
+                args.purpose,
+                &command,
+                progress,
+            )?;
+            let values: Vec<&str> = filled.iter().map(|one| one.value.as_str()).collect();
+            if call.method != Method::GET && call.method != Method::HEAD {
+                progress.sending()?;
+            }
+            call.send(&values)
+        };
+        self.jobs
+            .run(caller.id, &args.request_id, asked, label, work)
+    }
+}
+
+/// Gets values from the broker, which asks the owner when it has to.
+fn fill(
+    home: &Home,
+    ticket: String,
+    item: &FoundItem,
+    fields: &[Field],
+    purpose: String,
+    command: &str,
+    progress: &Progress,
+) -> Result<Vec<wire::Filled>> {
+    // By id, so it is the very item whose addresses were checked.
+    let reference = |field: &Field| Reference {
+        item: item.id.to_string(),
+        field: *field,
+    };
+    let ask = Ask::Fill {
+        ticket,
+        references: fields.iter().map(reference).collect(),
+        purpose,
+        command: command.into(),
+        wait: OWNER_HAS,
+    };
+    let answer = wire::ask(home, ask, || progress.asking_owner())?;
+    progress.working();
+    match answer {
+        Answer::Filled(filled) if filled.len() == fields.len() => Ok(filled),
+        _ => Err("unexpected answer from the broker".into()),
+    }
+}
+
+fn label(item: &FoundItem) -> String {
+    match item.username.as_str() {
+        "" => plain(&item.name),
+        username => format!("{} ({})", plain(&item.name), plain(username)),
+    }
+}
+
+fn need_purpose(purpose: &str) -> Result<()> {
+    match purpose.trim().is_empty() {
+        true => Err("purpose is empty. Tell the owner why you need this".into()),
+        false => Ok(()),
+    }
+}
+
+// --- calling an API with a secret -----------------------------------------
+
+enum Auth {
+    Bearer,
+    Basic,
+    Header(String),
+}
+
+impl Auth {
+    fn fields(&self) -> &'static [Field] {
+        match self {
+            Auth::Basic => &[Field::Password, Field::Username],
+            _ => &[Field::Password],
+        }
+    }
+}
+
+struct ApiCall {
+    method: Method,
+    url: Url,
+    headers: BTreeMap<String, String>,
+    body: String,
+    auth: Auth,
+}
+
+/// Headers that would change where the request goes, replace the login, or get
+/// a secret past the check of the answer.
+const REFUSED_HEADERS: [&str; 14] = [
+    "accept-encoding",
+    "authorization",
+    "connection",
+    "content-length",
+    "cookie",
+    "expect",
+    "forwarded",
+    "host",
+    "if-range",
+    "range",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+fn is_refused(header: &str) -> bool {
+    let header = header.to_ascii_lowercase();
+    REFUSED_HEADERS.contains(&header.as_str())
+        || header.starts_with("proxy-")
+        || header.starts_with("x-forwarded-")
+        || header.starts_with("x-http-method")
+}
+
+impl ApiCall {
+    fn new(args: &ApiArgs, item: &FoundItem) -> Result<Self> {
+        let method = args.method.to_ascii_uppercase();
+        let known = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+        if !known.contains(&method.as_str()) {
+            return Err(format!("method must be one of {}", known.join(", ")).into());
+        }
+        let url = Url::parse(&args.url).map_err(|_| "url must be complete, with https://")?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("leave the login out of the url. The gateway adds it".into());
+        }
+        let saved: Vec<Url> = item.urls.iter().filter_map(|url| origin(url)).collect();
+        if !saved.iter().any(|saved| saved.origin() == url.origin()) {
+            let saved: Vec<_> = saved
+                .iter()
+                .map(|url| url.origin().ascii_serialization())
+                .collect();
+            return Err(match saved.is_empty() {
+                true => "this item has no address, so its secret cannot be sent anywhere. Ask \
+                         the owner to add the address of the API"
+                    .into(),
+                false => format!(
+                    "this item may only be used at {}. Ask the owner to add another address \
+                     if that is wrong",
+                    saved.join(", ")
+                )
+                .into(),
+            });
+        }
+        if let Some(name) = args.headers.keys().find(|name| is_refused(name)) {
+            return Err(format!("the header {} cannot be set", plain(name)).into());
+        }
+        let auth = match args.auth.as_deref().unwrap_or("bearer") {
+            "bearer" => Auth::Bearer,
+            "basic" => Auth::Basic,
+            other => match other.strip_prefix("header:") {
+                Some(name) if !name.is_empty() && !is_refused(name) => Auth::Header(name.into()),
+                _ => return Err("auth must be bearer, basic or header:NAME".into()),
+            },
+        };
+        for field in auth.fields() {
+            if !item.fields.contains(field) {
+                return Err(format!("the item has no {}", field.name()).into());
+            }
+        }
+        Ok(Self {
+            method: method.parse()?,
+            url,
+            headers: args.headers.clone(),
+            body: args.body.clone(),
+            auth,
+        })
+    }
+
+    /// What the owner sees when they are asked.
+    fn describe(&self) -> String {
+        let text = format!("{} {} {}", self.method, self.url, self.body);
+        text.trim_end().into()
+    }
+
+    /// `values` belong to the fields of `auth`.
+    fn send(&self, values: &[&str]) -> Result<Value> {
+        let secret = *values.first().ok_or("no secret came back")?;
+        let mut mask = Mask::default();
+        let (name, value) = match &self.auth {
+            Auth::Bearer => ("authorization", format!("Bearer {secret}")),
+            Auth::Header(name) => (name.as_str(), secret.to_string()),
+            Auth::Basic => {
+                let username = values.get(1).copied().unwrap_or_default();
+                let login = BASE64.encode(format!("{username}:{secret}").as_bytes());
+                mask.add(&login);
+                ("authorization", format!("Basic {login}"))
+            }
+        };
+        // The ways in which a service may repeat it.
+        mask.add(secret);
+        mask.add(&BASE64.encode(secret.as_bytes()));
+        mask.add(&url::form_urlencoded::byte_serialize(secret.as_bytes()).collect::<String>());
+        mask.add(serde_json::to_string(secret)?.trim_matches('"'));
+
+        let mut request = Request::builder()
+            .method(self.method.clone())
+            .uri(self.url.as_str());
+        for (name, value) in &self.headers {
+            request = request.header(name, value);
+        }
+        // Says nothing about the value, which may be the problem.
+        let request = request
+            .header(name, value)
+            .body(self.body.clone())
+            .map_err(|_| "a header has characters that are not allowed, or the secret has")?;
+        let mut response = vault_client::connections().run(request).map_err(|error| {
+            let why = mask.text(error.to_string().as_bytes(), false);
+            format!("no answer from the service, so it may or may not have worked: {why}")
+        })?;
+
+        let shown = ["content-type", "link", "location", "retry-after"];
+        let headers: serde_json::Map<_, _> = response
+            .headers()
+            .iter()
+            .filter(|(name, _)| {
+                shown.contains(&name.as_str()) || name.as_str().contains("ratelimit")
+            })
+            .map(|(name, value)| {
+                let value = mask.text(value.as_bytes(), false);
+                (name.to_string(), value.into())
+            })
+            .collect();
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+        let reader = response.body_mut().as_reader();
+        let read = reader.take(MAX_ANSWER + 1).read_to_end(&mut body);
+        let cut = read.is_err() || body.len() as u64 > MAX_ANSWER;
+        let mut result = json!({
+            "status": "done",
+            "http_status": status,
+            "headers": headers,
+        });
+        // A cut can go through the middle of a letter.
+        let is_text = match std::str::from_utf8(&body) {
+            Ok(_) => true,
+            Err(error) => cut && error.error_len().is_none(),
+        };
+        match is_text {
+            true => result["body"] = mask.text(&body, cut).into(),
+            false => result["body_left_out"] = "it is not text".into(),
+        }
+        if cut {
+            result["cut_off"] = true.into();
+        }
+        Ok(result)
+    }
+}
+
+/// People save `github.com` as well as `https://github.com/login`.
+fn origin(saved: &str) -> Option<Url> {
+    let url = match saved.contains("://") {
+        true => Url::parse(saved),
+        false => Url::parse(&format!("https://{saved}")),
+    };
+    url.ok()
+        .filter(|url| matches!(url.scheme(), "https" | "http") && url.has_host())
+}
+
+// --- MCP ------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FindArgs {
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    skip: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusArgs {
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TotpArgs {
+    item: String,
+    purpose: String,
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApiArgs {
+    item: String,
+    method: String,
+    url: String,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+    #[serde(default)]
+    body: String,
+    auth: Option<String>,
+    purpose: String,
+    request_id: String,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
+    serde_json::from_value(arguments).map_err(|error| plain(&error.to_string()).into())
+}
+
+fn tools() -> Value {
+    let item = json!({
+        "type": "string",
+        "description": "The ref that find gives, or a name or id",
+    });
+    let purpose = json!({
+        "type": "string",
+        "description": "Why you need this, in a few words. The owner reads it",
+    });
+    let request_id = json!({
+        "type": "string",
+        "description": "A new UUID for each thing you want done. Use the same one again only \
+                        to ask about the same thing",
+    });
+    json!([
+        {
+            "name": "find",
+            "description": "List the items that the owner shared with you: names, user names, \
+                            addresses and fields. Never shows a secret. With \"asks\": true, the \
+                            owner approves each use",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Words that must be in the name, user name or address",
+                    },
+                    "skip": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "For the next page, how many items you have seen",
+                    },
+                },
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+        {
+            "name": "call_api",
+            "description": "Send one HTTP request to an address of the item, with its password \
+                            or API key filled in by the gateway. Redirects are not followed, and \
+                            the secret is hidden if the answer repeats it",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "item": item,
+                    "method": {
+                        "type": "string",
+                        "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+                    },
+                    "url": {
+                        "type": "string",
+                        "description": "The complete address. Its host must be one of the item's",
+                    },
+                    "headers": {
+                        "type": "object",
+                        "additionalProperties": { "type": "string" },
+                        "description": "Other headers, such as Content-Type. Not the login",
+                    },
+                    "body": { "type": "string" },
+                    "auth": {
+                        "type": "string",
+                        "description": "How the service wants the secret: bearer (default), \
+                                        basic (user name and password), or header:NAME, such as \
+                                        header:X-Api-Key",
+                    },
+                    "purpose": purpose,
+                    "request_id": request_id,
+                },
+                "required": ["item", "method", "url", "purpose", "request_id"],
+            },
+        },
+        {
+            "name": "totp",
+            "description": "Get a one-time (2FA) code to type. Each code goes to one agent only \
+                            and works for less than a minute",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "item": item, "purpose": purpose, "request_id": request_id },
+                "required": ["item", "purpose", "request_id"],
+            },
+        },
+        {
+            "name": "status",
+            "description": "Ask how far a request is, and get its result. Use it when an answer \
+                            was pending, and after any timeout or error before you try again",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "request_id": { "type": "string" } },
+                "required": ["request_id"],
+            },
+            "annotations": { "readOnlyHint": true },
+        },
+    ])
+}
+
+fn supported() -> Vec<&'static str> {
+    MODERN.iter().chain(&LEGACY).copied().collect()
+}
+
+fn server_info() -> Value {
+    json!({ "name": "home-vault", "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// Tells the two generations of MCP apart, and checks what the newer one
+/// demands: that the headers say the same as the body.
+fn is_modern(
+    headers: &HeaderMap,
+    method: &str,
+    params: &Value,
+) -> std::result::Result<bool, Refusal> {
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let stated = header("mcp-protocol-version");
+    let version = match (params["_meta"][VERSION_KEY].as_str(), stated) {
+        (Some(version), _) => version,
+        (None, Some(version)) if MODERN.contains(&version) => {
+            return Err(mismatch("_meta has no protocol version"));
+        }
+        (None, stated) => match stated {
+            Some(version) if method != "initialize" && !LEGACY.contains(&version) => version,
+            _ => return Ok(false),
+        },
+    };
+    if !MODERN.contains(&version) {
+        let mut refusal = Refusal::new(
+            StatusCode::BAD_REQUEST,
+            -32022,
+            "Unsupported protocol version",
+        );
+        refusal.3 = json!({ "supported": supported(), "requested": version });
+        return Err(refusal);
+    }
+    if stated != Some(version) {
+        return Err(mismatch("MCP-Protocol-Version is missing or different"));
+    }
+    if header("mcp-method") != Some(method) {
+        return Err(mismatch("Mcp-Method is missing or different"));
+    }
+    if method == "tools/call" {
+        let name = header("mcp-name").map(|name| {
+            name.strip_prefix("=?base64?")
+                .and_then(|rest| rest.strip_suffix("?="))
+                .and_then(|text| BASE64.decode(text.as_bytes()).ok())
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .unwrap_or_else(|| name.into())
+        });
+        if name.as_deref() != params["name"].as_str() {
+            return Err(mismatch("Mcp-Name is missing or different"));
+        }
+    }
+    Ok(true)
+}
+
+fn mismatch(why: &str) -> Refusal {
+    Refusal::new(
+        StatusCode::BAD_REQUEST,
+        -32020,
+        format!("Header mismatch: {why}"),
+    )
+}
+
+fn reply(id: Value, result: std::result::Result<Value, Refusal>) -> Response {
+    let (status, message) = match result {
+        Ok(result) => (
+            StatusCode::OK,
+            json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        ),
+        Err(Refusal(status, code, message, data)) => {
+            let mut error = json!({ "code": code, "message": message });
+            if !data.is_null() {
+                error["data"] = data;
+            }
+            (
+                status,
+                json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+            )
+        }
+    };
+    let kind = [
+        (header::CONTENT_TYPE, "application/json"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    (status, kind, message.to_string()).into_response()
+}

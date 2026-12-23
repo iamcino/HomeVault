@@ -93,8 +93,10 @@ impl Api {
     }
 }
 
-/// Kept for the whole process, so later requests reuse open connections.
-fn connections() -> &'static ureq::Agent {
+/// For every request to the outside. Kept for the whole process, so later
+/// requests reuse open connections. Follows no redirects and reports an HTTP
+/// error status as an answer.
+pub fn connections() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
         // Fails only when a provider is set already, which is just as good.
