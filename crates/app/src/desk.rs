@@ -647,7 +647,7 @@ impl Desk {
         let Ok(folders) = self.computer.folders() else {
             return;
         };
-        if let Ok(program) = std::env::current_exe() {
+        if let Ok(program) = connect::program() {
             folders.repair(&program);
         }
         self.apps = App::ALL

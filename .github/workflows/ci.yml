@@ -40,6 +40,12 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Test the Windows package
+        if: runner.os == 'Windows'
+        run: |
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense /t REG_DWORD /d 1 /f
+          cargo build --locked --bin hv --bin home-vault
+          packaging/windows/test.ps1
       - name: Test the login in a browser
         if: runner.os == 'Linux'
         run: |

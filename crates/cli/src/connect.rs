@@ -77,6 +77,27 @@ impl App {
     }
 }
 
+/// What others have to start to reach this program, also after an update.
+pub fn program() -> Result<PathBuf> {
+    let program = std::env::current_exe()?;
+    let lasting = dirs::data_local_dir().and_then(|local| lasting(&program, &local));
+    Ok(match lasting {
+        // To Windows it is a link that only starting it can follow.
+        Some(name) if fs::symlink_metadata(&name).is_ok() => name,
+        _ => program,
+    })
+}
+
+/// The folder of a Windows package changes with each version. The package has
+/// a name for its programs that stays, see `packaging/windows`.
+fn lasting(program: &Path, local: &Path) -> Option<PathBuf> {
+    let packaged = program
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"));
+    let name = program.file_name().filter(|_| packaged)?;
+    Some(local.join("Microsoft/WindowsApps").join(name))
+}
+
 /// Where the AIs keep their settings.
 #[derive(Clone, Debug)]
 pub struct Folders {
@@ -200,7 +221,7 @@ impl Folders {
                 let Ok(Some(mut entry)) = entry(app, &file) else {
                     continue;
                 };
-                if !Path::new(&entry.program).exists() {
+                if fs::symlink_metadata(&entry.program).is_err() {
                     entry.program = program.to_string_lossy().into();
                     // The next start tries again.
                     let _ = self.write(app, Some(&entry));
@@ -230,7 +251,7 @@ pub fn connect(
         }
     }
     let mut entry = Entry {
-        program: std::env::current_exe()?.to_string_lossy().into(),
+        program: program()?.to_string_lossy().into(),
         ticket: String::new(),
         home: std::env::var(HOME).ok(),
     };
@@ -491,6 +512,15 @@ mod tests {
         fs::remove_file(folder).unwrap();
         assert_eq!(change(app, &there, None).unwrap(), before, "{app:?}");
         there
+    }
+
+    #[test]
+    fn a_packaged_program_goes_by_the_name_that_stays() {
+        let local = Path::new("/local");
+        let packaged = Path::new("/Program Files/WindowsApps/Cino.HomeVault_0.1.0.0_x64/hv.exe");
+        let name = Some(local.join("Microsoft/WindowsApps/hv.exe"));
+        assert_eq!(lasting(packaged, local), name);
+        assert_eq!(lasting(Path::new("/tools/hv.exe"), local), None);
     }
 
     #[test]

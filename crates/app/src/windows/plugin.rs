@@ -299,3 +299,96 @@ fn check(key: &[u8], bytes: &[u8], signature: &[u8]) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Security::Cryptography::{
+        NCryptCreatePersistedKey, NCryptExportKey, NCryptFinalizeKey, NCryptSignHash,
+        CERT_KEY_SPEC, MS_KEY_STORAGE_PROVIDER, NCRYPT_ECDSA_P256_ALGORITHM,
+    };
+
+    /// Signs the way Windows does, with a key that only this test has.
+    fn sign(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let (mut key, mut signature) = (vec![0; 512], vec![0; 512]);
+        let mut length = 0;
+        // SAFETY: all pointers live longer than the calls.
+        unsafe {
+            let mut provider = NCRYPT_PROV_HANDLE::default();
+            NCryptOpenStorageProvider(&mut provider, MS_KEY_STORAGE_PROVIDER, 0).unwrap();
+            let mut pair = NCRYPT_KEY_HANDLE::default();
+            NCryptCreatePersistedKey(
+                provider,
+                &mut pair,
+                NCRYPT_ECDSA_P256_ALGORITHM,
+                PCWSTR::null(),
+                CERT_KEY_SPEC(0),
+                NCRYPT_FLAGS(0),
+            )
+            .unwrap();
+            NCryptFinalizeKey(pair, NCRYPT_FLAGS(0)).unwrap();
+            NCryptExportKey(
+                pair,
+                None,
+                BCRYPT_PUBLIC_KEY_BLOB,
+                None,
+                Some(&mut key),
+                &mut length,
+                NCRYPT_FLAGS(0),
+            )
+            .unwrap();
+            key.truncate(length as usize);
+            let hash = ctap::digest(bytes);
+            NCryptSignHash(
+                pair,
+                None,
+                &hash,
+                Some(&mut signature),
+                &mut length,
+                NCRYPT_FLAGS(0),
+            )
+            .unwrap();
+            signature.truncate(length as usize);
+        }
+        (key, signature)
+    }
+
+    #[test]
+    fn only_what_windows_signed_counts() {
+        let (key, signature) = sign(b"a request");
+        check(&key, b"a request", &signature).unwrap();
+        assert!(check(&key, b"another one", &signature).is_err());
+        let (other, _) = sign(b"a request");
+        assert!(check(&other, b"a request", &signature).is_err());
+        assert!(check(&[], b"a request", &signature).is_err());
+    }
+
+    #[test]
+    fn a_program_that_is_not_windows_gets_no_passkey() {
+        let (send, asked) = mpsc::channel();
+        let plugin: IPluginAuthenticator = Authenticator(send).into();
+        let (bytes, signature) = ([0xa0], [0; 64]);
+        let request = Request {
+            window: HWND::default(),
+            transaction: GUID::zeroed(),
+            signature_length: 64,
+            signature: signature.as_ptr(),
+            kind: 1,
+            length: 1,
+            bytes: bytes.as_ptr(),
+        };
+        let mut response = Response {
+            length: 7,
+            bytes: null_mut(),
+        };
+        // SAFETY: all pointers live longer than the calls.
+        unsafe {
+            let refused = plugin.get_assertion(&request, &mut response);
+            assert_eq!(refused, NTE_BAD_SIGNATURE);
+            let refused = plugin.make_credential(std::ptr::null(), &mut response);
+            assert_eq!(refused, E_INVALIDARG);
+        }
+        assert_eq!(response.length, 0);
+        assert!(asked.try_recv().is_err());
+    }
+}

@@ -1,0 +1,26 @@
+# Installs the package on this computer, looks whether Windows can start what
+# it needs, and removes it again. Meant for CI. Needs developer mode.
+param([string]$Programs = "target/debug")
+$ErrorActionPreference = "Stop"
+$class = "5e0b5b0e-8a3c-4c0f-9f35-6d1f2a7c4b91"
+
+& "$PSScriptRoot/pack.ps1" -Programs $Programs -Publisher "CN=Cino"
+& "$PSScriptRoot/pack.ps1" -Programs $Programs -Publisher "CN=Cino" -Out "target/loose" -FolderOnly
+Add-AppxPackage -Register "target/loose/files/AppxManifest.xml"
+try {
+    $names = "$env:LOCALAPPDATA\Microsoft\WindowsApps"
+    $said = & "$names\hv.exe" --version
+    if ($said -notlike "hv *") { throw "hv.exe said: $said" }
+
+    # The way Windows starts the app when a site asks for a passkey.
+    $object = [Activator]::CreateInstance([Type]::GetTypeFromCLSID($class))
+    if (!$object) { throw "the app gave no authenticator" }
+    $running = Get-CimInstance Win32_Process -Filter "Name = 'home-vault.exe'"
+    if ("$($running.CommandLine)" -notlike "*-PluginActivated*") {
+        throw "the app that answered was not started by Windows: $($running.CommandLine)"
+    }
+    "The package works: $said, and Windows gets the authenticator."
+} finally {
+    Get-Process home-vault, hv -ErrorAction SilentlyContinue | Stop-Process
+    Get-AppxPackage Cino.HomeVault | Remove-AppxPackage
+}

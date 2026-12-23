@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- pack.ps1 fills in VERSION, ARCH and PUBLISHER. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop desktop6 com rescap">
+
+  <Identity Name="Cino.HomeVault" Publisher="PUBLISHER" Version="VERSION" ProcessorArchitecture="ARCH" />
+
+  <Properties>
+    <DisplayName>Home Vault</DisplayName>
+    <PublisherDisplayName>Cino</PublisherDisplayName>
+    <Logo>images\store.png</Logo>
+    <!-- Browsers, AIs and hv have to find what the app writes. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26200.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="vi-vn" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="home-vault.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Home Vault" Description="Home Vault" BackgroundColor="transparent"
+        Square150x150Logo="images\large.png" Square44x44Logo="images\small.png" />
+      <Extensions>
+        <!-- Windows 11 starts this when a site asks for a passkey. The class
+             and the argument are also in crates/app/src/windows/plugin.rs. -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="home-vault.exe" Arguments="-PluginActivated" DisplayName="Home Vault">
+              <com:Class Id="5e0b5b0e-8a3c-4c0f-9f35-6d1f2a7c4b91" DisplayName="Home Vault" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <!-- The folder of a package has another name after each update. Browsers
+             and AIs start the app by this name, which stays. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="home-vault.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="home-vault.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+    <Application Id="Hv" Executable="hv.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="hv" Description="Home Vault on the command line" BackgroundColor="transparent"
+        Square150x150Logo="images\large.png" Square44x44Logo="images\small.png" AppListEntry="none" />
+      <Extensions>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="hv.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="hv.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>
