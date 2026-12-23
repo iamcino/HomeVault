@@ -3,7 +3,7 @@ import {
     AppearanceGroup, Dialog, DialogFrame, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Segmented, Toast,
 } from "@cino-ui";
-import { State, Stage, Draft } from "state.slint";
+import { State, Stage, Draft, Offered } from "state.slint";
 import { SecretField, LongField, Labelled } from "parts.slint";
 import { Welcome } from "welcome.slint";
 import { Items } from "items.slint";
@@ -175,6 +175,49 @@ component PairBrowser inherits Veil {
     }
 }
 
+// Windows asks for a passkey, and there is something to choose or to type.
+component Passkey inherits Veil {
+    property <string> password;
+    property <string> chosen;
+    function go-on() {
+        if (!State.busy) {
+            State.busy = true;
+            State.error = "";
+            State.use-passkey(root.chosen, root.password);
+        }
+    }
+    DialogFrame {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: State.passkey-new ? Lang.t("Tạo passkey cho " + State.passkey-site, "Create a passkey for " + State.passkey-site)
+                : Lang.t("Đăng nhập " + State.passkey-site, "Log in to " + State.passkey-site);
+            subtitle: State.passkey-password ? Lang.t("Nhập mật khẩu chính để xác nhận là bạn.", "Type the master password to show that it is you.")
+                : Lang.t("Chọn passkey muốn dùng.", "Choose the passkey to use.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if State.passkey-password: Labelled {
+            label: Lang.t("Mật khẩu chính", "Master password");
+            SecretField {
+                label: Lang.t("Mật khẩu chính", "Master password");
+                text <=> root.password;
+                accepted => { root.go-on(); }
+                init => { self.focus-input(); }
+            }
+        }
+        if !State.passkey-password: GroupBox {
+            for one in State.passkey-choices: Row {
+                title: one.name;
+                subtitle: one.about;
+                PillButton { text: Lang.t("Dùng", "Use"); enabled: !State.busy; clicked => { root.chosen = one.id; root.go-on(); } }
+            }
+        }
+        DialogFooter {
+            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.refuse-passkey(); } }
+            if State.passkey-password: PillButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.go-on(); } }
+        }
+    }
+}
+
 component Settings {
     callback pair();
     preferred-width: 100%;
@@ -200,6 +243,24 @@ component Settings {
                         Lang.t("1 giờ", "1 hour"), Lang.t("4 giờ", "4 hours"), Lang.t("Không bao giờ", "Never"),
                     ];
                     selected(at, _) => { State.set-lock-after(root.minutes[at]); }
+                }
+            }
+            if State.can-hello: VerticalLayout {
+                RowSeparator { }
+                Row {
+                    title: "Windows Hello";
+                    subtitle: Lang.t("Mở kho và duyệt agent bằng vân tay, khuôn mặt hoặc PIN.", "Unlock and answer agents with a finger, a face or the PIN.");
+                    PillButton { text: State.hello ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on"); clicked => { State.set-hello(!State.hello); } }
+                }
+            }
+            if State.offered != Offered.cannot: VerticalLayout {
+                RowSeparator { }
+                Row {
+                    title: Lang.t("Passkey của Windows", "Passkeys of Windows");
+                    subtitle: State.offered == Offered.waiting ? Lang.t("Còn một bước: cho phép Home Vault trong Cài đặt của Windows.", "One step left: allow Home Vault in the settings of Windows.")
+                        : Lang.t("Mọi app và trình duyệt trên máy lưu và dùng passkey trong kho này.", "Every app and browser here keeps and uses passkeys in this vault.");
+                    if State.offered == Offered.waiting: PillButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
+                    PillButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); clicked => { State.offer-passkeys(State.offered == Offered.no); } }
                 }
             }
             RowSeparator { }
@@ -294,7 +355,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.open && root.page == 0 && !State.form-open && State.error != "": NoticeStrip {
+    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.has-passkey && State.error != "": NoticeStrip {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - Theme.sp-4;
         width: min(440px, parent.width - 32px);
@@ -313,6 +374,7 @@ export component AppWindow inherits Window {
         close: Lang.t("Đóng", "Close");
         closed => { State.pairing = ""; }
     }
+    if root.open && State.has-passkey: Passkey { }
     if State.recovery != "": Once {
         title: Lang.t("Ghi lại mã khôi phục", "Write down your recovery code");
         body: Lang.t("Mã chỉ hiện lần này. Đây là cách duy nhất vào lại nếu bạn quên mật khẩu chính.", "It is shown only now. It is the only way back in if you forget the master password.");

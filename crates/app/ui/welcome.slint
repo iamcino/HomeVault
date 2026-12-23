@@ -52,7 +52,8 @@ export component Welcome {
                         color: Theme.label;
                     }
                     Text {
-                        text: root.locked ? State.account + " · " + State.server
+                        text: State.has-passkey ? Lang.t(State.passkey-site + " cần passkey. Mở kho để tiếp tục", State.passkey-site + " needs a passkey. Unlock to go on")
+                            : root.locked ? State.account + " · " + State.server
                             : Lang.t("Dữ liệu nằm trên máy chủ của bạn", "Your data stays on your own server");
                         horizontal-alignment: center;
                         overflow: elide;
@@ -94,7 +95,17 @@ export component Welcome {
                     loading: State.busy;
                     clicked => { root.send(); }
                 }
-                HorizontalLayout {
+                if root.locked && State.hello: PillButton {
+                    text: Lang.t("Dùng Windows Hello", "Use Windows Hello");
+                    enabled: !State.busy;
+                    clicked => {
+                        State.busy = true;
+                        State.error = "";
+                        State.unlock-with-hello();
+                    }
+                }
+                if State.has-passkey: PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.refuse-passkey(); } }
+                if !State.has-passkey: HorizontalLayout {
                     alignment: center;
                     LinkText {
                         text: root.locked ? Lang.t("Dùng tài khoản khác", "Use another account")

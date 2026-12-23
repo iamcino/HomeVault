@@ -6143,6 +6143,8 @@ dependencies = [
  "vault-client",
  "vault-core",
  "vault-server",
+ "windows",
+ "windows-core",
  "windows-registry",
  "winresource",
  "zeroize",

@@ -5,6 +5,7 @@
 //! apart from [`keys::LoginKey`], which proves the password without revealing it.
 
 pub mod code;
+pub mod ctap;
 pub mod error;
 pub mod generator;
 pub mod item;

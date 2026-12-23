@@ -94,7 +94,7 @@ component Request {
                 alignment: end;
                 spacing: Theme.sp-2;
                 PillButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(root.asked.request, "no", ""); } }
-                PillButton { text: Lang.t("Cho phép", "Allow"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.allow(); } }
+                PillButton { text: Lang.t("Cho phép", "Allow"); primary: true; enabled: root.password != "" || State.hello; loading: State.busy; clicked => { root.allow(); } }
             }
         }
     }

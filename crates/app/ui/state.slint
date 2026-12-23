@@ -2,6 +2,7 @@
 
 export enum Stage { logged-out, locked, open }
 export enum Sharing { no, ask, auto }
+export enum Offered { cannot, no, waiting, yes }
 
 export struct Words { vi: string, en: string }
 export struct ItemRow { id: string, name: string, about: string, initial: string }
@@ -60,6 +61,18 @@ export global State {
     in property <[PlanRow]> plans;
     in property <[BrowserRow]> browsers;
 
+    in property <bool> can-hello;
+    in property <bool> hello;
+    // Whether Windows offers this app as a place for passkeys.
+    in property <Offered> offered;
+    // Windows asks for a passkey.
+    in property <bool> has-passkey;
+    in property <string> passkey-site;
+    in property <string> passkey-user;
+    in property <bool> passkey-new;
+    in property <bool> passkey-password;
+    in property <[ItemRow]> passkey-choices;
+
     // Something was sent off, and its answer is not there yet.
     in-out property <bool> busy;
     in-out property <string> error;
@@ -76,6 +89,12 @@ export global State {
     callback login(server: string, name: string, password: string);
     callback register(server: string, invite: string, name: string, password: string, again: string);
     callback unlock(password: string);
+    callback unlock-with-hello();
+    callback set-hello(on: bool);
+    callback offer-passkeys(on: bool);
+    callback passkey-settings();
+    callback use-passkey(id: string, password: string);
+    callback refuse-passkey();
     callback lock();
     callback logout();
     callback set-lock-after(minutes: int);

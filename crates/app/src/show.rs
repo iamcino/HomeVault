@@ -1,10 +1,22 @@
 //! Between the window and the rest of the app.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::desk::{self, Cmd, Sharing as How, Text, Update, View};
+use crate::desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View};
 
 slint::include_modules!();
+
+/// Whether the app runs only because Windows asked for a passkey. People have
+/// not opened its window themselves.
+pub static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+fn front(ui: &AppWindow) {
+    // Trouble with the screen shows itself.
+    let _ = ui.show();
+    cino_ui::window::bring_to_front(ui.window());
+}
 
 /// Turns what people do in the window into commands.
 pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
@@ -33,6 +45,15 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         }
     });
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
+    on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
+    on!(on_set_hello, |on| Cmd::SetHello(on));
+    on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
+    on!(on_passkey_settings, || Cmd::PasskeySettings);
+    on!(on_use_passkey, |id, password| Cmd::UsePasskey {
+        id: id.into(),
+        password: password.into(),
+    });
+    on!(on_refuse_passkey, || Cmd::RefusePasskey(None));
     on!(on_lock, || Cmd::Lock);
     on!(on_logout, || Cmd::Logout);
     on!(on_set_lock_after, |minutes| Cmd::LockAfter(
@@ -122,7 +143,15 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_ticket(ticket.into());
             }
             Update::Pairing(code) => state.set_pairing(code.into()),
-            Update::Front => cino_ui::window::bring_to_front(ui.window()),
+            Update::Front => {
+                BACKGROUND.store(false, Ordering::Relaxed);
+                front(ui);
+            }
+            Update::Asked => front(ui),
+            Update::Back => match BACKGROUND.load(Ordering::Relaxed) {
+                true => drop(ui.hide()),
+                false => ui.window().set_minimized(true),
+            },
             Update::Done(text) => {
                 state.set_error("".into());
                 state.set_form_open(false);
@@ -226,6 +255,31 @@ fn show(state: &State, view: View) {
         rows(view.browsers, |one| BrowserRow {
             id: one.id.into(),
             name: one.name.into(),
+        }),
+    );
+    state.set_can_hello(view.can_hello);
+    state.set_hello(view.hello);
+    state.set_offered(match view.offered {
+        Offer::Cannot => Offered::Cannot,
+        Offer::No => Offered::No,
+        Offer::Waiting => Offered::Waiting,
+        Offer::Yes => Offered::Yes,
+    });
+    state.set_has_passkey(view.passkey.is_some());
+    let passkey = view.passkey.unwrap_or_default();
+    state.set_passkey_site(passkey.site.into());
+    state.set_passkey_user(passkey.username.into());
+    state.set_passkey_new(passkey.new);
+    state.set_passkey_password(passkey.password);
+    set(
+        &state.get_passkey_choices(),
+        |new| state.set_passkey_choices(new),
+        rows(passkey.choices, |one| {
+            item(desk::Row {
+                id: one.id,
+                name: one.username,
+                about: one.name,
+            })
         }),
     );
     state.set_stage(stage);

@@ -1,6 +1,9 @@
 //! What the app does, apart from showing it. Everything that can take a while
 //! happens here, away from the window.
 
+mod hello;
+mod passkeys;
+
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -27,6 +30,10 @@ use vault_core::{
 
 use crate::browser::{Asked, Browsers, Question};
 
+pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
+#[cfg(any(windows, test))]
+pub use passkeys::{Refusal, Wish};
+
 type Result<T> = vault_cli::Result<T>;
 
 /// How long a copied secret stays in the clipboard.
@@ -50,6 +57,23 @@ pub enum Cmd {
         again: String,
     },
     Unlock(String),
+    UnlockWithHello,
+    /// Whether Windows Hello may open the vault from now on.
+    SetHello(bool),
+    /// Whether Windows offers this app as a place for passkeys.
+    OfferPasskeys(bool),
+    /// Where people allow that.
+    PasskeySettings,
+    /// Windows asks for a passkey.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Passkey(PasskeyQuestion),
+    /// The one to use, and the master password if that was asked for.
+    UsePasskey {
+        id: String,
+        password: String,
+    },
+    /// From the window, or from Windows with the number of its question.
+    RefusePasskey(Option<u128>),
     Lock,
     Logout,
     LockAfter(u32),
@@ -78,7 +102,7 @@ pub enum Cmd {
     Answer {
         request: String,
         reply: String,
-        /// Not needed for a no.
+        /// Not needed for a no. Empty to use Windows Hello instead.
         password: String,
     },
     Stop {
@@ -117,6 +141,10 @@ pub enum Update {
     Pairing(String),
     /// Brings the window up.
     Front,
+    /// Brings it up for a question about a passkey.
+    Asked,
+    /// That question is answered, so people can go back to where they were.
+    Back,
     /// What was asked for is done, so its form can close.
     Done(Text),
     Failed(Text),
@@ -151,6 +179,11 @@ pub struct View {
     pub waiting: Vec<WaitingRow>,
     pub plans: Vec<PlanRow>,
     pub browsers: Vec<BrowserRow>,
+    pub can_hello: bool,
+    /// Windows Hello opens the vault.
+    pub hello: bool,
+    pub offered: Offered,
+    pub passkey: Option<PasskeyView>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +281,32 @@ pub trait Computer {
     fn clear(&mut self, text: &str);
     /// So that browsers find this program.
     fn tell_browsers(&self, home: &Home) -> Result<()>;
+
+    /// Whether Windows Hello is set up here.
+    fn can_hello(&self) -> bool {
+        false
+    }
+    /// Asks for a finger, a face or the PIN, and signs. `new` makes the key.
+    fn hello_sign(&mut self, _new: bool, _what: &[u8]) -> Result<Vec<u8>> {
+        Err("there is no Windows Hello here".into())
+    }
+
+    fn offered(&self) -> Offered {
+        Offered::Cannot
+    }
+    fn offer_passkeys(&mut self, _on: bool) -> Result<()> {
+        Err("this Windows cannot use passkeys from other apps".into())
+    }
+    fn passkey_settings(&self) -> Result<()> {
+        Ok(())
+    }
+    fn list_passkeys(&mut self, _all: &[Listed]) -> Result<()> {
+        Ok(())
+    }
+    /// Whether the person who uses the passkey is here.
+    fn verify(&mut self, _place: &Place, _user: &str, _hint: &str) -> Verified {
+        Verified::Cannot
+    }
 }
 
 pub struct Desk {
@@ -258,6 +317,11 @@ pub struct Desk {
     open: Option<Open>,
     copied: Option<(Secret, Instant)>,
     last_use: Instant,
+    can_hello: bool,
+    offered: Offered,
+    /// What Windows has in its list now.
+    listed: Option<Vec<Listed>>,
+    asked: Option<passkeys::Asked>,
 }
 
 struct Open {
@@ -282,12 +346,25 @@ impl Desk {
         Self {
             session: home.session().ok(),
             home,
+            can_hello: computer.can_hello(),
+            offered: computer.offered(),
+            listed: None,
+            asked: None,
             computer,
             settings: settings.unwrap_or_default(),
             open: None,
             copied: None,
             last_use: Instant::now(),
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Whether Windows waits for an answer about a passkey.
+    pub fn is_asked(&self) -> bool {
+        self.asked.is_some()
     }
 
     pub fn handle(&mut self, cmd: Cmd) -> Vec<Update> {
@@ -306,6 +383,7 @@ impl Desk {
             Ok(updates) => updates,
             Err(error) => vec![Update::Failed(explain(&*error))],
         };
+        self.list_passkeys();
         if !quiet {
             // First, so that what comes after finds the window up to date.
             updates.insert(0, self.view());
@@ -325,6 +403,7 @@ impl Desk {
                     Session::login(&address(&server), name.trim(), &password, &device_name())?;
                 self.home.save_session(&session)?;
                 self.open(session, &password)?;
+                return Ok(self.passkey_unlocked());
             }
             Cmd::Register {
                 server,
@@ -358,7 +437,26 @@ impl Desk {
             Cmd::Unlock(password) => {
                 let session = self.session.clone().ok_or("this device is not logged in")?;
                 self.open(session, &password)?;
+                return Ok(self.passkey_unlocked());
             }
+            Cmd::UnlockWithHello => {
+                self.unlock_with_hello()?;
+                return Ok(self.passkey_unlocked());
+            }
+            Cmd::SetHello(on) => self.set_hello(on)?,
+            Cmd::OfferPasskeys(on) => {
+                let done = self.computer.offer_passkeys(on);
+                self.offered = self.computer.offered();
+                self.listed = None;
+                done?;
+                if self.offered == Offered::Waiting {
+                    self.computer.passkey_settings()?;
+                }
+            }
+            Cmd::PasskeySettings => self.computer.passkey_settings()?,
+            Cmd::Passkey(question) => return Ok(self.passkey_asked(question)),
+            Cmd::UsePasskey { id, password } => return self.use_passkey(id, &password),
+            Cmd::RefusePasskey(transaction) => return Ok(self.refuse_passkey(transaction)),
             Cmd::Lock => self.open = None,
             Cmd::Logout => {
                 let session = self.session.take().ok_or("this device is not logged in")?;
@@ -366,6 +464,11 @@ impl Desk {
                 let told = session.logout();
                 self.home.forget_session()?;
                 Browsers::forget_all(&self.home);
+                self.forget_hello()?;
+                if self.offered != Offered::Cannot {
+                    self.computer.list_passkeys(&[])?;
+                    self.listed = None;
+                }
                 told.map_err(|_| "logged out here, but the server did not hear it")?;
             }
             Cmd::LockAfter(minutes) => {
@@ -549,6 +652,10 @@ impl Desk {
 
     fn open(&mut self, session: Session, password: &str) -> Result<()> {
         let vault = session.unlock(password)?;
+        self.open_with(session, vault)
+    }
+
+    fn open_with(&mut self, session: Session, vault: Vault) -> Result<()> {
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
         let mut open = Open {
@@ -583,28 +690,25 @@ impl Desk {
     }
 
     /// A program on this computer could press the button, so a yes needs the
-    /// master password even while the vault is open.
+    /// master password or Windows Hello even while the vault is open.
     fn answer(&mut self, request: &str, reply: &str, password: &str) -> Result<Vec<Update>> {
-        let session = self.session.clone();
-        let home = self.home.clone();
-        let open = self.opened()?;
         let id: Uuid = request.parse()?;
         let gone = "the agent is no longer waiting";
-        let at = open
-            .waiting
-            .iter()
-            .position(|one| one.0 == id)
-            .ok_or(gone)?;
-        let (_, account, request) = open.waiting[at].clone();
+        let waiting = self.opened()?.waiting.iter().find(|one| one.0 == id);
+        let (_, account, request) = waiting.ok_or(gone)?.clone();
         let reply = Reply::parse(reply, request.plan)?;
         if reply != Reply::No {
-            let session = session.ok_or("this device is not logged in")?;
-            session.unlock(password)?;
+            match password.is_empty() && self.has_hello() {
+                true => self.check_hello()?,
+                false => self.check_password(password)?,
+            }
         }
+        let home = self.home.clone();
+        let open = self.opened()?;
         let agent = open.agents.iter().find(|one| one.account == account);
         let passkey = request.passkey.is_some();
         approve::answer(&home, &open.vault, agent.ok_or(gone)?, id, request, reply)?;
-        open.waiting.remove(at);
+        open.waiting.retain(|one| one.0 != id);
         if passkey {
             open.fetch()?;
         }
@@ -623,6 +727,14 @@ impl Desk {
             self.open = None;
             return vec![self.view()];
         }
+        if self.offered == Offered::Waiting {
+            // People allow it in another window.
+            self.offered = self.computer.offered();
+            if self.offered != Offered::Waiting {
+                self.list_passkeys();
+                return vec![self.view()];
+            }
+        }
         let Some(open) = &mut self.open else {
             return Vec::new();
         };
@@ -633,6 +745,7 @@ impl Desk {
             changed |= open.fetch().is_ok();
         }
         if changed {
+            self.list_passkeys();
             return vec![self.view()];
         }
         let code = open.chosen().ok().and_then(|entry| code(&entry.item));
@@ -642,6 +755,10 @@ impl Desk {
     fn view(&self) -> Update {
         let mut view = View {
             lock_after: self.settings.lock_after,
+            can_hello: self.can_hello,
+            hello: self.has_hello(),
+            offered: self.offered,
+            passkey: self.asked.as_ref().map(passkeys::Asked::view),
             ..View::default()
         };
         if let Some(session) = &self.session {
@@ -983,6 +1100,14 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "Mã thiết lập 2FA không đúng",
         ),
         ("the agent is no longer waiting", "Agent không còn chờ nữa"),
+        (
+            "Windows Hello has changed",
+            "Windows Hello đã thay đổi. Hãy dùng mật khẩu chính",
+        ),
+        (
+            "Windows Hello was cancelled",
+            "Bạn chưa xác nhận bằng Windows Hello",
+        ),
         ("the item is gone", "Mục này không còn nữa"),
         (
             "is not a time",
