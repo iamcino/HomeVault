@@ -15,6 +15,8 @@ try {
     # The way Windows starts the app when a site asks for a passkey.
     $object = [Activator]::CreateInstance([Type]::GetTypeFromCLSID($class))
     if (!$object) { throw "the app gave no authenticator" }
+    # The question comes after the start, so the app has to wait for it.
+    Start-Sleep 3
     $running = Get-CimInstance Win32_Process -Filter "Name = 'home-vault.exe'"
     if ("$($running.CommandLine)" -notlike "*-PluginActivated*") {
         throw "the app that answered was not started by Windows: $($running.CommandLine)"

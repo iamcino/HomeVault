@@ -15,7 +15,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use slint::ComponentHandle;
@@ -23,6 +23,10 @@ use vault_cli::{broker, gateway, home::Home, Result};
 
 use desk::{Cmd, Computer, Desk};
 use show::*;
+
+/// How long the app waits for a question after Windows started it. The question
+/// comes a moment after the start, and often another one after that.
+const LINGER: Duration = Duration::from_secs(30);
 
 fn main() -> Result<()> {
     let home = Home::open()?;
@@ -57,14 +61,16 @@ fn main() -> Result<()> {
     let ticked = ticking.clone();
     std::thread::spawn(move || {
         let mut desk = Desk::new(home, Box::new(System(None)));
+        let mut last = Instant::now();
         for cmd in commands {
-            if matches!(cmd, Cmd::Tick) {
-                ticked.store(false, Ordering::Relaxed);
+            match cmd {
+                Cmd::Tick => ticked.store(false, Ordering::Relaxed),
+                _ => last = Instant::now(),
             }
             let updates = desk.handle(cmd);
             #[cfg(windows)]
             windows::set_open(desk.is_open());
-            let idle = !desk.is_open() && !desk.is_asked();
+            let idle = !desk.is_open() && !desk.is_asked() && last.elapsed() > LINGER;
             // Nothing to do when the window is gone: the app is closing.
             let _ = window.upgrade_in_event_loop(move |ui| {
                 show::update(&ui, updates);
