@@ -2,14 +2,14 @@
 //! with one person in it, and works like an account on a server otherwise.
 
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use vault_client::{Error as ClientError, Session, LOCAL};
 use vault_core::code::Code;
-use vault_server::local::Local;
+use vault_server::{local::Local, store::Person};
 
 use crate::{
     device_name,
@@ -18,6 +18,9 @@ use crate::{
     wire::{self, Ask},
     Result,
 };
+
+const THERE: &str = "there is a vault on this computer already";
+pub const SYNC_FILE: &str = "sync.bin";
 
 /// What stands where the address of a server would.
 pub fn address(home: &Home) -> Result<String> {
@@ -49,14 +52,14 @@ fn known_owner(home: &Home) -> Result<String> {
     Ok(owner(home)?.ok_or("there is no vault on this computer yet")?)
 }
 
-fn vault(home: &Home) -> Result<Arc<Local>> {
+pub fn vault(home: &Home) -> Result<Arc<Local>> {
     Local::at(&home.vault_file()).map_err(|error| ClientError::Here(error.to_string()).into())
 }
 
 /// Gives the recovery code too, which is stored nowhere.
 pub fn create(home: &Home, password: &str) -> Result<(Session, Code)> {
     if exists(home)? {
-        return Err("there is a vault on this computer already".into());
+        return Err(THERE.into());
     }
     let invite = vault(home)?.store().invite(None, now() as i64)?.code;
     let made = Session::register(
@@ -67,6 +70,23 @@ pub fn create(home: &Home, password: &str) -> Result<(Session, Code)> {
         &device_name(),
     )?;
     Ok(made)
+}
+
+/// The account that another computer of this person has.
+pub fn join(home: &Home, person: &Person, password: &str) -> Result<Session> {
+    if exists(home)? {
+        return Err(THERE.into());
+    }
+    vault(home)?.store().save_person(person)?;
+    open(home, password)
+}
+
+/// What is known about syncing belongs to one vault on one computer.
+pub fn forget_sync(home: &Home) -> Result<()> {
+    match fs::remove_file(home.path(SYNC_FILE)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 pub fn open(home: &Home, password: &str) -> Result<Session> {
@@ -126,6 +146,8 @@ pub fn restore(home: &Home, from: &Path) -> Result<Option<PathBuf>> {
         return Err("this device is logged in to a server. Log out first".into());
     }
     let kept = vault(home)?.restore(from, now() as i64)?;
+    // Else what is older in the backup would count as changed just now.
+    forget_sync(home)?;
     // The token in it is not known to the vault that is here now.
     let _ = home.forget_session();
     // It holds what agents could use in the old vault.

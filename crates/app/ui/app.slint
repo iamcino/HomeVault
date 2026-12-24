@@ -258,7 +258,7 @@ component Settings {
             title: Lang.t("Tài khoản", "Account");
             Row {
                 title: State.account;
-                subtitle: State.here ? Lang.t("Kho chỉ nằm trên máy này", "The vault is only on this computer") : State.server;
+                subtitle: State.here ? Lang.t("Kho nằm trên máy này", "The vault is on this computer") : State.server;
                 PillButton { text: Lang.t("Đăng xuất", "Log out"); clicked => { State.logout(); } }
             }
             if State.here: RowSeparator { }
@@ -266,6 +266,29 @@ component Settings {
                 title: Lang.t("Sao lưu", "Backup");
                 subtitle: Lang.t("Lưu cả kho vào một tệp, chỉ mở được bằng mật khẩu chính. Hãy cất tệp ở nơi khác.", "Saves the whole vault to one file that opens only with your master password. Keep it somewhere else.");
                 PillButton { text: Lang.t("Lưu vào tệp", "Save to a file"); clicked => { State.backup(); } }
+            }
+        }
+        if State.here && State.clouds.length > 0: GroupBox {
+            title: Lang.t("Đồng bộ giữa các máy", "Sync between computers");
+            for cloud[at] in State.clouds: VerticalLayout {
+                if at > 0: RowSeparator { }
+                Row {
+                    title: cloud.title;
+                    subtitle: Lang.t(cloud.about.vi, cloud.about.en);
+                    if cloud.linked && !cloud.ended: PillButton { text: Lang.t("Đồng bộ ngay", "Sync now"); clicked => { State.sync-now(); } }
+                    if !cloud.linked || cloud.ended: PillButton {
+                        text: cloud.ended ? Lang.t("Kết nối lại", "Connect again") : Lang.t("Kết nối", "Connect");
+                        accessible-label: self.text + " " + cloud.title;
+                        enabled: !State.signing-in;
+                        clicked => { State.connect-cloud(cloud.id); }
+                    }
+                    if cloud.linked: PillButton { text: Lang.t("Ngắt", "Disconnect"); clicked => { State.disconnect-cloud(); } }
+                }
+            }
+            if State.signing-in: RowSeparator { }
+            if State.signing-in: Row {
+                title: Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser");
+                PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.leave-cloud(); } }
             }
         }
         GroupBox {

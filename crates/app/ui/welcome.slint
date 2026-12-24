@@ -15,7 +15,10 @@ component Note inherits Text {
 export component Welcome {
     property <bool> locked: State.stage == Stage.locked;
     property <Way> way: Way.choose;
-    property <bool> choosing: !root.locked && !root.recovering && root.way == Way.choose;
+    property <bool> choosing: !root.locked && !root.recovering && root.way == Way.choose && !root.waiting && !root.joining;
+    // For the browser, to get the vault of another computer.
+    property <bool> waiting: !root.locked && State.signing-in;
+    property <bool> joining: !root.locked && !root.waiting && State.found != "";
     property <bool> server-form: !root.locked && !root.recovering && root.way == Way.server;
     // With an invite, on a server.
     property <bool> registering;
@@ -37,6 +40,8 @@ export component Welcome {
             State.error = "";
             if (root.recovering) {
                 State.recover(root.code, root.password, root.again);
+            } else if (root.joining) {
+                State.open-cloud(root.password);
             } else if (root.locked) {
                 State.unlock(root.password);
             } else if (root.way == Way.here && State.has-here) {
@@ -61,6 +66,7 @@ export component Welcome {
         State.error = "";
         root.recovering = false;
         root.way = way;
+        State.leave-cloud();
     }
     property <Stage> stage: State.stage;
     // What was typed must not wait here for the next person.
@@ -82,6 +88,8 @@ export component Welcome {
                     Text {
                         text: root.recovering ? Lang.t("Đặt lại mật khẩu chính", "Set a new master password")
                             : root.locked ? Lang.t("Kho đang khóa", "Your vault is locked")
+                            : root.waiting ? Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser")
+                            : root.joining ? Lang.t("Mở kho từ " + State.found, "Open the vault from " + State.found)
                             : root.way == Way.choose ? Lang.t("Kho của bạn nằm ở đâu?", "Where is your vault?")
                             : root.way == Way.here && State.has-here ? Lang.t("Mở kho trên máy này", "Open the vault on this computer")
                             : root.way == Way.here ? Lang.t("Tạo kho trên máy này", "Make a vault on this computer")
@@ -97,7 +105,9 @@ export component Welcome {
                             : root.recovering ? Lang.t("Dùng mã khôi phục bạn đã ghi lại", "With the recovery code that you wrote down")
                             : root.locked && State.here ? State.account + " · " + Lang.t("Trên máy này", "On this computer")
                             : root.locked ? State.account + " · " + State.server
-                            : root.way == Way.here && State.has-here ? Lang.t("Dữ liệu chỉ nằm trên máy này", "Your data is only on this computer")
+                            : root.waiting ? Lang.t("Đăng nhập và cho phép Home Vault, rồi quay lại đây", "Sign in, allow Home Vault, and come back here")
+                            : root.joining ? Lang.t("Dùng mật khẩu chính như trên máy kia", "With the master password of your other computer")
+                            : root.way == Way.here && State.has-here ? Lang.t("Dữ liệu nằm trên máy này", "Your data is on this computer")
                             : root.way == Way.here ? Lang.t("Dữ liệu chỉ nằm trên máy này. Hãy sao lưu trong Cài đặt", "Your data is only on this computer. Back it up in Settings")
                             : Lang.t("Dữ liệu nằm trên máy chủ của bạn", "Your data stays on your own server");
                     }
@@ -138,22 +148,23 @@ export component Welcome {
                     label: Lang.t("Mã khôi phục", "Recovery code");
                     TextField { label: Lang.t("Mã khôi phục", "Recovery code"); placeholder: "ABCD-EFGH-…"; text <=> root.code; accepted => { root.send(); } }
                 }
-                if !root.choosing: Labelled {
+                if !root.choosing && !root.waiting: Labelled {
                     label: root.recovering ? Lang.t("Mật khẩu chính mới", "New master password") : Lang.t("Mật khẩu chính", "Master password");
                     secret := SecretField {
                         label: root.recovering ? Lang.t("Mật khẩu chính mới", "New master password") : Lang.t("Mật khẩu chính", "Master password");
                         text <=> root.password;
                         accepted => { root.send(); }
-                        init => { if (root.locked || root.way == Way.here) { self.focus-input(); } }
+                        init => { if (root.locked || root.joining || root.way == Way.here) { self.focus-input(); } }
                     }
                 }
                 if root.new-password: Labelled {
                     label: Lang.t("Nhập lại mật khẩu chính", "Master password again");
                     SecretField { label: Lang.t("Nhập lại mật khẩu chính", "Master password again"); text <=> root.again; accepted => { root.send(); } }
                 }
-                if !root.choosing: PillButton {
+                if !root.choosing && !root.waiting: PillButton {
                     text: root.recovering ? Lang.t("Đổi mật khẩu", "Change password")
                         : root.locked ? Lang.t("Mở khóa", "Unlock")
+                        : root.joining ? Lang.t("Mở kho", "Open")
                         : root.way == Way.here && State.has-here ? Lang.t("Mở kho", "Open")
                         : root.way == Way.here ? Lang.t("Tạo kho", "Create vault")
                         : root.registering ? Lang.t("Tạo tài khoản", "Create account")
@@ -171,6 +182,15 @@ export component Welcome {
                         State.unlock-with-hello();
                     }
                 }
+                if root.choosing && !State.has-here && State.clouds.length > 0: VerticalLayout {
+                    spacing: Theme.sp-2;
+                    for cloud in State.clouds: PillButton {
+                        text: Lang.t("Lấy kho từ " + cloud.title, "Get it from " + cloud.title);
+                        enabled: !State.busy;
+                        clicked => { State.error = ""; State.join-cloud(cloud.id); }
+                    }
+                    Note { text: Lang.t("Khi đã có kho trên máy khác", "If another computer has your vault"); }
+                }
                 if State.has-passkey: PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.refuse-passkey(); } }
                 if !State.has-passkey: HorizontalLayout {
                     alignment: center;
@@ -185,8 +205,8 @@ export component Welcome {
                             }
                         }
                     }
-                    if root.recovering || (!root.locked && root.way != Way.choose): LinkText {
-                        text: Lang.t("Quay lại", "Back");
+                    if root.recovering || (!root.locked && !root.choosing): LinkText {
+                        text: root.waiting ? Lang.t("Hủy", "Cancel") : Lang.t("Quay lại", "Back");
                         clicked => { root.go(root.recovering ? root.way : Way.choose); }
                     }
                     if root.server-form: LinkText {

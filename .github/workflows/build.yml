@@ -36,6 +36,11 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo build --release --locked --bin hv --bin vault-server --bin home-vault
+        env:
+          # Who the app is when it signs in. Without them it hides the service.
+          HOME_VAULT_GOOGLE_ID: ${{ secrets.HOME_VAULT_GOOGLE_ID }}
+          HOME_VAULT_GOOGLE_SECRET: ${{ secrets.HOME_VAULT_GOOGLE_SECRET }}
+          HOME_VAULT_MICROSOFT_ID: ${{ secrets.HOME_VAULT_MICROSOFT_ID }}
       - name: Make the Windows package
         if: runner.os == 'Windows'
         run: packaging/windows/pack.ps1

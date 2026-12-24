@@ -6233,15 +6233,19 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2",
  "slint",
  "slint-build",
  "tokio",
+ "url",
  "uuid",
  "vault-api",
  "vault-cli",
  "vault-client",
  "vault-core",
  "vault-server",
+ "vault-sync",
+ "webbrowser",
  "windows",
  "windows-core",
  "windows-registry",
@@ -6341,6 +6345,27 @@ dependencies = [
  "uuid",
  "vault-api",
  "vault-core",
+]
+
+[[package]]
+name = "vault-sync"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "data-encoding",
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.23",
+ "tokio",
+ "ureq",
+ "url",
+ "uuid",
+ "vault-api",
+ "vault-client",
+ "vault-core",
+ "vault-server",
 ]
 
 [[package]]

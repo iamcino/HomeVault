@@ -72,6 +72,13 @@ fn recovery(vault: &VaultKey, account: Uuid, code: &Code) -> Result<Recovery> {
     })
 }
 
+impl Entry {
+    /// Goes up with every change.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
 impl Session {
     /// Gives back the recovery code too. It is shown once and stored nowhere.
     pub fn register(
@@ -185,6 +192,12 @@ impl Session {
         })
     }
 
+    /// After the master password was changed on another device.
+    pub fn set_password(&mut self, kdf: KdfSettings, vault_key: Blob) {
+        self.kdf = kdf;
+        self.vault_key = vault_key;
+    }
+
     /// Logs this device out on the server.
     pub fn logout(&self) -> Result<()> {
         let api = self.api()?;
@@ -250,6 +263,29 @@ impl Vault {
         };
         self.save(&mut entry, None)?;
         Ok(entry)
+    }
+
+    /// Makes one item what it is on another device. `all` is what is here.
+    pub fn put(&self, id: Uuid, item: Option<Item>, all: &Changes) -> Result<()> {
+        let here = all.items.iter().find(|stored| stored.id == id);
+        match (item, here) {
+            (Some(item), Some(stored)) if !stored.deleted => {
+                let mut entry = self.open(stored)?;
+                entry.item = item;
+                self.save(&mut entry, None)
+            }
+            (Some(item), stored) => {
+                let mut entry = Entry {
+                    id,
+                    item,
+                    revision: stored.map_or(0, |stored| stored.revision),
+                    key: ItemKey::generate()?,
+                };
+                self.save(&mut entry, None)
+            }
+            (None, Some(stored)) if !stored.deleted => self.delete(&self.open(stored)?),
+            (None, _) => Ok(()),
+        }
     }
 
     /// Saves a changed item. Fails when it was changed elsewhere meanwhile.

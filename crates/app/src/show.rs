@@ -62,6 +62,12 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     });
     on!(on_backup, || Cmd::Backup);
     on!(on_restore, || Cmd::Restore);
+    on!(on_connect_cloud, |id| Cmd::ConnectCloud(id.into()));
+    on!(on_disconnect_cloud, || Cmd::DisconnectCloud);
+    on!(on_sync_now, || Cmd::SyncNow);
+    on!(on_join_cloud, |id| Cmd::JoinCloud(id.into()));
+    on!(on_leave_cloud, || Cmd::LeaveCloud);
+    on!(on_open_cloud, |password| Cmd::OpenCloud(password.into()));
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
@@ -232,6 +238,19 @@ fn show(state: &State, view: View) {
     }
     state.set_here(stage != Stage::LoggedOut && view.server.is_empty());
     state.set_has_here(view.has_here);
+    state.set_signing_in(view.signing_in);
+    state.set_found(view.found.into());
+    set(
+        &state.get_clouds(),
+        |new| state.set_clouds(new),
+        rows(view.clouds, |one| CloudRow {
+            id: one.id.into(),
+            title: one.title.into(),
+            linked: one.linked,
+            about: words(one.about),
+            ended: one.ended,
+        }),
+    );
     state.set_server(view.server.into());
     state.set_account(view.account.into());
     state.set_lock_after(view.lock_after as i32);

@@ -69,9 +69,23 @@ Chọn "Dùng trên máy này" rồi đặt mật khẩu chính. Không cần đ
 - Hỏng máy là mất kho, nên hãy sao lưu: Cài đặt > "Lưu vào tệp". Cất tệp ở nơi khác. Tệp chỉ mở được bằng mật khẩu chính, nhưng ai có tệp vẫn thấy được tên agent và số mục.
 - Để lấy lại kho, chọn "Mở từ tệp sao lưu" ở màn hình đầu. Nếu máy đang có kho khác, kho đó được giữ lại trong một tệp riêng. Sang máy mới thì kết nối lại các AI.
 - Quên mật khẩu chính thì dùng mã khôi phục đã ghi lại khi tạo kho.
-- Chưa có đồng bộ giữa các máy.
+- Muốn dùng trên nhiều máy thì đồng bộ qua Google Drive hoặc OneDrive.
 
 Không có màn hình thì dùng `hv register --here`, `hv login --here`, `hv backup TỆP`, `hv restore TỆP` và `hv recover`.
+
+### Đồng bộ qua Google Drive hoặc OneDrive
+
+Dành cho kho không có máy chủ. Trên máy đang có kho, vào Cài đặt > "Đồng bộ giữa các máy" > "Kết nối" và đăng nhập trong trình duyệt. Trên máy mới, chọn "Lấy kho từ Google Drive" hoặc "Lấy kho từ OneDrive" ở màn hình đầu rồi nhập mật khẩu chính.
+
+- App đồng bộ khi mở kho, vài giây sau mỗi thay đổi, và 5 phút một lần khi kho đang mở. Muốn có ngay thì bấm "Đồng bộ ngay".
+- Hai máy cùng sửa một mục thì cả hai bản được giữ, bản cũ hơn có thêm "(2)" ở tên. Một máy xóa còn máy kia sửa thì mục được giữ.
+- Đổi mật khẩu chính trên một máy thì các máy khác cũng đổi theo.
+- Agent và quyền đã chia sẻ không đồng bộ. Mỗi máy có agent riêng.
+- Home Vault chỉ xin quyền vào thư mục riêng của nó, không đọc được tệp khác của bạn. Thư mục này ẩn trên Google Drive, còn trên OneDrive là Apps/Home Vault.
+- Google và Microsoft không đọc được nội dung kho. Họ thấy số máy, cỡ tệp và lúc thay đổi. Ai lấy được tệp có thể thử đoán mật khẩu chính, nên hãy đặt mật khẩu dài.
+- "Ngắt" dừng đồng bộ trên máy đó, kho ở máy và tệp trên Drive vẫn còn.
+
+Bản tự build cần mã ứng dụng của riêng bạn trong `HOME_VAULT_GOOGLE_ID`, `HOME_VAULT_GOOGLE_SECRET` và `HOME_VAULT_MICROSOFT_ID` lúc build. Thiếu mã thì app ẩn dịch vụ đó.
 
 ### Kết nối AI trên máy
 
@@ -200,7 +214,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép
