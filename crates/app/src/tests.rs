@@ -77,6 +77,9 @@ struct Fake {
     cloud: RefCell<Option<Service>>,
     /// Who knows about stolen passwords.
     leaks: RefCell<String>,
+    /// Who knows about newer versions.
+    releases: RefCell<String>,
+    page: RefCell<String>,
     /// On the person's security key.
     passkey: Arc<Mutex<Option<Passkey>>>,
 }
@@ -127,6 +130,7 @@ impl Computer for Copied {
         }
     }
     fn open_page(&mut self, url: &str) -> Result<()> {
+        self.0.page.replace(url.into());
         let page = url.to_owned();
         let key = self.0.passkey.clone();
         thread::spawn(move || match page.contains("/passkey#") {
@@ -139,6 +143,9 @@ impl Computer for Copied {
     fn service(&self, provider: Provider) -> Option<Service> {
         let service = self.0.cloud.borrow().clone();
         service.filter(|service| service.provider == provider)
+    }
+    fn releases(&self) -> String {
+        self.0.releases.borrow().clone()
     }
     fn leaks(&self) -> String {
         self.0.leaks.borrow().clone()
@@ -1973,4 +1980,49 @@ fn the_same_login_twice_becomes_one() {
         (app.state().get_total(), app.state().get_twice().groups),
         (5, 0)
     );
+}
+
+#[test]
+fn a_new_version_is_only_told() {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let service = format!("http://{}", listener.local_addr().unwrap());
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let heard = asked.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let lines = lines.map_while(|line| line.ok());
+            let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            heard.lock().unwrap().push(head.join("\n"));
+            let answer = r#"[{"tag_name":"v99.1.0","draft":false,"prerelease":true}]"#;
+            let long = answer.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {long}\r\nconnection: close\r\n\r\n{answer}"
+            );
+        }
+    });
+    let mut app = App::new();
+    app.register();
+    app.computer.releases.replace(service);
+    wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+    app.shot("newer-town");
+    app.click("Settings");
+    app.shot("newer-settings");
+    app.click("See it");
+    let page = app.computer.page.borrow().clone();
+    assert_eq!(page, vault_client::newer::page("99.1.0"));
+    // It is known for the day, so nobody asks again.
+    for _ in 0..3 {
+        app.sent.borrow_mut().push(Cmd::Tick);
+        app.settle();
+    }
+    let heard = asked.lock().unwrap().clone();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(heard[0].contains("HomeVault") && !heard[0].contains(env!("CARGO_PKG_VERSION")));
+    app.click("Stop update news");
+    assert_eq!(app.state().get_newer().version, "");
+    assert!(!app.home.path("newest.json").exists());
 }

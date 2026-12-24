@@ -142,6 +142,19 @@ export component Settings {
                 subtitle: Lang.t("Lưu cả kho vào một tệp, chỉ mở được bằng mật khẩu chính. Hãy cất tệp ở nơi khác.", "Saves the whole vault to one file that opens only with your master password. Keep it somewhere else.");
                 MaterialButton { text: Lang.t("Lưu vào tệp", "Save to a file"); clicked => { State.backup(); } }
             }
+            Rule { }
+            Row {
+                title: "Home Vault " + State.newer.current;
+                subtitle: State.newer.version != "" ? Lang.t("Đã có bản " + State.newer.version + ".", "Version " + State.newer.version + " is out.")
+                    : State.newer.on ? Lang.t("Mỗi ngày hỏi GitHub một lần xem có bản mới không. Không gửi gì về bạn.", "Asks GitHub once a day for a new version. Nothing about you is sent.")
+                    : Lang.t("Không tự báo khi có bản mới.", "Does not say when there is a new version.");
+                if State.newer.version != "": MaterialButton { text: Lang.t("Xem bản mới", "See it"); clicked => { State.open-newer(); } }
+                MaterialButton {
+                    text: self.on ? Lang.t("Tắt báo bản mới", "Stop update news") : Lang.t("Bật báo bản mới", "Get update news");
+                    property <bool> on: State.newer.on;
+                    clicked => { State.check-newer(!self.on); }
+                }
+            }
         }
         if State.here && State.clouds.length > 0: Leaf {
             name: "sync";

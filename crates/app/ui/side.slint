@@ -145,6 +145,13 @@ component Streets inherits VerticalLayout {
             left => { root.leave(); }
         }
     }
+    if State.newer.version != "": Way {
+        text: Lang.t("Có bản ", "Version ") + State.newer.version;
+        label: Lang.t("Xem bản mới của Home Vault", "See the new version of Home Vault");
+        has-icon: true;
+        icon: Glyphs.house;
+        clicked => { root.leave(); State.open-newer(); root.went(); }
+    }
     if State.leaks.found > 0: Way {
         text: Lang.t("Mật khẩu đã lộ", "Stolen passwords");
         count: State.leaks.found;

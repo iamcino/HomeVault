@@ -155,6 +155,8 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
     on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
+    on!(on_check_newer, |on| Cmd::CheckNewer(on));
+    on!(on_open_newer, || Cmd::OpenNewer);
     on!(on_pin_settings, || Cmd::PinSettings);
     on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
     on!(on_passkey_settings, || Cmd::PasskeySettings);
@@ -482,6 +484,11 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_can_mail(mail.on);
     state.set_mail(mail.email.unwrap_or_default().into());
     state.set_lock_after(view.lock_after as i32);
+    state.set_newer(NewerRow {
+        on: view.newer.on,
+        version: view.newer.version.into(),
+        current: env!("CARGO_PKG_VERSION").into(),
+    });
     state.set_leaks(LeaksRow {
         on: view.leaks.on,
         checked: view.leaks.checked as i32,
