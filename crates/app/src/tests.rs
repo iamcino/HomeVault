@@ -40,6 +40,7 @@ use vault_server::{
     store::Store,
 };
 
+use vault_core::leaks::Print;
 use vault_sync::{Provider, Service};
 
 use crate::{
@@ -71,6 +72,8 @@ struct Fake {
     /// What the person picks when asked for a file.
     file: RefCell<Option<PathBuf>>,
     cloud: RefCell<Option<Service>>,
+    /// Who knows about stolen passwords.
+    leaks: RefCell<String>,
     /// On the person's security key.
     passkey: Arc<Mutex<Option<Passkey>>>,
 }
@@ -133,6 +136,9 @@ impl Computer for Copied {
     fn service(&self, provider: Provider) -> Option<Service> {
         let service = self.0.cloud.borrow().clone();
         service.filter(|service| service.provider == provider)
+    }
+    fn leaks(&self) -> String {
+        self.0.leaks.borrow().clone()
     }
     fn file_to_save(&mut self, _: &str) -> Option<PathBuf> {
         self.0.file.borrow().clone()
@@ -1649,4 +1655,135 @@ fn surfaces_for_the_extension() {
             }
         }
     }
+}
+
+/// Stands for Have I Been Pwned, and keeps what it was asked. It knows the
+/// passwords that are `stolen`, each seen 1234 times.
+fn leak_service(stolen: &[&str]) -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{BufRead, BufReader, Write};
+    let prints: Vec<_> = stolen.iter().map(|one| Print::of(one)).collect();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let heard = asked.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let lines = lines.map_while(|line| line.ok());
+            let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let head = head.join("\n");
+            let mut answer = format!("{}:0\r\n", "0".repeat(35));
+            for print in &prints {
+                if head.starts_with(&format!("GET /range/{} ", print.shared())) {
+                    answer += &format!("{}:1234\r\n", &print.as_str()[5..]);
+                }
+            }
+            heard.lock().unwrap().push(head);
+            let long = answer.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {long}\r\nconnection: close\r\n\r\n{answer}"
+            );
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn stolen_passwords_are_found_without_giving_one_away() {
+    let stolen = "Kd8-Router-vQ2m-xT7z";
+    let (service, asked) = leak_service(&[stolen]);
+    let mut app = App::new();
+    app.computer.leaks.replace("http://127.0.0.1:1".into());
+    app.register();
+    app.add("Router", "admin", stolen, "");
+    app.add("GitHub", "cino", "Kd8-GitHub-vQ2m-xT7z", "");
+    app.add("GitLab", "cino", "Kd8-GitHub-vQ2m-xT7z", "");
+    for _ in 0..3 {
+        app.sent.borrow_mut().push(Cmd::Tick);
+        app.settle();
+    }
+    // Nobody is asked before the person wants it.
+    assert_eq!(app.state().get_leaks(), LeaksRow::default());
+    app.click("Settings");
+    app.sheet("Security");
+    let (on, off) = (
+        "Turn on look for stolen passwords",
+        "Turn off look for stolen passwords",
+    );
+    app.click(on);
+    wait(&mut app, |app| app.state().get_leaks().failed);
+    assert_eq!(app.state().get_leaks().checked, 0);
+    app.click(off);
+    app.computer.leaks.replace(service);
+    assert!(asked.lock().unwrap().is_empty());
+
+    app.click(on);
+    let done = |app: &App| app.state().get_leaks().checked == 3 && !app.state().get_leaks().busy;
+    wait(&mut app, done);
+    app.shot("leaks-settings");
+    assert_eq!(app.state().get_leaks().found, 1);
+    let requests = asked.lock().unwrap().clone();
+    // Two items share a password, which is asked for once.
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let path = request.split(' ').nth(1).unwrap();
+        assert_eq!(path.len(), "/range/".len() + 5, "{path}");
+        let request = request.to_lowercase();
+        assert!(request.contains("add-padding: true"));
+        for secret in ["cino", "kd8", "github", "router"] {
+            assert!(!request.contains(secret), "{request}");
+        }
+    }
+
+    app.click("Passwords");
+    app.click("Stolen passwords");
+    app.shot("leaks-town");
+    let town = |app: &App| {
+        let town = app.ui.global::<Town>();
+        let rows = [town.get_far(), town.get_middle(), town.get_front()];
+        let all = rows
+            .into_iter()
+            .flat_map(|row| row.iter().collect::<Vec<_>>());
+        all.collect::<Vec<_>>()
+    };
+    for house in town(&app) {
+        let is_it = house.name == "Router";
+        assert_eq!(
+            (house.leaked, house.ajar, house.away),
+            (is_it, is_it, !is_it)
+        );
+    }
+    app.click("Router");
+    assert_eq!(app.state().get_leaked().en, "1,234");
+    app.shot("leaks-house");
+
+    // It is known after the vault was locked, and nobody is asked again.
+    app.with_ctrl("l");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    assert_eq!(app.state().get_leaks().found, 1);
+    assert!(!app.state().get_leaks().busy);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    // A new password makes the door close.
+    app.click("Stolen passwords");
+    app.click("Router");
+    app.click("Edit Password");
+    app.write("Password", "Zm4-Router-pL9k-wB3n");
+    app.click("Save");
+    wait(&mut app, done);
+    assert_eq!(app.state().get_leaks().found, 0);
+    assert_eq!(app.state().get_leaked().en, "");
+    assert!(town(&app).iter().all(|house| !house.leaked && !house.away));
+
+    let kept = app.home.path("leaks");
+    assert!(kept.exists());
+    app.click("Settings");
+    app.sheet("Security");
+    app.click(off);
+    assert!(!kept.exists());
 }

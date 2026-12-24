@@ -3,6 +3,7 @@
 
 mod cloud;
 mod hello;
+mod leaks;
 mod passkeys;
 mod second;
 mod town;
@@ -49,6 +50,7 @@ use crate::{
 use second::Second;
 
 pub use cloud::CloudRow;
+pub use leaks::LeaksView;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
@@ -150,6 +152,8 @@ pub enum Cmd {
     UnlockWithHello,
     /// Whether Windows Hello may open the vault from now on.
     SetHello(bool),
+    /// Whether to look for the passwords in lists of stolen ones.
+    CheckLeaks(bool),
     /// Where people make the PIN that Windows Hello needs.
     PinSettings,
     /// Whether Windows offers this app as a place for passkeys.
@@ -332,6 +336,7 @@ pub struct View {
     /// The browser is open and asks for a passkey.
     pub in_browser: bool,
     pub lock_after: u32,
+    pub leaks: LeaksView,
     /// Where the vault can be kept in sync.
     pub clouds: Vec<CloudRow>,
     /// The browser is open for signing in there.
@@ -395,6 +400,8 @@ pub struct Detail {
     pub codes_seen: bool,
     /// From 0, weak, to 2. None without a password.
     pub strength: Option<i32>,
+    /// How often it was seen among stolen ones.
+    pub leaked: Option<Text>,
     /// Who has the same password.
     pub twins: String,
     pub has_site: bool,
@@ -496,11 +503,16 @@ pub struct PlanRow {
 struct Settings {
     /// In minutes. 0 means never.
     lock_after: u32,
+    /// Asks others about the passwords, so only when the person wants it.
+    check_leaks: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { lock_after: 15 }
+        Self {
+            lock_after: 15,
+            check_leaks: false,
+        }
     }
 }
 
@@ -545,6 +557,10 @@ pub trait Computer {
     fn offered(&self) -> Offered {
         Offered::Cannot
     }
+    /// Who knows about stolen passwords.
+    fn leaks(&self) -> String {
+        vault_client::leaks::SERVICE.into()
+    }
     fn offer_passkeys(&mut self, _on: bool) -> Result<()> {
         Err("this Windows cannot use passkeys from other apps".into())
     }
@@ -585,6 +601,7 @@ struct Open {
     entries: Vec<Entry>,
     streets: Vec<Street>,
     uses: town::Uses,
+    leaks: leaks::Leaks,
     place: Where,
     agents: Vec<Agent>,
     shares: Vec<GivenShare>,
@@ -819,6 +836,10 @@ impl Desk {
                 self.home.forget_session()?;
                 Browsers::forget_all(&self.home);
                 town::Uses::forget(&self.home);
+                leaks::Leaks::forget(&self.home);
+                // The next person is asked again.
+                self.settings.check_leaks = false;
+                self.save_settings()?;
                 self.forget_hello()?;
                 if self.offered != Offered::Cannot {
                     self.computer.list_passkeys(&[])?;
@@ -828,9 +849,9 @@ impl Desk {
             }
             Cmd::LockAfter(minutes) => {
                 self.settings.lock_after = minutes;
-                let settings = serde_json::to_vec(&self.settings)?;
-                std::fs::write(self.home.path("app.json"), settings)?;
+                self.save_settings()?;
             }
+            Cmd::CheckLeaks(on) => self.check_leaks(on)?,
             Cmd::Refresh => {
                 self.find_apps();
                 self.opened()?.fetch()?;
@@ -1221,10 +1242,15 @@ impl Desk {
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
         let uses = town::Uses::load(&self.home, &vault);
+        let leaks = match self.settings.check_leaks {
+            true => leaks::Leaks::load(&self.home, &vault),
+            false => leaks::Leaks::default(),
+        };
         let mut open = Open {
             vault,
             streets: Vec::new(),
             uses,
+            leaks,
             place: Where::Everywhere,
             entries: Vec::new(),
             agents: Vec::new(),
@@ -1251,6 +1277,11 @@ impl Desk {
         self.open
             .as_mut()
             .ok_or_else(|| "the vault is locked".into())
+    }
+
+    fn save_settings(&self) -> Result<()> {
+        let settings = serde_json::to_vec(&self.settings)?;
+        Ok(std::fs::write(self.home.path("app.json"), settings)?)
     }
 
     /// Turns on the lights of a house.
@@ -1325,6 +1356,7 @@ impl Desk {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
         }
+        let leaks = self.tick_leaks();
         let Some(open) = &mut self.open else {
             return Vec::new();
         };
@@ -1334,7 +1366,7 @@ impl Desk {
             open.fetched = Instant::now();
             changed |= open.fetch().is_ok();
         }
-        if changed {
+        if changed || leaks {
             self.list_passkeys();
             return vec![self.view()];
         }
@@ -1388,6 +1420,7 @@ impl Desk {
             view.stage = Stage::Open;
             view.mail = open.mail.clone();
             open.show(&self.home, &self.apps, &mut view);
+            view.leaks = open.leaks_view(self.settings.check_leaks);
             let browsers = open.browsers.paired.iter();
             view.browsers = browsers
                 .map(|one| BrowserRow {
@@ -1490,7 +1523,17 @@ impl Open {
         if !is_there {
             self.place = Where::Everywhere;
         }
+        self.leave_empty_place();
         Ok(())
+    }
+
+    /// When the last password that was stolen is a new one, the town is whole
+    /// again.
+    fn leave_empty_place(&mut self) {
+        let leaked = |entry: &Entry| self.leaks.times(entry).is_some();
+        if self.place == Where::Leaked && !self.entries.iter().any(leaked) {
+            self.place = Where::Everywhere;
+        }
     }
 
     fn change_streets(&mut self, change: impl FnOnce(&mut Vec<Street>)) -> Result<()> {
@@ -1837,6 +1880,7 @@ impl Open {
             codes: codes.collect(),
             codes_seen,
             strength: password.map(|password| Strength::of(password) as i32),
+            leaked: self.leaks.times(entry).map(leaks::counted),
             twins: twins.join(", "),
             has_site: site(item).is_some(),
             shares: shares.collect(),

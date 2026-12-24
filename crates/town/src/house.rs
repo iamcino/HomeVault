@@ -20,7 +20,7 @@ pub struct House {
     pub grown: u8,
     /// Someone was there lately.
     pub lit: bool,
-    /// The password is weak, so the door does not close.
+    /// The password is weak or was stolen, so the door does not close.
     pub ajar: bool,
 }
 

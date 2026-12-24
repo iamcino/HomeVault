@@ -47,7 +47,7 @@ component Home {
     animate lift { duration: Motion.reduced ? 0ms : 200ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.home.name;
-    accessible-description: root.home.about + (root.home.weak ? ". " + Lang.t("Mật khẩu yếu", "Weak password") : "")
+    accessible-description: root.home.about + (root.home.leaked ? ". " + Lang.t("Mật khẩu đã lộ", "Stolen password") : root.home.weak ? ". " + Lang.t("Mật khẩu yếu", "Weak password") : "")
         + (root.home.agents > 0 ? ". " + Lang.t(root.home.agents + " agent được dùng", root.home.agents + (root.home.agents == 1 ? " agent may use it" : " agents may use it")) : "");
     accessible-item-selected: root.home.chosen;
     accessible-action-default => { root.enter(); }
@@ -212,6 +212,8 @@ export component Street inherits Rectangle {
             height: max(0px, root.top + 160px * root.scale);
             inset: root.inset;
             quality: clamp(1px / 1phx, 1, 2);
+            tip: root.top;
+            tree: root.left + (Town.width * 0.43 - 50px) * root.scale;
             opacity: root.near ? 0 : 1;
             animate opacity { duration: Motion.base; }
         }

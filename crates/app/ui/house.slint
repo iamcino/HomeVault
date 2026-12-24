@@ -63,8 +63,8 @@ component Attic {
 
 component Door {
     property <bool> warm: area.has-hover || keys.has-focus;
-    // It swings on its left side. A weak password leaves it open a little.
-    property <float> swing: State.strength == 0 ? (root.warm ? 0.62 : 0.76) : root.warm ? 0.86 : 1;
+    // It swings on its left side. A weak or a stolen password leaves it open a little.
+    property <float> swing: State.strength == 0 || State.leaked.vi != "" ? (root.warm ? 0.62 : 0.76) : root.warm ? 0.86 : 1;
     animate swing { duration: Motion.reduced ? 0ms : 400ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: Lang.t("Mở web " + State.detail.name, "Open the site of " + State.detail.name);
@@ -190,6 +190,7 @@ component Section {
             field: State.safe;
             property <int> strong: State.editing == "password" ? State.strength-of(State.editing-text) : State.strength;
             label: State.safe.key != "password" || self.strong < 0 ? Lang.t(State.safe.label.vi, State.safe.label.en)
+                : State.leaked.vi != "" && State.editing != "password" ? Lang.t("Mật khẩu đã lộ", "Stolen password")
                 : self.strong == 0 ? Lang.t("Mật khẩu yếu", "Weak password") : self.strong == 1 ? Lang.t("Mật khẩu tạm ổn", "Fair password") : Lang.t("Mật khẩu mạnh", "Strong password");
             none: Lang.t("Chưa có", "None yet");
             below: true;
@@ -315,7 +316,8 @@ component Notes inherits VerticalLayout {
             VerticalLayout { alignment: center; Word { text: Lang.t("Sao chép", "Copy"); label: Lang.t("Sao chép mã 2FA", "Copy 2FA code"); clicked => { State.flash = "totp"; State.copy("totp"); } } }
         }
     }
-    if State.detail.has-password && State.editing != "password" && (State.strength == 0 || State.twins != ""): Line {
+    if State.detail.has-password && State.editing != "password" && (State.strength == 0 || State.twins != "" || State.leaked.vi != ""): Line {
+        if State.leaked.vi != "": Text { wrap: word-wrap; font-size: 14px; color: Theme.danger-text; text: Lang.t("Mật khẩu này đã lộ: thấy " + State.leaked.vi + " lần trong các danh sách bị đánh cắp. Hãy đổi cả trên trang web.", "This password was stolen: it was seen " + State.leaked.en + " times in leaked lists. Change it on the website too."); }
         if State.strength == 0: Text { wrap: word-wrap; font-size: 14px; color: Theme.danger-text; text: Lang.t("Cửa đang hé: mật khẩu này yếu.", "The door is ajar: this password is weak."); }
         if State.twins != "": Text { wrap: word-wrap; font-size: 14px; color: Theme.danger-text; text: Lang.t("Chung ổ khóa với nhà " + State.twins + ".", "Same lock as " + State.twins + "."); }
         HorizontalLayout { alignment: start; Word { flush: true; text: Lang.t("Tạo mật khẩu mới", "Make a new password"); clicked => { State.edit-value("password"); State.generate(); } } }

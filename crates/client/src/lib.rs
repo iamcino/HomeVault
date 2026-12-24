@@ -4,6 +4,8 @@
 mod agent;
 mod edit;
 mod http;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod leaks;
 pub mod manage;
 mod person;
 pub mod second;

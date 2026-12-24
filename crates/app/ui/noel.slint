@@ -43,14 +43,20 @@ export component Lights {
 export component Sky inherits Rectangle {
     in property <length> inset;
     in property <float> quality;
+    // The tip of the large tree, and how far it reaches to the left there.
+    in property <length> tip;
+    in property <length> tree;
     property <float> came: Town.visited ? 1 : 0;
     animate came { duration: Motion.reduced ? 0ms : 3200ms; easing: cubic-bezier(0.2, 0.6, 0.2, 1); }
     property <float> fallen: 0;
     animate fallen { duration: Motion.reduced ? 0ms : 5s; easing: ease-out; }
     init => { Town.visited = true; root.fallen = 1; }
     property <length> free: root.width - root.inset;
-    // As large as the sky has room for.
-    property <float> large: clamp(min(root.free / 900px, (root.height - 120px) / 190px), 0, 1.15);
+    // Over the tree when there is room, or else beside it.
+    property <float> over: min(root.free / 900px, (root.tip - 44px) / 164px, 1.15);
+    property <float> beside: min((root.tree - root.inset - 24px) / 466px, (root.height - 90px) / 164px, 1.15);
+    property <bool> above: root.over >= 0.5;
+    property <float> large: root.above ? root.over : root.beside;
     clip: true;
     for at in ceil(root.width / 640px): Image {
         x: at * 640px;
@@ -73,8 +79,8 @@ export component Sky inherits Rectangle {
     if root.large > 0.42: Image {
         width: 466px * root.large;
         height: 164px * root.large;
-        x: root.inset + (root.free - self.width) * 0.4 - (1 - root.came) * (root.free * 0.4 + self.width);
-        y: 40px + (root.height - 110px - self.height) * 0.45 + (1 - root.came) * 60px;
+        x: root.inset + (root.above ? (root.free - self.width) * 0.4 : (root.tree - root.inset - self.width) / 2) - (1 - root.came) * (root.free * 0.4 + self.width);
+        y: 40px + ((root.above ? root.tip : root.height - 50px) - 40px - self.height) * 0.5 + (1 - root.came) * 60px;
         source: Town.decor(Theme.dark, 0, clamp(root.quality * ceil(root.large * 2) / 2, 1, 3));
     }
 }
