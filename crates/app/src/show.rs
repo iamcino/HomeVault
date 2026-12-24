@@ -154,6 +154,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
+    on!(on_fetch_logos, |on| Cmd::FetchLogos(on));
     on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
     on!(on_check_newer, |on| Cmd::CheckNewer(on));
     on!(on_open_newer, || Cmd::OpenNewer);
@@ -496,6 +497,12 @@ fn show(state: &State, town: &Town, view: View) {
         busy: view.leaks.busy,
         failed: view.leaks.failed,
     });
+    state.set_logos(LogosRow {
+        on: view.logos.on,
+        sites: view.logos.sites as i32,
+        found: view.logos.found as i32,
+        busy: view.logos.busy,
+    });
     let coming = view.coming;
     state.set_coming(ComingRow {
         step: match coming.step {
@@ -594,6 +601,7 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_strength(detail.strength.unwrap_or(-1));
     state.set_twins(detail.twins.into());
     state.set_leaked(detail.leaked.map(words).unwrap_or_default());
+    state.set_logo(paint::logo(detail.logo.as_ref()));
     state.set_has_site(detail.has_site);
     let inside = detail.shares.iter().filter(|one| one.how != How::No);
     state.set_guests_inside(inside.count() as i32);
@@ -778,6 +786,7 @@ fn show_town(
             agents: one.agents as i32,
             away: one.away,
             chosen: one.chosen,
+            logo: paint::logo(one.logo.as_ref()),
             weak: one.weak,
             leaked: one.leaked,
         });

@@ -2026,3 +2026,114 @@ fn a_new_version_is_only_told() {
     assert_eq!(app.state().get_newer().version, "");
     assert!(!app.home.path("newest.json").exists());
 }
+
+/// A website with a blue sign for a logo. Keeps which of its pages were asked
+/// for.
+fn site_with_logo() -> (String, Arc<Mutex<Vec<String>>>) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let heard = asked.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let lines = lines.map_while(|line| line.ok());
+            let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let path = head[0].split(' ').nth(1).unwrap().to_owned();
+            let sign = |colour: &str| {
+                format!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="{colour}"/><path fill="white" d="M10 6h4v12h-4z"/></svg>"#
+                )
+            };
+            let answer = match path.as_str() {
+                "/" => r#"<html><link rel="icon" href="/logo.svg">"#.to_owned(),
+                "/logo.svg" => sign("blue"),
+                "/mine.svg" => sign("green"),
+                _ => "<html>Nothing".to_owned(),
+            };
+            heard.lock().unwrap().push(path);
+            let long = answer.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {long}\r\nconnection: close\r\n\r\n{answer}"
+            );
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn houses_carry_the_logos_of_their_websites() {
+    let (site, asked) = site_with_logo();
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "Kd8-GitHub-vQ2m-xT7z", "");
+    app.click("GitHub");
+    app.click("Edit Website");
+    app.write("Website", &format!("{site}/people/cino?token=1"));
+    app.click("Save");
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    let has_logo = |app: &App| app.state().get_logo().size().width > 0;
+    assert!(!has_logo(&app));
+
+    app.click("Settings");
+    app.sheet("Security");
+    let off = "Turn off get the logos of websites";
+    app.click("Turn on get the logos of websites");
+    let done = |app: &App| {
+        let logos = app.state().get_logos();
+        logos.on && !logos.busy
+    };
+    wait(&mut app, done);
+    assert_eq!(app.state().get_logos().found, 1);
+    app.shot("logos-settings");
+    // Not the page that says who the person is there.
+    assert_eq!(*asked.lock().unwrap(), ["/", "/logo.svg"]);
+    app.click("Passwords");
+    app.click("GitHub");
+    assert!(has_logo(&app));
+    app.shot("logos-house");
+
+    // Kept for the next time, and nobody is asked again.
+    app.with_ctrl("l");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    let town = app.ui.global::<Town>();
+    let rows = [town.get_far(), town.get_middle(), town.get_front()];
+    let mut houses = rows.iter().flat_map(|row| row.iter());
+    assert!(houses.all(|house| house.logo.size().width > 0));
+    drop(town);
+    app.shot("logos-town");
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    // The person's own stays when the websites are not asked any more.
+    app.click("GitHub");
+    app.click("Change Logo");
+    app.write("Logo", &format!("{site}/nothing"));
+    app.click("Save");
+    assert_eq!(
+        app.state().get_error(),
+        "There is no logo that can be shown"
+    );
+    app.write("Logo", &format!("{site}/mine.svg"));
+    app.click("Save");
+    assert_eq!(app.state().get_error(), "");
+    let kept = app.home.path("logos");
+    assert!(kept.exists());
+    app.click("Settings");
+    app.sheet("Security");
+    app.click(off);
+    assert!(!kept.exists());
+    app.click("Passwords");
+    app.click("GitHub");
+    assert!(has_logo(&app));
+    app.shot("logos-own");
+    app.click("Edit Logo");
+    app.click("Delete");
+    assert!(!has_logo(&app));
+}

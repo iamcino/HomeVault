@@ -9,7 +9,7 @@ import { State, Town, ShareRow, Sharing, CodeRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
 import { Glyph, Choose, Pick, Countdown } from "touch.slint";
 import { Card, Rule } from "parts.slint";
-import { Word, Typed, ValueLine, Paints } from "words.slint";
+import { Word, Typed, ValueLine, LogoTile, Paints } from "words.slint";
 import { Lantern } from "town.slint";
 
 component Room {
@@ -286,6 +286,7 @@ component Notes inherits VerticalLayout {
     alignment: start;
     if State.editing != "name": HorizontalLayout {
         spacing: 6px;
+        if State.logo.width > 0: VerticalLayout { alignment: center; padding-right: 6px; LogoTile { size: 40px; logo: State.logo; } }
         Text { text: State.detail.name; horizontal-stretch: 1; min-width: 60px; wrap: word-wrap; font-size: 30px; font-weight: 600; color: Material.ink; }
         VerticalLayout { alignment: center; Word { text: Lang.t("Sửa", "Edit"); label: Lang.t("Sửa tên", "Edit name"); clicked => { State.edit-value("name"); } } }
     }
@@ -344,9 +345,9 @@ component Notes inherits VerticalLayout {
         ValueLine {
             field: field;
             lines: field.key == "url" || field.key == "notes";
-            typing: field.key == "url" ? Lang.t("Mỗi dòng một link", "One link a line") : self.label;
-            none: field.key == "url" ? Lang.t("Chưa có link", "No link yet") : field.key == "notes" ? Lang.t("Chưa có ghi chú", "No note yet") : Lang.t("Chưa có", "None yet");
-            can-remove: field.own;
+            typing: field.key == "url" ? Lang.t("Mỗi dòng một link", "One link a line") : field.key == "logo" ? Lang.t("Link PNG, SVG", "Link to a PNG or SVG") : self.label;
+            none: field.key == "url" ? Lang.t("Chưa có link", "No link yet") : field.key == "logo" ? (State.logo.width > 0 ? Lang.t("Lấy từ trang web", "From the website") : Lang.t("Chưa có logo", "No logo yet")) : field.key == "notes" ? Lang.t("Chưa có ghi chú", "No note yet") : Lang.t("Chưa có", "None yet");
+            can-remove: field.own || (field.key == "logo" && field.filled);
         }
     }
     if State.passkeys != "": Line {

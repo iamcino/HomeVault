@@ -2,7 +2,7 @@
 // that most questions need no click. One lies open at a time.
 
 import { Theme, Lang, Page, Row, Motion, Curves, FocusRing, InputModality, Material, MaterialSurface, MaterialRule, MaterialButton } from "@cino-ui";
-import { State, Tidy, Offered, StepChange, LeaksRow } from "state.slint";
+import { State, Tidy, Offered, StepChange, LeaksRow, LogosRow } from "state.slint";
 import { Rule } from "parts.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, Pick } from "touch.slint";
@@ -271,6 +271,20 @@ export component Settings {
                     property <bool> on: State.leaks.on;
                     accessible-label: self.text + " " + Lang.t("tìm mật khẩu đã lộ", "look for stolen passwords");
                     clicked => { State.check-leaks(!self.on); }
+                }
+            }
+            Rule { }
+            Row {
+                property <LogosRow> logos: State.logos;
+                title: Lang.t("Lấy logo của trang web", "Get the logos of websites");
+                subtitle: !self.logos.on ? Lang.t("App hỏi thẳng từng trang web, không qua dịch vụ nào khác. Các trang đó sẽ thấy địa chỉ IP của bạn.", "Asks each website itself, no other service. Those websites see your IP address.")
+                    : self.logos.busy ? Lang.t("Đang lấy, có " + self.logos.found + " trong " + self.logos.sites + " trang", "Getting them, " + self.logos.found + " of " + self.logos.sites + " sites")
+                    : Lang.t("Có logo của " + self.logos.found + " trong " + self.logos.sites + " trang. Trang khác thì dán link trong từng nhà.", "Logos of " + self.logos.found + " of " + self.logos.sites + " sites. Paste a link in a house for the others.");
+                MaterialButton {
+                    text: self.on ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                    property <bool> on: State.logos.on;
+                    accessible-label: self.text + " " + Lang.t("lấy logo của trang web", "get the logos of websites");
+                    clicked => { State.fetch-logos(!self.on); }
                 }
             }
             if State.can-hello: VerticalLayout {

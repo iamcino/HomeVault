@@ -114,6 +114,7 @@ pub struct HouseRow {
     /// Not what is looked for.
     pub away: bool,
     pub chosen: bool,
+    pub logo: Option<Png>,
     pub weak: bool,
     pub leaked: bool,
 }
@@ -326,6 +327,7 @@ impl Open {
                     agents: shares.count(),
                     away: is_away(entry.id),
                     chosen: self.chosen == Some(entry.id),
+                    logo: self.logo(entry),
                     weak: Self::is_weak(entry),
                     leaked: self.leaks.times(entry).is_some(),
                 });

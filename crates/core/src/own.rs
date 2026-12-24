@@ -17,6 +17,9 @@ pub struct Own {
     pub codes: Vec<Recovery>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden: Vec<Hidden>,
+    /// Chosen by the person, instead of the one of the website.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<Logo>,
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
 }
@@ -34,6 +37,15 @@ pub struct Recovery {
 pub struct Hidden {
     pub name: String,
     pub value: Secret,
+}
+
+/// It is kept with the item, so nobody is asked for it again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Logo {
+    /// Where it came from.
+    pub link: String,
+    /// A small PNG in Base64.
+    pub picture: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

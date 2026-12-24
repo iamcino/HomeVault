@@ -18,7 +18,7 @@ data-encoding = "2.11"
 dirs = "7"
 interprocess = "2.4"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # FemtoVG draws with the graphics card. Over remote desktop and in virtual
 # machines there is often none: then Slint takes the software renderer.
@@ -28,6 +28,7 @@ vault-api = { path = "../api" }
 vault-agents = { path = "../agents" }
 vault-client = { path = "../client" }
 vault-core = { path = "../core" }
+vault-logo = { path = "../logo" }
 vault-sync = { path = "../sync" }
 vault-town = { path = "../town" }
 webbrowser = "1"

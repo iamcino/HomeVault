@@ -64,6 +64,31 @@ export component Word {
     area := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.act(); } }
 }
 
+// A logo on a light tile, as most of them are made for one.
+export component LogoTile {
+    in property <image> logo;
+    in property <length> size;
+    width: root.size;
+    height: root.size;
+    accessible-role: none;
+    Rectangle {
+        border-radius: Material.paper ? 2px : root.size * 0.24;
+        background: #ffffff;
+        border-width: 1px;
+        border-color: #00000024;
+        drop-shadow-blur: root.size * 0.16;
+        drop-shadow-offset-y: root.size * 0.06;
+        drop-shadow-color: #00000040;
+        Image {
+            width: root.size * 0.72;
+            height: self.width;
+            image-fit: contain;
+            image-rendering: smooth;
+            source: root.logo;
+        }
+    }
+}
+
 // One line, or a few, to type in.
 export component Typed {
     in-out property <string> text;
@@ -146,7 +171,9 @@ component Words inherits HorizontalLayout {
     if !root.edits && root.can-copy && root.field.filled: Word { flush: root.below && !root.field.secret; text: Lang.t("Sao chép", "Copy"); label: self.text + " " + root.what; clicked => { root.copy(); } }
     if !root.edits: Word {
         flush: root.below && !root.field.filled;
-        text: root.field.filled ? Lang.t("Sửa", "Edit") : Lang.t("Thêm", "Add");
+        text: root.field.filled ? Lang.t("Sửa", "Edit")
+            // There is one already, from the website.
+            : root.field.key == "logo" && State.logo.width > 0 ? Lang.t("Đổi", "Change") : Lang.t("Thêm", "Add");
         label: self.text + " " + root.what;
         clicked => { State.error = ""; State.edit-value(root.field.key); }
     }
