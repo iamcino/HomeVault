@@ -16,7 +16,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use slint::ComponentHandle;
@@ -56,7 +56,11 @@ fn main() -> Result<()> {
     }
     let ui = AppWindow::new()?;
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
-    show::choose_material(&ui, home.path("material"));
+    show::choose_material(
+        &ui,
+        home.path("material"),
+        show::is_season(SystemTime::now()),
+    );
 
     let ticking = Arc::new(AtomicBool::new(false));
     let window = ui.as_weak();

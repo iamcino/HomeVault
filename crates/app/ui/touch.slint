@@ -18,10 +18,10 @@ export component Glyph {
     in property <float> heat;
     in property <float> press;
     // The materials are for people who see them. A contrast theme gets the
-    // plain line of porcelain, and so does the season.
-    in property <int> kind: Material.drawn && Material.kind < 4 ? Material.kind : 0;
+    // plain line of porcelain.
+    in property <int> kind: Material.drawn && Material.kind < 5 ? Material.kind : 0;
     property <length> unit: root.size / 24;
-    property <length> down: root.kind == 0 ? root.press * 1.4px : root.kind == 2 ? root.press * 1px - root.heat * 1px : 0px;
+    property <length> down: root.kind == 0 ? root.press * 1.4px : root.kind == 2 ? root.press * 1px - root.heat * 1px : root.kind == 4 ? root.press * 1.6px - root.heat * 0.6px : 0px;
     width: root.size;
     height: root.size;
     if root.icon.body[root.kind] != "": Path {
@@ -228,7 +228,28 @@ export component Countdown {
             drop-shadow-color: root.live;
         }
     }
-    if Material.porcelain || Material.christmas: Rectangle {
+    // Lights on a wire. They go out one by one.
+    if Material.christmas: Rectangle {
+        Rectangle { y: 1px; height: 1.5px; background: Material.ink2.with-alpha(0.55); }
+        for bulb in 15: Rectangle {
+            property <float> lit: clamp(root.at * 15 - bulb, 0, 1);
+            property <color> glass: root.left <= 5 ? root.live : Math.mod(bulb, 3) == 0 ? (Theme.dark ? #ff6a5e : #c3281e) : Math.mod(bulb, 3) == 1 ? (Theme.dark ? #f7c65a : #b87a08) : (Theme.dark ? #63c98a : #1f7a4a);
+            x: bulb * 16.4px;
+            y: 1px + Math.mod(bulb, 2) * 1px;
+            width: 8px;
+            height: 11px;
+            Rectangle { x: 2.5px; width: 3px; height: 3px; background: Material.ink2; }
+            Rectangle {
+                y: 2.5px;
+                height: 8.5px;
+                border-radius: 4px;
+                background: parent.glass.with-alpha(0.18 + 0.82 * parent.lit);
+                drop-shadow-blur: 6px * parent.lit;
+                drop-shadow-color: parent.glass.with-alpha(0.7 * parent.lit);
+            }
+        }
+    }
+    if Material.porcelain: Rectangle {
         for bead in 15: Rectangle {
             property <float> lit: clamp(root.at * 15 - bead, 0, 1);
             x: bead * 16.4px;

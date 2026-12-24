@@ -1,6 +1,7 @@
 // Between the pages and the app. Pages say what they want, but never who they
 // are: that comes from the browser.
 
+import "./glyphs.js";
 import { Away, ask, forget, kind, link, server, show, status } from "./source.js";
 
 const OWN = chrome.runtime.getURL("");
@@ -170,7 +171,19 @@ chrome.tabs.onRemoved.addListener((tab) => {
 
 // --- what the parts of the extension ask --------------------------------------
 
+/** What the list in web pages draws, in the material that people chose. */
+const IN_LISTS = ["check", "clock", "close", "generate", "house", "key", "lock", "user"];
+const MATERIALS = ["porcelain", "glass", "paper", "ink", "wool"];
+
+async function look() {
+  const { material } = await chrome.storage.local.get("material");
+  const at = Math.max(0, MATERIALS.indexOf(material));
+  const drawings = IN_LISTS.map((name) => [name, globalThis.homeVaultGlyphs[name][at]]);
+  return { material: MATERIALS[at], drawings: Object.fromEntries(drawings) };
+}
+
 const fromPages = {
+  look,
   paired: async (_, sender) => ({ paired: isOwnPart(sender) && !!(await kind()) }),
   passkey,
   abort: async ({ token }, sender) => {

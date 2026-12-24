@@ -170,6 +170,8 @@ export global State {
     callback backup();
     callback restore();
     callback pick-material(kind: int);
+    // The look of the season can be chosen now.
+    in property <bool> season;
     callback connect-cloud(id: string);
     callback disconnect-cloud();
     callback sync-now();

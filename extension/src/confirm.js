@@ -24,14 +24,14 @@
     return make(
       "div",
       { className: "group scrolls", role: "radiogroup" },
-      ...rows.map((row) =>
+      make("div", {}, ...rows.map((row) =>
         make(
           "label",
           { className: "pick" },
           make("input", { type: "radio", name: "choice", value: row.id, checked: row.id === first }),
           make("div", {}, make("b", { textContent: row.title }), make("span", { textContent: row.more })),
         ),
-      ),
+      )),
     );
   }
 

@@ -1,12 +1,12 @@
 // The page for the whole vault, for people who do not use the desktop app.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble, passkeys } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble, passkeys, materials } = globalThis.homeVault;
   const view = document.getElementById("window");
   document.documentElement.lang = chrome.i18n.getUILanguage();
 
   /** What is on the page now. */
-  const now = { page: "items", items: [], agents: [], chosen: null, query: "", account: null };
+  const now = { page: "items", items: [], agents: [], chosen: null, query: "", account: null, sheet: "accountPage" };
 
   const manage = (call) => tell({ type: "manage", ask: call });
 
@@ -48,6 +48,24 @@
     return made;
   }
 
+  const letterOf = (name) => (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? "?").toUpperCase();
+  const letter = (name) => make("span", { className: "letter", ariaHidden: "true", textContent: letterOf(name) });
+
+  /** The server keeps names in small letters, with a dash where there is a space. */
+  const BRANDS = ["ChatGPT", "DeepSeek", "GitHub", "GPT", "OpenAI", "OpenClaw", "OpenCode"];
+  const called = (name) =>
+    name
+      .split(/[-_ ]+/)
+      .filter(Boolean)
+      .map((word) => BRANDS.find((one) => one.toLowerCase() === word.toLowerCase()) ?? word[0].toUpperCase() + word.slice(1))
+      .join(" ") || name;
+
+  /** The row takes the colour for a moment, and says it. */
+  function flash(row) {
+    row.classList.add("done");
+    setTimeout(() => row.classList.remove("done"), 1100);
+  }
+
   const empty = (glyph, title, hint, action) =>
     make("div", { className: "empty" }, icon(glyph), make("h2", { textContent: title }), make("p", { textContent: hint ?? "" }), action);
 
@@ -60,25 +78,61 @@
 
   const nav = make("nav");
   const main = make("main");
+  const search = make("input", { type: "search", placeholder: text("search"), ariaLabel: text("search"), spellcheck: false, autocomplete: "off" });
 
   function frame() {
     const tab = (page, glyph, words) => {
-      const made = make("button", { type: "button", className: "tab", onclick: () => go(page) }, icon(glyph), words);
+      const made = small(glyph, words, () => go(now.page === page ? "items" : page));
       if (now.page === page) made.setAttribute("aria-current", "page");
       return made;
     };
-    const lock = button("link", text("lockNow"), async () => {
+    const lock = small("lock", text("lockNow"), async () => {
       await ask({ type: "lock" });
       start();
     });
+    const home = make("button", { type: "button", className: "home", label: text("passwords"), onclick: () => go("items") }, logo());
+    const add = small("add", text("addItem"), async () => {
+      await go("items");
+      await edit(null);
+    });
+    add.classList.add("colour");
+    const typed = search === document.activeElement;
     nav.replaceChildren(
-      make("header", {}, logo(), make("h1", { textContent: "Home Vault" })),
-      tab("items", "key", text("passwords")),
-      tab("agents", "person", text("agents")),
-      tab("account", "lock", text("accountPage")),
-      make("div", { className: "who" }, make("b", { textContent: now.account.name }), make("span", { textContent: now.account.server }), lock),
+      home,
+      make("label", { className: "finder" }, icon("search"), search),
+      add,
+      tab("agents", "agent", text("agents")),
+      tab("account", "settings", text("accountPage")),
+      lock,
     );
+    if (typed) search.focus();
   }
+
+  search.addEventListener("input", async () => {
+    now.query = search.value;
+    if (now.page !== "items") await go("items");
+    rows();
+    const first = found()[0];
+    if (now.query && first && !found().some((item) => item.id === now.chosen)) await show(first.id);
+  });
+
+  search.addEventListener("keydown", async (event) => {
+    if (event.isComposing) return;
+    const all = found();
+    const at = all.findIndex((item) => item.id === now.chosen);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = all[Math.min(all.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))];
+      if (next) await show(next.id);
+      list.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && at >= 0) {
+      detail.querySelector(".field.first .take")?.click();
+    } else if (event.key === "Escape" && search.value) {
+      event.preventDefault();
+      search.value = now.query = "";
+      rows();
+    }
+  });
 
   function go(page) {
     now.page = page;
@@ -96,33 +150,32 @@
     const found = await manage({ call: "items" });
     if (!found || now.page !== "items") return;
     now.items = found.items;
-    const search = make("input", { type: "search", placeholder: text("search"), ariaLabel: text("search"), value: now.query });
-    search.addEventListener("input", () => {
-      now.query = search.value;
-      rows();
-    });
-    const top = make("div", { className: "top" }, search, small("add", text("addItem"), () => edit(null)));
     main.className = "split";
-    main.replaceChildren(make("section", { className: "side" }, top, list), detail);
+    main.replaceChildren(make("section", { className: "side" }, list), detail);
     rows();
     await show(now.chosen);
   }
 
-  function rows() {
-    const words = now.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const fits = (item) => {
-      const all = [item.name, item.about, ...item.urls].join("\n").toLowerCase();
+  /** Without accents, so that "dien luc" finds "Điện lực". */
+  const fold = (words) => words.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("đ", "d");
+
+  function found() {
+    const words = fold(now.query).split(/\s+/).filter(Boolean);
+    return now.items.filter((item) => {
+      const all = fold([item.name, item.about, ...item.urls].join("\n"));
       return words.every((word) => all.includes(word));
-    };
-    const found = now.items.filter(fits);
-    const made = found.map((item) => {
+    });
+  }
+
+  function rows() {
+    const made = found().map((item) => {
       const words = make("div", {}, make("b", { textContent: item.name }), make("span", { textContent: item.about }));
-      const row = make("button", { type: "button", className: "pick", onclick: () => show(item.id) }, words);
+      const row = make("button", { type: "button", className: "pick", onclick: () => show(item.id) }, letter(item.name), words);
       if (item.id === now.chosen) row.setAttribute("aria-current", "true");
       return row;
     });
     const nothing = now.items.length
-      ? empty("dismiss", text("noMatch"))
+      ? empty("close", text("noMatch"))
       : empty("key", text("noItems"), text("noItemsHint"), button("wide main", text("addItem"), () => edit(null)));
     list.replaceChildren(...(made.length ? made : [nothing]));
   }
@@ -135,7 +188,7 @@
     rows();
     const known = now.items.some((item) => item.id === id);
     main.classList.toggle("chosen", known);
-    if (!known) return detail.replaceChildren(now.items.length ? empty("key", text("chooseItem")) : "");
+    if (!known) return detail.replaceChildren(now.items.length ? empty("house", text("typeToFind")) : "");
     const item = await manage({ call: "item", id });
     if (!item || now.chosen !== id) return;
     const value = async (field) => (await manage({ call: "value", id, field }))?.value;
@@ -144,25 +197,26 @@
       const words = make("span", { className: "value", textContent: secret ? "••••••••••" : shown });
       let open = false;
       const eye = secret
-        ? button("link", text("reveal"), async () => {
+        ? small("eye-off", text("reveal"), async () => {
             const real = open ? "••••••••••" : await value(key);
             if (real === undefined) return;
             open = !open;
             words.textContent = real;
-            eye.textContent = text(open ? "hide" : "reveal");
+            const label = text(open ? "hide" : "reveal");
+            eye.setAttribute("aria-label", label);
+            eye.title = label;
+            eye.replaceChildren(icon(open ? "eye" : "eye-off"));
           })
         : null;
-      const take = small("copy", `${text("copy")} ${labelOf(key)}`, async () => {
-        const real = await value(key);
-        if (real !== undefined) await copy(real);
-      });
-      return make("div", { className: "field" }, make("div", {}, make("span", { textContent: labelOf(key) }), words), eye, take);
+      const row = copies(labelOf(key), words, () => value(key), eye);
+      row.classList.toggle("first", key === "password");
+      return row;
     });
     const before = item.fields.filter(({ key }) => key === "username" || key === "password").length;
     if (item.code) fields.splice(before, 0, codeOf(item));
     for (const { url, rule } of item.addresses) {
-      const words = make("div", {}, make("span", { textContent: `${text("url")} · ${text(`rule_${rule}`)}` }), make("span", { className: "value", textContent: url }));
-      fields.push(make("div", { className: "field" }, words, small("copy", `${text("copy")} ${text("url")}`, () => copy(url))));
+      const words = make("span", { className: "value", textContent: url });
+      fields.push(copies(text("url"), words, () => url, make("span", { className: "quiet", textContent: text(`rule_${rule}`) })));
     }
     for (const site of item.passkeys) {
       fields.push(make("div", { className: "field" }, make("div", {}, make("span", { textContent: text("passkey") }), make("span", { className: "value", textContent: site }))));
@@ -173,7 +227,8 @@
       make(
         "div",
         { className: "top" },
-        small("dismiss", text("back"), () => show(null)),
+        small("back", text("back"), () => show(null)),
+        letter(item.name),
         make("h1", { textContent: item.name }),
         button("wide", text("edit"), () => edit(id)),
         sure("wide danger", text("delete"), async () => {
@@ -191,10 +246,32 @@
     if (now.agents.length) sharing.replaceChildren(make("h2", { textContent: text("canUse") }), sharesOf(id));
   }
 
+  /** A field of the item. The whole row copies. */
+  function copies(label, words, value, extra) {
+    const take = small("copy", `${text("copy")} ${label}`, async () => {
+      const real = await value();
+      if (real === undefined) return;
+      await copy(real);
+      flash(row);
+    });
+    take.classList.add("take");
+    const row = make("div", { className: "field copies" }, make("div", {}, make("span", { textContent: label }), words, make("span", { className: "copied", ariaHidden: "true", textContent: text("wasCopied") })), extra, take);
+    row.addEventListener("click", (event) => {
+      if (!event.target.closest("button") && getSelection().isCollapsed) take.click();
+    });
+    return row;
+  }
+
   function codeOf(item) {
     const words = make("span", { className: "value code-now" });
-    const left = make("span");
-    const tell = ({ value, seconds }) => {
+    const left = make("span", { className: "quiet" });
+    const parts = Array.from({ length: 15 }, () => make("i"));
+    const count = make("div", { className: "count", ariaHidden: "true" }, ...parts);
+    const tell = ({ value, seconds, period }) => {
+      const part = seconds / period;
+      count.style.setProperty("--left", part);
+      count.classList.toggle("soon", seconds <= 5);
+      parts.forEach((one, at) => one.style.setProperty("--lit", Math.min(1, Math.max(0, part * 15 - at))));
       words.textContent = value.replace(/^(\d{3})(\d+)$/, "$1 $2");
       left.textContent = `${seconds} s`;
     };
@@ -208,11 +285,10 @@
       const next = await ask({ type: "manage", ask: { call: "item", id: item.id } });
       if (next.code) tell((code = next.code));
     }, 1000);
-    const take = small("copy", `${text("copy")} ${text("totp")}`, async () => {
-      const result = await manage({ call: "value", id: item.id, field: "totp" });
-      if (result) await copy(result.value);
-    });
-    return make("div", { className: "field" }, make("div", {}, make("span", { textContent: text("totp") }), words), left, take);
+    const row = copies(text("totp"), words, async () => (await manage({ call: "value", id: item.id, field: "totp" }))?.value);
+    row.firstChild.append(make("div", { className: "time" }, count, left));
+    row.classList.add("code-row");
+    return row;
   }
 
   function sharesOf(id) {
@@ -234,7 +310,7 @@
       return make(
         "div",
         { className: "field" },
-        make("div", {}, make("span", { className: "value", textContent: agent.name })),
+        make("div", {}, make("span", { className: "value", textContent: called(agent.name) })),
         make("label", { className: "check" }, browser, text("shareBrowser")),
         how,
       );
@@ -252,7 +328,7 @@
       inputs[name] = make(tag, { ...(tag === "input" && { type: "text" }), value: draft[name] ?? "", spellcheck: false, autocomplete: "off", ...rest });
       return make("label", { className: "field" }, text(label), extra ? make("div", { className: "with" }, inputs[name], extra) : inputs[name]);
     };
-    const strong = small("flash", text("generate"), async (event) => {
+    const strong = small("generate", text("generate"), async (event) => {
       event.preventDefault();
       const made = await manage({ call: "generate" });
       if (made) inputs.password.value = made.password;
@@ -326,10 +402,11 @@
       make(
         "div",
         { className: "field" },
-        make("div", {}, make("span", { className: "value", textContent: agent.name }), make("span", { textContent: text("agentItems", `${agent.shares.length}`) })),
+        icon("agent"),
+        make("div", {}, make("span", { className: "value", textContent: called(agent.name) }), make("span", { textContent: text("agentItems", `${agent.shares.length}`) })),
         sure("wide", text("moveAgent"), async () => {
           const made = await manage({ call: "move_agent", id: agent.id });
-          if (made) code(agent.name, made.code);
+          if (made) code(called(agent.name), made.code);
         }),
         sure("wide danger", text("delete"), async () => {
           if (await manage({ call: "remove_agent", id: agent.id })) await agents();
@@ -341,7 +418,7 @@
       make("h1", { textContent: text("agents") }),
       make("p", { textContent: text("noAgentsHint") }),
       add,
-      rows.length ? make("div", { className: "group" }, ...rows) : empty("person", text("noAgents")),
+      rows.length ? make("div", { className: "group" }, ...rows) : empty("agent", text("noAgents")),
     );
   }
 
@@ -398,11 +475,28 @@
     main.className = "single";
     main.replaceChildren(
       make("h1", { textContent: text("accountPage") }),
-      make("div", { className: "group" }, mail),
-      make("h2", { textContent: text("twoStep") }),
-      make("p", { textContent: text("twoStepHint") }),
-      make("div", { className: "group" }, ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
+      make(
+        "div",
+        { className: "sheets" },
+        sheet("accountPage", "user", now.account.name, row(now.account.name, now.account.server), mail),
+        sheet("twoStep", "shield", text(isOn ? "isOn" : "isOff"), make("p", { textContent: text("twoStepHint") }), ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
+        sheet("appearance", "look", "", materials()),
+      ),
     );
+  }
+
+  /** One lies open at a time. The edge of a closed one says how things stand. */
+  function sheet(name, glyph, state, ...parts) {
+    const made = make(
+      "details",
+      { className: "sheet", name: "account", open: now.sheet === name },
+      make("summary", {}, icon(glyph), make("b", { textContent: text(name) }), make("span", { textContent: state })),
+      ...parts,
+    );
+    made.addEventListener("toggle", () => {
+      if (made.open) now.sheet = name;
+    });
+    return made;
   }
 
   const field = (label, properties) => {
@@ -534,21 +628,23 @@
       view.replaceChildren(...parts);
     };
     if (state === "unpaired") return location.replace("setup.html");
-    if (found.by === "app") return alone(empty("open", text("useApp"), text("useAppHint"), button("wide", text("open"), () => ask({ type: "show" }))));
+    if (found.by === "app") return alone(empty("house", text("useApp"), text("useAppHint"), button("wide", text("open"), () => ask({ type: "show" }))));
     if (state === "locked") {
       // Nothing of the vault stays on the page.
-      Object.assign(now, { items: [], agents: [], query: "" });
+      Object.assign(now, { page: "items", chosen: null, items: [], agents: [], query: "" });
+      search.value = "";
       list.replaceChildren();
       detail.replaceChildren();
       const form = globalThis.homeVaultUnlock(start);
       alone(make("div", { className: "unlock" }, logo(), make("h1", { textContent: text("locked") }), form));
       return form.querySelector("input").focus();
     }
-    if (state !== "open") return alone(empty("dismiss", "Home Vault", trouble(found), button("wide", text("back"), start)));
+    if (state !== "open") return alone(empty("close", "Home Vault", trouble(found), button("wide", text("back"), start)));
     document.body.classList.remove("alone");
     now.account = await ask({ type: "account" });
     view.replaceChildren(nav, main, status);
     await go(now.page);
+    if (now.page === "items") search.focus();
   }
 
   // It can lock while the page is open.

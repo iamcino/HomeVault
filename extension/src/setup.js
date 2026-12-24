@@ -211,7 +211,7 @@
 
   function done() {
     view.replaceChildren(
-      make("div", { className: "empty" }, icon("checkmark"), make("h1", { textContent: text("done") }), make("p", { textContent: text("doneHint") })),
+      make("div", { className: "empty" }, icon("check"), make("h1", { textContent: text("done") }), make("p", { textContent: text("doneHint") })),
     );
   }
 

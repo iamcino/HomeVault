@@ -12,9 +12,10 @@ component Choice {
     in property <int> kind;
     property <bool> on: Material.kind == root.kind;
     property <length> art: 60px;
-    property <length> radius: root.kind == 2 ? 6px : 16px;
-    property <color> fill: Theme.dark ? [#2f62c4, #55adff, #f09a55, #eeeff2][root.kind] : [#1650b8, #0a58d8, #b23a22, #15161a][root.kind];
-    property <color> on-fill: Theme.dark ? [#ffffff, #04101f, #2a1003, #0c0d10][root.kind] : [#ffffff, #ffffff, #fffaf0, #ffffff][root.kind];
+    property <length> radius: root.kind == 2 ? 6px : root.kind == 4 ? 13px : 16px;
+    property <string> name: root.kind == 4 ? Material.season-name : Material.names[root.kind];
+    property <color> fill: Theme.dark ? [#2f62c4, #55adff, #f09a55, #eeeff2, #b8281f][root.kind] : [#1650b8, #0a58d8, #b23a22, #15161a, #b3221a][root.kind];
+    property <color> on-fill: Theme.dark ? [#ffffff, #04101f, #2a1003, #0c0d10, #ffffff][root.kind] : [#ffffff, #ffffff, #fffaf0, #ffffff, #ffffff][root.kind];
     function pick() {
         Material.kind = root.kind;
         Material.touched(4);
@@ -23,7 +24,7 @@ component Choice {
     width: 84px;
     height: root.art + 30px + Theme.line-grow;
     accessible-role: radio-button;
-    accessible-label: Material.names[root.kind];
+    accessible-label: root.name;
     accessible-checkable: true;
     accessible-checked: root.on;
     accessible-action-default => { root.pick(); }
@@ -48,7 +49,7 @@ component Choice {
         y: root.art + 8px;
         width: 100%;
         horizontal-alignment: center;
-        text: Material.names[root.kind];
+        text: root.name;
         font-size: Theme.fs-sub;
         font-weight: root.on ? 600 : 400;
         color: root.on ? Material.words : Material.ink2;
@@ -90,7 +91,7 @@ export component Look inherits VerticalLayout {
         HorizontalLayout {
             accessible-role: radio-group;
             accessible-label: Lang.t("Chất liệu", "Material");
-            for kind in 4: Choice { kind: kind; }
+            for kind in State.season ? 5 : 4: Choice { kind: kind; }
         }
     }
     Rule { }

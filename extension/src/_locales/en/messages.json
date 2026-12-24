@@ -291,9 +291,6 @@
   "noMatch": {
     "message": "Nothing found"
   },
-  "chooseItem": {
-    "message": "Choose an item to see it"
-  },
   "edit": {
     "message": "Edit"
   },
@@ -648,5 +645,38 @@
   },
   "sentAlready": {
     "message": "A code was sent a moment ago. Wait a minute and try again."
+  },
+  "material": {
+    "message": "Material"
+  },
+  "appearance": {
+    "message": "Appearance"
+  },
+  "material_porcelain": {
+    "message": "Porcelain"
+  },
+  "material_glass": {
+    "message": "Glass"
+  },
+  "material_paper": {
+    "message": "Paper"
+  },
+  "material_ink": {
+    "message": "Ink"
+  },
+  "material_wool": {
+    "message": "Christmas"
+  },
+  "typeToFind": {
+    "message": "Type to find, Enter to copy"
+  },
+  "wasCopied": {
+    "message": "Copied"
+  },
+  "more": {
+    "message": "Change the look"
+  },
+  "isOff": {
+    "message": "Off"
   }
 }

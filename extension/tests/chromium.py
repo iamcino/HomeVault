@@ -39,6 +39,23 @@ class Test:
         if self.pictures:
             page.screenshot(path=f"{self.pictures}/{name}.png")
 
+    def looks(self, page, name):
+        """The same page in every material, light and dark."""
+        if not self.pictures:
+            return
+        for material in ("porcelain", "glass", "paper", "ink", "wool"):
+            choice = page.locator(f"input[name=material][value={material}]")
+            if choice.count():
+                choice.check(force=True)
+            else:
+                page.evaluate("name => homeVaultLook.choose(name)", material)
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme)
+                page.wait_for_timeout(1000)
+                self.picture(page, f"look-{name}-{material}-{scheme}")
+        page.emulate_media(color_scheme="light")
+        page.evaluate("homeVaultLook.choose('porcelain')")
+
     def own(self, path):
         page = self.context.new_page()
         page.goto(f"chrome-extension://{ID}/{path}")
@@ -71,6 +88,7 @@ class Test:
         page = self.own("setup.html")
         expect(page.get_by_label("Server address")).to_be_visible()
         self.picture(page, "setup")
+        self.looks(page, "setup")
         page.get_by_role("button", name="Create a new account").click()
         page.get_by_label("Server address").fill(server)
         page.get_by_label("Invite code").fill(invite)
@@ -293,6 +311,7 @@ class Test:
         page.get_by_label("Search the vault").fill("")
         expect(browser).to_be_enabled()
         self.picture(page, "vault")
+        self.looks(page, "vault")
         page.get_by_role("button", name="Edit").click()
         expect(page.get_by_role("heading", name="Edit")).to_be_visible()
         expect(page.get_by_label("Matches").nth(1)).to_have_value("path")
@@ -324,6 +343,49 @@ class Test:
         password.fill(common.MASTER)
         page.keyboard.press("Enter")
         expect(page.locator(".pick").first).to_be_visible(timeout=20000)
+        page.close()
+
+    def materials(self):
+        page = self.own("vault.html")
+        page.get_by_role("button", name="Account", exact=True).click()
+        page.get_by_text("Appearance").click()
+        self.looks(page, "settings")
+        page.get_by_role("radio", name="Paper").check(force=True)
+        worn = page.locator("html")
+        expect(worn).to_have_attribute("data-material", "paper")
+        page.reload()
+        expect(worn).to_have_attribute("data-material", "paper")
+        # Christmas ends, and the one from before is back.
+        page.close()
+        for day, kept in (("2026-12-24", "wool"), ("2027-01-07", "paper")):
+            page = self.context.new_page()
+            page.add_init_script("Date = class extends Date { constructor(...at) { super(...(at.length ? at : ['%sT12:00'])); } };" % day)
+            page.goto(f"chrome-extension://{ID}/vault.html")
+            if kept == "wool":
+                page.evaluate("homeVaultLook.choose('wool')")
+            expect(page.locator("html")).to_have_attribute("data-material", kept)
+            page.close()
+        page = self.own("vault.html")
+        page.evaluate("homeVaultLook.choose('glass')")
+        page.close()
+        # The list in web pages wears it too.
+        site = self.context.new_page()
+        site.goto(self.site)
+        site.get_by_role("button", name="accounts for this site").first.wait_for()
+        assert site.evaluate("document.querySelector('home-vault').shadowRoot.querySelector('.all').className") == "all glass"
+        site.close()
+
+    def keyboard(self):
+        page = self.own("vault.html")
+        search = page.get_by_label("Search the vault")
+        expect(search).to_be_focused()
+        page.keyboard.type("LÓCAL")
+        expect(page.locator(".pick[aria-current]")).to_have_count(1)
+        expect(page.locator(".field.first")).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("status")).to_have_text("Copied")
+        page.keyboard.press("Escape")
+        expect(search).to_have_value("")
         page.close()
 
     def forgotten_password(self):
@@ -376,6 +438,7 @@ class Test:
         page.set_viewport_size({"width": 1100, "height": 900})
         status = page.get_by_role("status")
         page.get_by_role("button", name="Account", exact=True).click()
+        page.get_by_text("Two-step login").click()
         page.get_by_role("button", name="Turn on Authenticator app").click()
         expect(page.get_by_role("img", name="QR code")).to_be_visible()
         secret = page.locator(".secret").inner_text().replace(" ", "")
@@ -512,6 +575,9 @@ class Test:
         page.get_by_role("button", name="Copy password").click()
         expect(page.get_by_role("status")).to_have_text("Copied")
         self.picture(page, "popup")
+        page.set_viewport_size({"width": 360, "height": 520})
+        page.get_by_role("button", name="Change the look").click()
+        self.looks(page, "popup")
         self.scan(page)
         page.get_by_role("button", name="Log out").click()
         page.get_by_role("button", name="Press again").click()
@@ -551,6 +617,8 @@ def main():
                 test.passkeys,
                 test.other_sites_get_nothing,
                 test.vault_page,
+                test.keyboard,
+                test.materials,
                 test.forgotten_password,
                 test.two_steps,
                 test.stays_unlocked,

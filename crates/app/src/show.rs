@@ -1,8 +1,10 @@
 //! Between the window and the rest of the app.
 
 use std::{
+    cell::Cell,
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -567,16 +569,55 @@ fn set<T: Clone + PartialEq + 'static>(
 }
 
 /// Paints the material that was chosen the last time, and keeps the next choice.
-pub fn choose_material(ui: &AppWindow, file: PathBuf) {
+pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
     // The material has its own colours, so these older choices do not count.
     ui.global::<Theme>().set_family(0);
     ui.global::<AppearanceEvents>().set_auto_accent(false);
     let material = ui.global::<Material>();
     cino_ui::bind_materials!(&material);
+    // The chosen one, and behind the season the one to go back to.
     let known = std::fs::read_to_string(&file).unwrap_or_default();
-    material.set_kind(known.trim().parse().unwrap_or(0).clamp(0, 3));
-    ui.global::<State>().on_pick_material(move |kind| {
-        // When it cannot be kept, it only is the old one at the next start.
-        let _ = std::fs::write(&file, kind.to_string());
+    let mut known = known.split_whitespace().map_while(|one| one.parse().ok());
+    let chosen = known.next().unwrap_or(0);
+    let before = match chosen {
+        SEASON => known.next().unwrap_or(0),
+        _ => chosen,
+    };
+    let before = before.clamp(0, SEASON - 1);
+    material.set_kind(if season && chosen == SEASON {
+        SEASON
+    } else {
+        before
     });
+    ui.global::<State>().set_season(season);
+    let before = Cell::new(before);
+    ui.global::<State>().on_pick_material(move |kind| {
+        let text = match kind {
+            SEASON => format!("{SEASON} {}", before.get()),
+            _ => {
+                before.set(kind);
+                kind.to_string()
+            }
+        };
+        // When it cannot be kept, it only is the old one at the next start.
+        let _ = std::fs::write(&file, text);
+    });
+}
+
+/// The number of Christmas among the materials of Cino UI.
+const SEASON: i32 = 4;
+
+/// Christmas is offered from the first of December to the sixth of January.
+pub fn is_season(time: SystemTime) -> bool {
+    let days = time
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        / 86_400;
+    // Days since the first of March of the year 0, so that a leap day is the
+    // last day of a year. By then, December starts on day 275.
+    let days = (days + 719_468) % 146_097;
+    let year = (days - days / 1_460 + days / 36_524 - days / 146_096) / 365;
+    let day = days - (365 * year + year / 4 - year / 100);
+    (275..=311).contains(&day)
 }

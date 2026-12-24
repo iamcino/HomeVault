@@ -1,7 +1,7 @@
 // The window under the button in the toolbar.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble, materials } = globalThis.homeVault;
   const view = document.getElementById("window");
   const status = make("div", { role: "status" });
   document.documentElement.lang = chrome.i18n.getUILanguage();
@@ -11,7 +11,18 @@
   const button = (className, words, press) =>
     make("button", { type: "button", className, textContent: words, onclick: press });
 
-  const header = () => make("header", {}, logo(), make("h1", { textContent: "Home Vault" }));
+  let picking = false;
+  const header = () => {
+    const panel = make("div", { className: "group", hidden: !picking }, materials());
+    const more = make("button", { type: "button", className: "icon", label: text("more") }, icon("look"));
+    more.setAttribute("aria-expanded", `${picking}`);
+    more.addEventListener("click", () => {
+      picking = !picking;
+      panel.hidden = !picking;
+      more.setAttribute("aria-expanded", `${picking}`);
+    });
+    return make("div", { className: "head" }, make("header", {}, logo(), make("h1", { textContent: "Home Vault" }), more), panel);
+  };
 
   const empty = (glyph, title, hint, action) =>
     make("div", { className: "empty" }, icon(glyph), make("h2", { textContent: title }), make("p", { textContent: hint }), action);
@@ -75,9 +86,14 @@
       const why = trouble(result);
       if (why) return say(why);
       // The app copies by itself, and clears it again.
-      if (result.copy === undefined) return say(text("copied"));
+      if (result.copy === undefined) return done(text("copied"));
       await navigator.clipboard.writeText(result.copy);
-      say(text("copiedShort"));
+      done(text("copiedShort"));
+    };
+    const done = (words) => {
+      say(words);
+      pick.classList.add("done");
+      setTimeout(() => pick.classList.remove("done"), 1100);
     };
     const pick = make(
       "button",
@@ -91,7 +107,7 @@
           say(result.filled === false ? text("notFilled") : trouble(result));
         },
       },
-      icon("person"),
+      icon("user"),
       make("div", {}, make("b", { textContent: name }), make("span", { textContent: item.username ? item.name : text("noUser") })),
     );
     const small = (glyph, key, field) =>
@@ -100,7 +116,7 @@
       "div",
       { className: "row" },
       pick,
-      item.totp ? small("history", "copyCode", "code") : null,
+      item.totp ? small("clock", "copyCode", "code") : null,
       item.password ? small("copy", "copyPassword", "password") : null,
     );
   }
@@ -143,13 +159,13 @@
         icon(glyph),
         make("div", {}, make("b", { textContent: title }), make("span", { textContent: hint })),
       );
-    const rows = items.map((item) => row("person", item.username || item.name, text(item.totp ? "replacesCode" : "addsCode"), item.id));
+    const rows = items.map((item) => row("user", item.username || item.name, text(item.totp ? "replacesCode" : "addsCode"), item.id));
     say("");
     view.replaceChildren(
       header(),
       make("h2", { textContent: text("codeFound") }),
       make("p", { textContent: name }),
-      make("div", { className: "group scrolls" }, ...rows, row("add", text("newItem"), username, null)),
+      make("div", { className: "group scrolls" }, make("div", {}, ...rows, row("add", text("newItem"), username, null))),
       status,
       make("footer", {}, button("link", text("cancel"), refresh)),
     );
@@ -169,7 +185,7 @@
     }
     if (state === "locked" || state === "closed") {
       const act = button("wide main", text(state === "locked" ? "unlock" : "open"), () => ask({ type: "show" }));
-      view.replaceChildren(header(), empty(state === "locked" ? "lock" : "open", text(state), text("lockedHint"), act), footer());
+      view.replaceChildren(header(), empty(state === "locked" ? "lock" : "house", text(state), text("lockedHint"), act), footer());
       // It opens by itself once people unlocked it.
       const again = async () => {
         if (mine !== shown) return;
@@ -181,7 +197,7 @@
       return;
     }
     if (state !== "open") {
-      view.replaceChildren(header(), empty("link", "Home Vault", trouble({ state, ...rest })), footer(by));
+      view.replaceChildren(header(), empty("browser", "Home Vault", trouble({ state, ...rest })), footer(by));
       return;
     }
     // This was only opened for unlocking.
@@ -189,11 +205,11 @@
     const result = isPage() ? await ask({ type: "logins", url: tab.url }) : { items: [] };
     if (result.state === "unknown") return setUp(text("unknown"));
     if (!result.items) {
-      view.replaceChildren(header(), empty("dismiss", "Home Vault", trouble(result)), footer(by));
+      view.replaceChildren(header(), empty("close", "Home Vault", trouble(result)), footer(by));
       return;
     }
     const list = result.items.length
-      ? make("div", { className: "group scrolls" }, ...result.items.map(rowOf))
+      ? make("div", { className: "group scrolls" }, make("div", {}, ...result.items.map(rowOf)))
       : empty("key", text("noneHere"), text("noneHint"));
     const more = by === "server" ? [await staying()] : [];
     if (isPage()) more.unshift(button("wide", text("scan"), () => chooseForCode(result.items)));

@@ -291,9 +291,6 @@
   "noMatch": {
     "message": "Không tìm thấy mục nào"
   },
-  "chooseItem": {
-    "message": "Chọn một mục để xem"
-  },
   "edit": {
     "message": "Sửa"
   },
@@ -648,5 +645,38 @@
   },
   "sentAlready": {
     "message": "Mã vừa được gửi. Hãy đợi một phút rồi thử lại."
+  },
+  "material": {
+    "message": "Chất liệu"
+  },
+  "appearance": {
+    "message": "Giao diện"
+  },
+  "material_porcelain": {
+    "message": "Sứ"
+  },
+  "material_glass": {
+    "message": "Kính"
+  },
+  "material_paper": {
+    "message": "Giấy"
+  },
+  "material_ink": {
+    "message": "Mực"
+  },
+  "material_wool": {
+    "message": "Giáng sinh"
+  },
+  "typeToFind": {
+    "message": "Gõ để tìm, Enter để sao chép"
+  },
+  "wasCopied": {
+    "message": "Đã sao chép"
+  },
+  "more": {
+    "message": "Đổi giao diện"
+  },
+  "isOff": {
+    "message": "Chưa bật"
   }
 }

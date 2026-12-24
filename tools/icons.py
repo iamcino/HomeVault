@@ -7,9 +7,11 @@
 Every icon is written down once, as the path of a pen on a grid of 24. Each
 material then makes it the way it would be made: a painter's line with a wash
 of cobalt for porcelain, two panes that overlap for glass, straight cuts with a
-fold for paper, strokes of a brush for ink. The result is `crates/app/ui/glyphs.slint`.
+fold for paper, strokes of a brush for ink, yarn on a knitted patch for Christmas. The results are `crates/app/ui/glyphs.slint` for the app
+and `extension/src/glyphs.js`.
 """
 
+import json
 import math
 import pathlib
 import sys
@@ -19,7 +21,9 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 from svgelements import Path
 
-OUT = pathlib.Path(__file__).resolve().parent.parent / "crates" / "app" / "ui" / "glyphs.slint"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "crates" / "app" / "ui" / "glyphs.slint"
+WEB = ROOT / "extension" / "src" / "glyphs.js"
 
 
 def circle(x, y, r):
@@ -235,6 +239,37 @@ def line_of(paths, width, straight=False):
     return unary_union(solids)
 
 
+def yarn(path, width=1.95):
+    """A thread of two strands: the turns show as slanted cuts."""
+    dots = points(path, step=0.25)
+    line = LineString(dots)
+    solid = Polygon(dots).buffer(0).exterior if closed(path) else line
+    thread = solid.buffer(width / 2)
+    turns = max(1, round(line.length / 2))
+    cuts = []
+    for at in range(turns if closed(path) else turns - 1):
+        middle = (at + (0.5 if closed(path) else 1)) * line.length / turns
+        a, b = line.interpolate(middle - 0.05), line.interpolate(middle + 0.05)
+        way = math.atan2(b.y - a.y, b.x - a.x) + math.radians(52)
+        x, y = line.interpolate(middle).coords[0]
+        reach = (math.cos(way) * width * 0.62, math.sin(way) * width * 0.62)
+        cuts.append(LineString([(x - reach[0], y - reach[1]), (x + reach[0], y + reach[1])]).buffer(0.17, cap_style="flat"))
+    return thread.difference(unary_union(cuts))
+
+
+def knit(patch, wide=2.6, tall=2.1):
+    """Rows of stitches, each one a V."""
+    if patch.is_empty:
+        return patch
+    stitches = []
+    for row in range(-1, 13):
+        for column in range(-1, 11):
+            x, y = column * wide, row * tall
+            legs = [(x + 0.2, y), (x + wide / 2, y + 1.5), (x + wide - 0.2, y)]
+            stitches.append(LineString(legs).buffer(0.52))
+    return unary_union(stitches).intersection(patch)
+
+
 def octagon(x, y, r):
     return Polygon([(x + r * math.cos(a), y + r * math.sin(a)) for a in (math.pi / 8 + k * math.pi / 4 for k in range(8))])
 
@@ -272,6 +307,10 @@ def draw(name):
     marks = [brush(one, seed + at) for at, one in enumerate(strokes)]
     yield unary_union(marks + [Point(x, y).buffer(r * 1.2) for x, y, r in dots]), Polygon()
 
+    # Yarn sewn on a patch of knitting. The dots are buttons.
+    buttons = [Point(x, y).buffer(r * 1.15) for x, y, r in dots]
+    yield unary_union([yarn(one) for one in strokes] + buttons), knit(body.buffer(-0.7))
+
 
 # --- the mark of the app ------------------------------------------------------------
 
@@ -299,19 +338,23 @@ def mark():
     walls = brush("M5 11.8V20.4H18.8V12.4", 4)
     drop = unary_union([Point(12, 12.6).buffer(1.9), brush("M12 13V18", 1)])
     yield unary_union([roof, walls, drop]), Polygon()
+    # Knitted, with a seam of yarn around it and a button for the lock.
+    hole = shape(HOLE).buffer(0.25)
+    seam = yarn(HOUSE, 2.2)
+    yield seam.union(hole), knit(house.buffer(-1.2)).difference(hole.buffer(0.7))
 
 
-def text(solid):
+def text(solid, places=2):
     if isinstance(solid, list):
-        return " ".join(text(one) for one in solid)
-    solid = solid.simplify(0.025)
+        return " ".join(text(one, places) for one in solid)
+    solid = solid.simplify(0.025 if places == 2 else 0.04)
     parts = solid.geoms if isinstance(solid, MultiPolygon) else [solid]
     out = []
     for part in parts:
         if part.is_empty or part.area < 0.05:
             continue
         for ring in [part.exterior, *part.interiors]:
-            dots = [f"{x:.2f} {y:.2f}" for x, y in list(ring.coords)[:-1]]
+            dots = [f"{x:.{places}f} {y:.{places}f}" for x, y in list(ring.coords)[:-1]]
             out.append("M" + "L".join(dots) + "z")
     return "".join(out)
 
@@ -325,7 +368,7 @@ def stroke():
 
 HEAD = """// Made by tools/icons.py. Change the icons there.
 
-// The same icon as each material makes it: porcelain, glass, paper, ink. `line`
+// The same icon as each material makes it: porcelain, glass, paper, ink, wool. `line`
 // is drawn in full, `body` and `pane` are lighter.
 export struct GlyphData { line: [string], body: [string], pane: string }
 
@@ -343,13 +386,23 @@ def main():
         rows.append(f'    out property <GlyphData> {name}: {{ line: {quote([text(line) for line, _ in four])}, body: {quote(bodies)}, pane: "{pane}" }};\n')
     rows.append(f'    out property <string> stroke: "{text(affinity.scale(stroke(), 1, 2.2, origin=(0, 5)))}";\n')
     OUT.write_text(HEAD + "".join(rows) + "}\n", "utf-8")
+    web = {}
+    for name, all in made.items():
+        parts = [[line, *(body if isinstance(body, list) else [body])] for line, body in all]
+        web[name] = [[text(one, 1) for one in part if text(one, 1)] for part in parts]
+    WEB.write_text(
+        "// Made by tools/icons.py. Change the icons there.\n"
+        "// For each icon: porcelain, glass, paper, ink, wool. The line first, then what is lighter.\n"
+        f"globalThis.homeVaultGlyphs = {json.dumps(web, separators=(',', ':'))};\n",
+        "utf-8",
+    )
     if len(sys.argv) > 1:
         picture(made, sys.argv[1])
 
 
 def picture(made, to):
     """All of them side by side, to look at."""
-    inks = [("#1650b8", 0.2), ("#0a58d8", 0.22), ("#a5341d", 0.34), ("#15161a", 0)]
+    inks = [("#1650b8", 0.2), ("#0a58d8", 0.22), ("#a5341d", 0.34), ("#15161a", 0), ("#a3201a", 0.4)]
     size, names = 64, list(made)
     out = []
     for row, (ink, light) in enumerate(inks):
@@ -361,7 +414,7 @@ def picture(made, to):
                     if text(one):
                         out.append(f'<path {at} fill-opacity="{light + (0.24 if name == "house" else 0)}" d="{text(one)}"/>')
                 out.append(f'<path {at} d="{text(line)}"/>')
-    width, height = size * len(names), 200 * 4
+    width, height = size * len(names), 200 * 5
     pathlib.Path(to).write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="100%" fill="#f6f7fa"/>{"".join(out)}</svg>'
     )

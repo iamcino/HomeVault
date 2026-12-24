@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
@@ -207,7 +207,7 @@ impl App {
         if let Ok(material) = std::env::var("HOME_VAULT_MATERIAL") {
             std::fs::write(home.path("material"), material).unwrap();
         }
-        show::choose_material(&ui, home.path("material"));
+        show::choose_material(&ui, home.path("material"), true);
         ui.show().unwrap();
         let computer: Rc<Fake> = Rc::default();
         computer.apps.replace(folder.join("apps"));
@@ -1253,6 +1253,16 @@ fn without_a_pin_the_app_says_what_is_missing() {
     assert_eq!(app.ui.global::<Material>().get_kind(), 2);
     let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
     assert_eq!(kept, "2");
+
+    // The look of the season goes away with it, and the one before comes back.
+    app.click_below("Christmas");
+    assert_eq!(app.ui.global::<Material>().get_kind(), 4);
+    show::choose_material(&app.ui, app.home.path("material"), true);
+    assert_eq!(app.ui.global::<Material>().get_kind(), 4);
+    show::choose_material(&app.ui, app.home.path("material"), false);
+    assert_eq!(app.ui.global::<Material>().get_kind(), 2);
+    app.settle();
+    assert!(app.all("Christmas").is_empty());
 }
 
 /// Lets the app go on until the other thread is done.
@@ -1374,4 +1384,66 @@ fn everything_is_found_and_done_from_the_keyboard() {
     app.click("Cancel");
     app.with_ctrl("l");
     assert_eq!(app.state().get_stage(), Stage::Locked);
+}
+
+#[test]
+fn christmas_is_from_december_to_epiphany() {
+    let at = |seconds| show::is_season(UNIX_EPOCH + Duration::from_secs(seconds));
+    // 2026-11-30, 2026-12-01, 2027-01-06, 2027-01-07, and after a leap day 2028-12-01.
+    assert!(!at(1_796_083_199));
+    assert!(at(1_796_083_200));
+    assert!(at(1_799_279_999));
+    assert!(!at(1_799_280_000));
+    assert!(!at(1_859_241_599));
+    assert!(at(1_859_241_600));
+}
+
+/// The extension shows the same materials. They are painted here, once:
+/// `HOME_VAULT_SURFACES=folder cargo test -p vault-app surfaces -- --ignored`,
+/// which `tools/surfaces.py` does.
+#[test]
+#[ignore = "writes files for the extension"]
+fn surfaces_for_the_extension() {
+    let folder = PathBuf::from(std::env::var_os("HOME_VAULT_SURFACES").unwrap());
+    cino_ui::render::init().unwrap();
+    let ui = AppWindow::new().unwrap();
+    show::choose_material(&ui, folder.join("none"), true);
+    let material = ui.global::<Material>();
+    let save = |name: String, image: slint::Image| {
+        let png = cino_ui::render::encode_png(&image.to_rgba8().unwrap());
+        std::fs::write(folder.join(name + ".png"), png).unwrap();
+    };
+    let names = ["porcelain", "glass", "paper", "ink", "wool"];
+    for (kind, name) in (0..).zip(names) {
+        for (dark, mode) in [(false, "light"), (true, "dark")] {
+            material.set_kind(kind);
+            ui.global::<Theme>().set_dark(dark);
+            let fill = material.get_fill();
+            let paint = |part, width: f32, height: f32, radius, on, seed| {
+                let (x, y) = (width / 2.0, height / 2.0);
+                material.invoke_surface(
+                    kind, part, width, height, radius, dark, fill, on, 0.0, 0.0, x, y, seed, 2.0,
+                )
+            };
+            let (card, key) = (material.get_r_card(), material.get_r_key());
+            let small = material.get_r_small();
+            let all = [
+                ("key", paint(0, 180.0, 44.0, key, 0.0, 3)),
+                ("key-on", paint(0, 180.0, 44.0, key, 1.0, 3)),
+                ("button", paint(0, 120.0, 34.0, small + 1.0, 0.0, 5)),
+                ("button-on", paint(0, 120.0, 34.0, small + 1.0, 1.0, 5)),
+                ("card", paint(1, 420.0, 260.0, card, 0.0, 7)),
+                ("well", paint(2, 220.0, 44.0, key, 0.0, 8)),
+                ("scene", paint(3, 1200.0, 190.0, 0.0, 0.0, 1)),
+                ("rule", material.invoke_rule(kind, 640.0, dark, 5, 2.0)),
+                (
+                    "ground",
+                    material.invoke_ground(kind, 1200.0, 800.0, dark, 1.0),
+                ),
+            ];
+            for (part, image) in all {
+                save(format!("{name}-{mode}-{part}"), image);
+            }
+        }
+    }
 }
