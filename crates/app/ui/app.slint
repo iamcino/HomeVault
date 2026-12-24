@@ -13,6 +13,7 @@ import { Finder, Answers } from "find.slint";
 import { Street } from "town.slint";
 import { Inside } from "house.slint";
 import { Side } from "side.slint";
+import { Paints } from "words.slint";
 import { Look } from "look.slint";
 import { Agents } from "agents.slint";
 import { Palette } from "std-widgets.slint";
@@ -605,6 +606,8 @@ export component AppWindow inherits Window {
                 y: 0;
                 width: root.side;
                 height: parent.height;
+                // The town fades out under the words.
+                if root.wide: Rectangle { width: parent.width + 28px; x: 0; background: @linear-gradient(90deg, Paints.sheet.with-alpha(0.94) 0%, Paints.sheet.with-alpha(0.9) 80%, Paints.sheet.with-alpha(0) 100%); }
                 if !root.wide: TouchArea { MaterialSurface { width: 100%; height: 100%; seed: 5; } }
                 Side {
                     width: 100%;
@@ -627,9 +630,9 @@ export component AppWindow inherits Window {
         }
         // Over the town, right under the search.
         if root.open && root.page == 0 && !State.inside && root.sought != "": Answers {
-            x: root.sought-x;
+            x: root.wide ? root.side + 8px : Theme.sp-4;
             y: root.bar - 10px;
-            width: root.sought-width;
+            width: root.wide ? root.sought-x + root.sought-width - self.x : root.width - 2 * Theme.sp-4;
             height: self.preferred-height;
             do(action) => { root.do(action); }
             copy => { root.enter(); }

@@ -175,9 +175,9 @@ export component Answers {
                 }
             }
             VerticalLayout { alignment: center; Word { main: true; text: State.detail.has-password ? Lang.t("Sao chép mật khẩu", "Copy password") : Lang.t("Sao chép ghi chú", "Copy note"); clicked => { root.copy(); } } }
-            VerticalLayout { alignment: center; Hint { text: "Enter"; } }
+            if root.width > 520px: VerticalLayout { alignment: center; Hint { text: "Enter"; } }
             VerticalLayout { alignment: center; Word { text: Lang.t("Vào nhà", "Go in"); clicked => { root.enter(); } } }
-            VerticalLayout { alignment: center; Hint { text: "Ctrl+Enter"; } }
+            if root.width > 520px: VerticalLayout { alignment: center; Hint { text: "Ctrl+Enter"; } }
         }
         if State.items.length == 0 && State.actions.length == 0: Text { height: 44px; vertical-alignment: center; horizontal-alignment: center; text: Lang.t("Không tìm thấy", "Nothing found"); font-size: Theme.fs-body; color: Material.ink2; }
         for action[at] in State.actions: Deed {

@@ -172,7 +172,7 @@ fn streets_and_recovery_codes_reach_the_other_device() {
         let all = device.vault.sealed_items().unwrap();
         streets::of(&device.vault, &all).unwrap()
     };
-    assert_eq!(there(&two), [street.clone()]);
+    assert_eq!(there(&two), std::slice::from_ref(&street));
     // The list of streets is no item of its own.
     let mut entry = two.vault.items().unwrap();
     assert_eq!(entry.len(), 1);

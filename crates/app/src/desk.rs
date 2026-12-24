@@ -265,7 +265,7 @@ pub enum Sharing {
 pub enum Update {
     All(Box<View>),
     Code(Code),
-    Form(Draft),
+    Form(Box<Draft>),
     /// Like `Done`, but what is being typed stays.
     Said(Text),
     /// What a value is now, for changing it.
@@ -1021,7 +1021,7 @@ impl Desk {
                     },
                     false => Draft::of(self.opened()?.chosen()?),
                 };
-                return Ok(vec![Update::Form(draft)]);
+                return Ok(vec![Update::Form(Box::new(draft))]);
             }
             Cmd::Generate => {
                 let password = generator::password(&Default::default())?;
@@ -1937,8 +1937,8 @@ fn lasts(home: &Home, share: &GivenShare) -> Text {
 fn ago(at: u64) -> Text {
     let seconds = now().saturating_sub(at);
     let (count, vi, en) = match seconds {
-        ..3600 => (seconds / 60, "phút", "min"),
-        ..172_800 => (seconds / 3600, "giờ", "h"),
+        0..3600 => (seconds / 60, "phút", "min"),
+        3600..172_800 => (seconds / 3600, "giờ", "h"),
         _ => (seconds / 86_400, "ngày", "days"),
     };
     match count {
