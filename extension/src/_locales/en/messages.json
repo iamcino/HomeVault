@@ -527,5 +527,126 @@
   },
   "tooMany": {
     "message": "Too many attempts. Wait a few minutes."
+  },
+  "accountPage": {
+    "message": "Account"
+  },
+  "twoStep": {
+    "message": "Two-step login"
+  },
+  "twoStepHint": {
+    "message": "New devices need one more step after the master password. Unlocking here stays the same."
+  },
+  "authenticator": {
+    "message": "Authenticator app"
+  },
+  "totpHint": {
+    "message": "Asks for a 6-digit code from an app on your phone"
+  },
+  "totpSteps": {
+    "message": "Scan it with an app on your phone. Do not keep it only in Home Vault, because it is what lets you into Home Vault."
+  },
+  "qrCode": {
+    "message": "QR code"
+  },
+  "sixDigits": {
+    "message": "6-digit code"
+  },
+  "isOn": {
+    "message": "On"
+  },
+  "turnOn": {
+    "message": "Turn on"
+  },
+  "turnOff": {
+    "message": "Turn off"
+  },
+  "add": {
+    "message": "Add"
+  },
+  "mailWay": {
+    "message": "Code by mail"
+  },
+  "mailWayHint": {
+    "message": "Handy, but weaker than an app or a passkey"
+  },
+  "mailFirst": {
+    "message": "Needs a server that sends mail, and an address above"
+  },
+  "mailTo": {
+    "message": "A code will go to $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeyHint": {
+    "message": "A security key, a phone or Windows Hello"
+  },
+  "passkeyNeeds": {
+    "message": "Needs a server with a domain name and HTTPS"
+  },
+  "addPasskey": {
+    "message": "Add passkey"
+  },
+  "passkeyName": {
+    "message": "A name to know it by"
+  },
+  "noPasskey": {
+    "message": "The passkey did not work. Try again or use another way."
+  },
+  "badPasskey": {
+    "message": "This passkey cannot be used here"
+  },
+  "backupCodes": {
+    "message": "Backup codes"
+  },
+  "backupCode": {
+    "message": "Backup code"
+  },
+  "backupLeft": {
+    "message": "$WHAT$ left. Each works once",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupHint": {
+    "message": "For when you have neither your phone nor your passkey. Each works once. They are shown only now."
+  },
+  "newCodes": {
+    "message": "Make new ones"
+  },
+  "oldCodesStop": {
+    "message": "The old ones stop working."
+  },
+  "confirmHint": {
+    "message": "Type the master password to confirm."
+  },
+  "secondTitle": {
+    "message": "Confirm that it is you"
+  },
+  "totpAsk": {
+    "message": "Type the 6-digit code from your authenticator app."
+  },
+  "backupAsk": {
+    "message": "Type a backup code that you have not used."
+  },
+  "passkeyAsk": {
+    "message": "This account logs in with a passkey."
+  },
+  "useOne": {
+    "message": "Use a passkey"
+  },
+  "usedCode": {
+    "message": "The code is wrong or was used already"
+  },
+  "tooLate": {
+    "message": "This login took too long. Start again."
+  },
+  "sentAlready": {
+    "message": "A code was sent a moment ago. Wait a minute and try again."
   }
 }

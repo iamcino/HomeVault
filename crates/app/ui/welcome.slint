@@ -1,5 +1,5 @@
 import { Theme, Lang, LinkText, NoticeStrip, NoticeKind, Material, MaterialGround, MaterialButton } from "@cino-ui";
-import { State, Stage } from "state.slint";
+import { State, Stage, LoginWay } from "state.slint";
 import { Field, SecretField, Labelled, Mark } from "parts.slint";
 
 enum Way { choose, here, server }
@@ -18,13 +18,13 @@ export component Welcome {
     preferred-height: 100%;
     min-width: 0px;
     min-height: 0px;
-    property <bool> locked: State.stage == Stage.locked;
+    property <bool> locked: State.stage == Stage.locked && !State.second;
     property <Way> way: Way.choose;
-    property <bool> choosing: !root.locked && !root.recovering && root.way == Way.choose && !root.waiting && !root.joining;
+    property <bool> choosing: !root.locked && !root.recovering && root.way == Way.choose && !root.waiting && !root.joining && !root.second;
     // For the browser, to get the vault of another computer.
     property <bool> waiting: !root.locked && State.signing-in;
     property <bool> joining: !root.locked && !root.waiting && State.found != "";
-    property <bool> server-form: !root.locked && !root.resetting && root.way == Way.server;
+    property <bool> server-form: !root.locked && !root.resetting && !root.second && root.way == Way.server;
     // With an invite, on a server.
     property <bool> registering;
     // The master password is forgotten, and a new one gets set.
@@ -32,9 +32,26 @@ export component Welcome {
     // It is that of an account on a server, which takes a second code. First
     // people ask for that one.
     property <bool> resetting;
+    // The password was right, and the server wants to know more.
+    property <bool> second: State.second;
+    property <LoginWay> login-way;
+    property <bool> code-sent;
+    // Nothing to type yet: the code is not on its way.
+    property <bool> to-send: root.second && root.login-way == LoginWay.mail && !root.code-sent;
+    property <bool> typing: root.second && !State.in-browser && !root.to-send
+        && (root.login-way != LoginWay.backup || State.login-backup);
+    changed second => {
+        root.clear();
+        root.recovering = false;
+        root.resetting = false;
+        root.code-sent = false;
+        root.login-way = State.login-app ? LoginWay.app : State.login-mail != "" ? LoginWay.mail : LoginWay.backup;
+    }
     property <bool> asking: root.resetting && !root.recovering;
     property <bool> mailed: State.mailed;
-    changed mailed => { if (self.mailed && root.asking) { State.mailed = false; root.recovering = true; } }
+    changed mailed => {
+        if (self.mailed && root.second) { State.mailed = false; State.busy = false; root.code-sent = true; }
+        if (self.mailed && root.asking) { State.mailed = false; root.recovering = true; } }
     property <bool> new-password: root.recovering
         || (root.server-form && root.registering)
         || (!root.locked && root.way == Way.here && !State.has-here);
@@ -50,7 +67,12 @@ export component Welcome {
         if (!State.busy) {
             State.busy = true;
             State.error = "";
-            if (root.asking) {
+            if (root.to-send) {
+                State.mailed = false;
+                State.send-login-code();
+            } else if (root.second) {
+                State.finish-login(root.login-way, root.code);
+            } else if (root.asking) {
                 State.mailed = false;
                 State.ask-reset(root.server, root.name);
             } else if (root.resetting) {
@@ -72,6 +94,7 @@ export component Welcome {
             }
         }
     }
+    function other(way: LoginWay) { State.error = ""; root.code = ""; root.login-way = way; }
     function clear() {
         root.password = "";
         root.again = "";
@@ -112,7 +135,9 @@ export component Welcome {
                 VerticalLayout {
                     spacing: Theme.sp-1;
                     Text {
-                        text: root.recovering || root.resetting ? Lang.t("Đặt lại mật khẩu chính", "Set a new master password")
+                        text: State.in-browser ? Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser")
+                            : root.second ? Lang.t("Xác nhận là bạn", "Confirm that it is you")
+                            : root.recovering || root.resetting ? Lang.t("Đặt lại mật khẩu chính", "Set a new master password")
                             : root.locked ? Lang.t("Kho đang khóa", "Your vault is locked")
                             : root.waiting ? Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser")
                             : root.joining ? Lang.t("Mở kho từ " + State.found, "Open the vault from " + State.found)
@@ -128,6 +153,12 @@ export component Welcome {
                     }
                     if !root.choosing: Note {
                         text: State.has-passkey ? Lang.t(State.passkey-site + " cần passkey. Mở kho để tiếp tục", State.passkey-site + " needs a passkey. Unlock to go on")
+                            : State.in-browser ? Lang.t("Dùng passkey ở trang vừa mở, rồi quay lại đây", "Use your passkey on the page that opened, and come back here")
+                            : root.second && root.to-send ? Lang.t("Mã sẽ gửi tới " + State.login-mail, "A code will go to " + State.login-mail)
+                            : root.second && root.login-way == LoginWay.mail ? Lang.t("Đã gửi mã tới " + State.login-mail, "A code is on its way to " + State.login-mail)
+                            : root.second && root.typing && root.login-way == LoginWay.backup ? Lang.t("Nhập một mã dự phòng chưa dùng", "Type a backup code that you have not used")
+                            : root.second && root.typing ? Lang.t("Nhập mã 6 số trong app xác thực", "Type the 6-digit code from your authenticator app")
+                            : root.second ? Lang.t("Tài khoản này đăng nhập bằng passkey", "This account logs in with a passkey")
                             : root.asking ? Lang.t("Trước hết cần một mã gửi tới email của tài khoản. Máy chủ không gửi mail thì người giữ máy chủ cấp mã được", "First you need a code, sent to the mail address of the account. If the server sends no mail, whoever runs it can make one")
                             : root.resetting ? Lang.t("Nhập mã vừa nhận và mã khôi phục bạn đã ghi lại", "With the code you got and the recovery code that you wrote down")
                             : root.recovering ? Lang.t("Dùng mã khôi phục bạn đã ghi lại", "With the recovery code that you wrote down")
@@ -160,6 +191,15 @@ export component Welcome {
                     }
                     Note { text: Lang.t("Dùng chung kho trên nhiều thiết bị", "One vault on all your devices"); }
                 }
+                if root.typing: Labelled {
+                    label: root.login-way == LoginWay.backup ? Lang.t("Mã dự phòng", "Backup code") : Lang.t("Mã 6 số", "6-digit code");
+                    Field {
+                        label: root.login-way == LoginWay.backup ? Lang.t("Mã dự phòng", "Backup code") : Lang.t("Mã 6 số", "6-digit code");
+                        text <=> root.code;
+                        accepted => { root.send(); }
+                        init => { self.focus-input(); }
+                    }
+                }
                 if root.server-form || root.asking: Labelled {
                     label: Lang.t("Địa chỉ máy chủ", "Server address");
                     Field { label: Lang.t("Địa chỉ máy chủ", "Server address"); placeholder: "vault.example.com"; text <=> root.server; accepted => { root.send(); } }
@@ -180,7 +220,7 @@ export component Welcome {
                     label: Lang.t("Mã khôi phục", "Recovery code");
                     Field { label: Lang.t("Mã khôi phục", "Recovery code"); placeholder: "ABCD-EFGH-…"; text <=> root.code; accepted => { root.send(); } }
                 }
-                if !root.choosing && !root.waiting && !root.asking: Labelled {
+                if !root.choosing && !root.waiting && !root.asking && !root.second: Labelled {
                     label: root.recovering ? Lang.t("Mật khẩu chính mới", "New master password") : Lang.t("Mật khẩu chính", "Master password");
                     secret := SecretField {
                         label: root.recovering ? Lang.t("Mật khẩu chính mới", "New master password") : Lang.t("Mật khẩu chính", "Master password");
@@ -193,8 +233,10 @@ export component Welcome {
                     label: Lang.t("Nhập lại mật khẩu chính", "Master password again");
                     SecretField { label: Lang.t("Nhập lại mật khẩu chính", "Master password again"); text <=> root.again; accepted => { root.send(); } }
                 }
-                if !root.choosing && !root.waiting: MaterialButton {
-                    text: root.asking ? Lang.t("Gửi mã tới email", "Mail me a code")
+                if !root.choosing && !root.waiting && (!root.second || root.typing || (root.to-send && !State.in-browser)): MaterialButton {
+                    text: root.to-send ? Lang.t("Gửi mã", "Send a code")
+                        : root.second ? Lang.t("Đăng nhập", "Log in")
+                        : root.asking ? Lang.t("Gửi mã tới email", "Mail me a code")
                         : root.recovering ? Lang.t("Đổi mật khẩu", "Change password")
                         : root.locked ? Lang.t("Mở khóa", "Unlock")
                         : root.joining ? Lang.t("Mở kho", "Open")
@@ -224,8 +266,34 @@ export component Welcome {
                     }
                     Note { text: Lang.t("Khi đã có kho trên máy khác", "If another computer has your vault"); }
                 }
+                if root.second && State.login-passkey && !State.in-browser: MaterialButton {
+                    text: Lang.t("Dùng passkey", "Use a passkey");
+                    primary: !root.typing && !root.to-send;
+                    enabled: !State.busy;
+                    clicked => { State.error = ""; State.login-with-passkey(); }
+                }
+                if root.second: HorizontalLayout {
+                    alignment: center;
+                    spacing: Theme.sp-4;
+                    LinkText {
+                        text: Lang.t("Quay lại", "Back");
+                        clicked => { State.error = ""; if (State.in-browser) { State.leave-browser(); } else { State.leave-login(); } }
+                    }
+                    if !State.in-browser && State.login-app && root.login-way != LoginWay.app: LinkText {
+                        text: Lang.t("App xác thực", "Authenticator app");
+                        clicked => { root.other(LoginWay.app); }
+                    }
+                    if !State.in-browser && State.login-mail != "" && root.login-way != LoginWay.mail: LinkText {
+                        text: Lang.t("Mã qua email", "Code by mail");
+                        clicked => { root.other(LoginWay.mail); }
+                    }
+                    if !State.in-browser && State.login-backup && root.login-way != LoginWay.backup: LinkText {
+                        text: Lang.t("Mã dự phòng", "Backup code");
+                        clicked => { root.other(LoginWay.backup); }
+                    }
+                }
                 if State.has-passkey: MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.refuse-passkey(); } }
-                if !State.has-passkey: HorizontalLayout {
+                if !State.has-passkey && !root.second: HorizontalLayout {
                     alignment: center;
                     spacing: Theme.sp-4;
                     if root.choosing: LinkText {

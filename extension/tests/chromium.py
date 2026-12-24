@@ -328,14 +328,15 @@ class Test:
 
     def forgotten_password(self):
         page = self.own("vault.html")
-        page.get_by_role("button", name="Mail address").click()
+        page.get_by_role("button", name="Account", exact=True).click()
+        page.get_by_role("button", name="Add", exact=True).click()
         page.get_by_label("Mail address").fill("ann@example.com")
         self.picture(page, "vault-mail")
         page.get_by_role("button", name="Send a code").click()
         page.get_by_label("Code from the mail").fill(common.code_from(self.letters, "address"))
         page.get_by_role("button", name="Confirm").click()
         expect(page.get_by_role("status")).to_have_text("Saved")
-        expect(page.get_by_label("Mail address")).to_have_value("ann@example.com")
+        expect(page.get_by_text("ann@example.com", exact=True)).to_be_visible()
         page.get_by_role("button", name="Lock", exact=True).click()
         with self.context.expect_page() as found:
             page.get_by_role("button", name="Forgot the password").click()
@@ -360,6 +361,119 @@ class Test:
         expect(page.get_by_text("Home Vault is ready")).to_be_visible()
         page.close()
         assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
+
+    def security_key(self, page):
+        """A security key that this page can use."""
+        devtools = self.context.new_cdp_session(page)
+        devtools.send("WebAuthn.enable")
+        options = {"protocol": "ctap2", "transport": "usb", "isUserVerified": True, "hasUserVerification": True}
+        options |= {"automaticPresenceSimulation": True}
+        made = devtools.send("WebAuthn.addVirtualAuthenticator", {"options": options})
+        return devtools, made["authenticatorId"]
+
+    def two_steps(self):
+        page = self.own("vault.html")
+        page.set_viewport_size({"width": 1100, "height": 900})
+        status = page.get_by_role("status")
+        page.get_by_role("button", name="Account", exact=True).click()
+        page.get_by_role("button", name="Turn on Authenticator app").click()
+        expect(page.get_by_role("img", name="QR code")).to_be_visible()
+        secret = page.locator(".secret").inner_text().replace(" ", "")
+        code = page.get_by_label("6-digit code")
+        password = page.get_by_label("Master password")
+        go = page.get_by_role("button", name="Turn on")
+        code.fill("12345")
+        password.fill(self.master)
+        go.click()
+        expect(status).to_have_text("The code is wrong or was used already", timeout=20000)
+        code.fill(common.totp(secret, -1))
+        password.fill("not the password")
+        go.click()
+        expect(status).to_have_text("The master password is wrong", timeout=20000)
+        self.picture(page, "steps-totp")
+        used = common.totp(secret, -1)
+        code.fill(used)
+        password.fill(self.master)
+        go.click()
+        backup = page.locator(".codes")
+        expect(backup).to_be_visible(timeout=20000)
+        backup_codes = backup.inner_text().split()
+        assert len(backup_codes) == 10, backup_codes
+        self.picture(page, "steps-codes")
+        page.get_by_role("button", name="I have stored it").click()
+
+        devtools, key = self.security_key(page)
+        page.get_by_role("button", name="Add passkey").click()
+        page.get_by_label("A name to know it by").fill("My YubiKey")
+        page.get_by_label("Master password").fill(self.master)
+        self.picture(page, "steps-passkey")
+        page.get_by_role("button", name="Add passkey").click()
+        expect(status).to_have_text("Saved", timeout=20000)
+        expect(page.get_by_text("My YubiKey")).to_be_visible()
+        page.get_by_role("button", name="Turn on Code by mail").click()
+        page.get_by_label("Master password").fill(self.master)
+        page.get_by_role("button", name="Turn on").click()
+        expect(page.get_by_role("button", name="Turn off Code by mail")).to_be_visible(timeout=20000)
+        expect(page.get_by_text("10 left. Each works once")).to_be_visible()
+        time.sleep(3)
+        self.picture(page, "steps-settings")
+        held = devtools.send("WebAuthn.getCredentials", {"authenticatorId": key})["credentials"]
+        page.close()
+
+        def start():
+            self.tell({"type": "forget"})
+            page = self.own("setup.html")
+            page.get_by_label("Server address").fill(self.server)
+            page.get_by_label("Account name").fill("ann")
+            page.get_by_label("Master password").fill(self.master)
+            page.get_by_role("button", name="Log in", exact=True).click()
+            expect(page.get_by_role("heading", name="Confirm that it is you")).to_be_visible(timeout=20000)
+            return page
+
+        def ready(page):
+            expect(page.get_by_text("Home Vault is ready")).to_be_visible(timeout=20000)
+            page.close()
+            assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
+
+        page = start()
+        self.picture(page, "second-totp")
+        page.get_by_label("6-digit code").fill(used)
+        page.get_by_role("button", name="Log in").click()
+        expect(page.get_by_role("alert")).to_have_text("The code is wrong or was used already")
+        page.get_by_label("6-digit code").fill(common.totp(secret, 1))
+        page.get_by_role("button", name="Log in").click()
+        ready(page)
+
+        page = start()
+        page.get_by_role("button", name="Code by mail").click()
+        page.get_by_role("button", name="Send a code").click()
+        page.get_by_label("6-digit code").fill(common.code_from(self.letters, "login code"))
+        self.picture(page, "second-mail")
+        page.get_by_role("button", name="Log in").click()
+        ready(page)
+
+        page = start()
+        page.get_by_role("button", name="Backup code").click()
+        page.get_by_label("Backup code").fill(backup_codes[0].lower())
+        page.get_by_role("button", name="Log in").click()
+        ready(page)
+
+        page = start()
+        devtools, key = self.security_key(page)
+        for one in held:
+            devtools.send("WebAuthn.addCredential", {"authenticatorId": key, "credential": one})
+        page.get_by_role("button", name="Use a passkey").click()
+        ready(page)
+
+        # The page that the desktop app opens, with our own extension around.
+        page = self.context.new_page()
+        self.security_key(page)
+        page.route("http://127.0.0.1:9/**", lambda route: route.fulfill(body="back"))
+        page.goto(f"{self.server}/passkey#port=9&state=abc&make=1&user=YW5u&name=ann")
+        self.picture(page, "passkey-page")
+        page.get_by_role("button", name="Go on with a passkey").click()
+        page.wait_for_url("http://127.0.0.1:9/?state=abc&code=*")
+        page.close()
 
     def scan(self, popup):
         """The picture of the tab comes from here, because only a press on the
@@ -425,6 +539,7 @@ def main():
                 context.wait_for_event("serviceworker")
             test = Test(context, common.serve_site(), pictures)
             test.letters = mail.letters
+            test.server = server
             test.set_up(server, invite)
             for step in (
                 test.same_keys_as_the_app,
@@ -437,6 +552,7 @@ def main():
                 test.other_sites_get_nothing,
                 test.vault_page,
                 test.forgotten_password,
+                test.two_steps,
                 test.stays_unlocked,
                 test.popup,
             ):

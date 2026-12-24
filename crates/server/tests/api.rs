@@ -18,10 +18,12 @@ use vault_core::{
     code::{Code, Purpose},
     item::{Item, Place},
     keys::{self, ItemKey, KdfSettings, VaultKey},
+    passkey::{client_data, Passkey},
     share::{Identity, Share},
+    totp::Totp,
 };
 use vault_server::{
-    http::{router, App},
+    http::{now, router, App},
     mail::{Letter, Outbox},
     store::Store,
 };
@@ -535,6 +537,171 @@ async fn an_address_counts_once_its_code_comes_back() {
     assert_eq!(mail, MailSettings { on: true, email });
 }
 
+// --- the second step ------------------------------------------------------
+
+async fn half(server: &Server) -> SecondStep {
+    let kdf = LoginStart {
+        name: "cino".into(),
+    };
+    let kdf: KdfSettings = server.ok("POST", "/api/login/start", "", kdf).await;
+    let (key, _) = keys::derive("correct horse", &kdf).unwrap();
+    let login = Login {
+        name: "cino".into(),
+        login_key: Blob(key.as_bytes().to_vec()),
+        device_name: "Laptop".into(),
+    };
+    match server.ok("POST", "/api/login", "", login).await {
+        LoginAnswer::More(step) => step,
+        LoginAnswer::Done(_) => panic!("no second step"),
+    }
+}
+
+async fn finish(server: &Server, step: &SecondStep, proof: Proof) -> StatusCode {
+    let finish = FinishLogin {
+        ticket: step.ticket.clone(),
+        proof,
+    };
+    let sent = server.send("POST", "/api/login/second", None, finish);
+    sent.await.0
+}
+
+#[tokio::test]
+async fn a_second_step_comes_after_the_password() {
+    let mut server = server();
+    let person = register(&server, "cino").await;
+    let kdf = LoginStart {
+        name: "cino".into(),
+    };
+    let kdf: KdfSettings = server.ok("POST", "/api/login/start", "", kdf).await;
+    let (key, _) = keys::derive("correct horse", &kdf).unwrap();
+    let change = |change| ChangeSecond {
+        login_key: Blob(key.as_bytes().to_vec()),
+        change,
+    };
+    let secret = "JBSWY3DPEHPK3PXP".to_owned();
+    let totp = Totp::parse(&secret).unwrap();
+    let code = |ahead: i64| totp.code((now() + ahead) as u64).0;
+
+    // The token of a device is not enough to change it.
+    let mut stolen = change(Change::SetTotp {
+        secret: secret.clone(),
+        code: code(0),
+    });
+    stolen.login_key = Blob(vec![0; 32]);
+    let status = server.status("POST", "/api/second", &person.token, &stolen);
+    assert_eq!(status.await, 401);
+    let wrong = change(Change::SetTotp {
+        secret: secret.clone(),
+        code: "000000".into(),
+    });
+    let status = server.status("POST", "/api/second", &person.token, &wrong);
+    assert_eq!(status.await, 400);
+    assert_eq!(login(&server, "cino", "correct horse").await.0, 200);
+
+    let set = change(Change::SetTotp {
+        secret,
+        code: code(-30),
+    });
+    let made: BackupCodes = server.ok("POST", "/api/second", &person.token, set).await;
+    assert_eq!(made.codes.len(), 10);
+
+    // The password alone gives no token now.
+    let step = half(&server).await;
+    assert!(step.totp && step.backup && step.mail.is_none());
+    let bad = Proof::Totp {
+        code: "000000".into(),
+    };
+    assert_eq!(finish(&server, &step, bad).await, 400);
+    let used = Proof::Totp { code: code(-30) };
+    assert_eq!(finish(&server, &step, used).await, 400, "used already");
+    let right = || Proof::Totp { code: code(0) };
+    assert_eq!(finish(&server, &step, right()).await, 200);
+    assert_eq!(finish(&server, &step, right()).await, 400, "one login");
+    let step = half(&server).await;
+    let backup = || Proof::Backup {
+        code: made.codes[3].to_lowercase().replace('-', " "),
+    };
+    assert_eq!(finish(&server, &step, backup()).await, 200);
+    let step = half(&server).await;
+    assert_eq!(finish(&server, &step, backup()).await, 400, "works once");
+
+    // Codes by mail, once there is an address.
+    let mail = change(Change::SetMail { on: true });
+    let status = server.status("POST", "/api/second", &person.token, &mail);
+    assert_eq!(status.await, 400);
+    let email = Email {
+        email: "cino@example.com".into(),
+    };
+    let _: () = server.ok("POST", "/api/email", &person.token, email).await;
+    let (_, Letter::ConfirmEmail { code: sent }) = server.letters.try_recv().unwrap() else {
+        panic!("no code");
+    };
+    let sent = MailCode { mail_code: sent };
+    let _: () = server
+        .ok("POST", "/api/email/confirm", &person.token, sent)
+        .await;
+    let more: BackupCodes = server.ok("POST", "/api/second", &person.token, mail).await;
+    assert!(more.codes.is_empty(), "the old ones still work");
+    while server.letters.try_recv().is_ok() {}
+    let step = half(&server).await;
+    assert_eq!(step.mail.as_deref(), Some("c***@example.com"));
+    let ask = LoginMail {
+        ticket: step.ticket.clone(),
+    };
+    let _: () = server.ok("POST", "/api/login/mail", "", &ask).await;
+    let (status, _) = server.send("POST", "/api/login/mail", None, &ask).await;
+    assert_eq!(status, 400, "not so soon");
+    let (_, Letter::LoginCode { code: sent }) = server.letters.try_recv().unwrap() else {
+        panic!("no code");
+    };
+    let other = half(&server).await;
+    let proof = || Proof::Mail { code: sent.clone() };
+    assert_eq!(finish(&server, &other, proof()).await, 400, "another login");
+    assert_eq!(finish(&server, &step, proof()).await, 200);
+
+    // A passkey.
+    let passkey = Passkey::generate("vault.example.com", "dXNlcg", "cino").unwrap();
+    let add = change(Change::AddPasskey(NewPasskey {
+        id: passkey.id.clone(),
+        name: "Phone".into(),
+        rp_id: passkey.rp_id.clone(),
+        key: passkey.register().unwrap().public_key,
+    }));
+    let _: BackupCodes = server.ok("POST", "/api/second", &person.token, add).await;
+    let step = half(&server).await;
+    assert_eq!(step.passkeys[0].id, passkey.id);
+    let sign = |challenge: &str| {
+        let origin = "https://vault.example.com";
+        let client = client_data("webauthn.get", challenge, origin).unwrap();
+        let signed = passkey.sign(client.as_bytes()).unwrap();
+        Proof::Passkey(Assertion {
+            id: signed.id,
+            client_data: data_encoding::BASE64URL_NOPAD.encode(client.as_bytes()),
+            authenticator_data: signed.authenticator_data,
+            signature: signed.signature,
+        })
+    };
+    let old = sign(&other.challenge);
+    assert_eq!(finish(&server, &step, old).await, 400, "of another login");
+    assert_eq!(finish(&server, &step, sign(&step.challenge)).await, 200);
+
+    // Short codes cannot be tried without end, from wherever.
+    let step = half(&server).await;
+    let mut tries = Vec::new();
+    for _ in 0..11 {
+        let code = "000000".into();
+        tries.push(finish(&server, &step, Proof::Totp { code }).await);
+    }
+    assert_eq!(tries[9], 400);
+    assert_eq!(tries[10], 429);
+
+    // Whoever runs the server can turn it off, and then nothing is left.
+    server.app.store.remove_second("cino", now()).unwrap();
+    assert_eq!(login(&server, "cino", "correct horse").await.0, 200);
+    let none: SecondSettings = server.ok("GET", "/api/second", &person.token, ()).await;
+    assert_eq!(none, SecondSettings::default());
+}
+
 // --- items ----------------------------------------------------------------
 
 #[tokio::test]
@@ -826,8 +993,11 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     let old = dir.join("old.db");
     copy.backup(&old).unwrap();
     let db = rusqlite::Connection::open(&old).unwrap();
-    db.execute_batch("ALTER TABLE shares DROP COLUMN browser; PRAGMA user_version = 1;")
-        .unwrap();
+    db.execute_batch(
+        "ALTER TABLE shares DROP COLUMN browser; DROP TABLE second; DROP TABLE passkeys;
+         DROP TABLE backup_codes; DROP TABLE logins; PRAGMA user_version = 1;",
+    )
+    .unwrap();
     drop(db);
     let updated = Store::open(&old).unwrap();
     let caller = updated.caller(&owner.token, 0).unwrap();

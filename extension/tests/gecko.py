@@ -11,6 +11,7 @@ the browser is in chromium.py.
 
 import json
 import pathlib
+import re
 import shutil
 import sys
 import tempfile
@@ -105,6 +106,7 @@ class Test:
         return self.until("a result", lambda: self.driver.find_element(By.ID, "out").text)
 
     def set_up(self, server, invite):
+        self.server = server
         self.driver.get(self.site)
         # The extension opened this page by itself.
         self.press("setup.html", "Create a new account")
@@ -166,6 +168,30 @@ class Test:
         self.press("vault.html", "Agents")
         self.until("agents", lambda: "No agents yet" in self.ask("vault.html", "text"))
 
+    def second_step(self):
+        """The extension rests while someone looks for their code."""
+        fill = lambda page, label, value: self.until(label, lambda: self.ask(page, "fill", label=label, value=value))
+        shows = lambda page, find: self.until(find, lambda: re.search(find, self.ask(page, "text") or ""))
+        self.press("vault.html", "Account")
+        self.press("vault.html", "Turn on Authenticator app")
+        secret = shows("vault.html", r"(?:[A-Z2-7]{4} ){4,}[A-Z2-7]{1,4}").group().replace(" ", "")
+        fill("vault.html", "6-digit code", common.totp(secret, -1))
+        fill("vault.html", "Master password", common.MASTER)
+        self.press("vault.html", "Turn on")
+        self.press("vault.html", "I have stored it")
+        shows("vault.html", "10 left")
+        self.ask("vault.html", "tell", message={"type": "forget"})
+        time.sleep(1)
+        self.ask("setup.html", "reload")
+        for label, value in {"Server address": self.server, "Account name": "ann", "Master password": common.MASTER}.items():
+            fill("setup.html", label, value)
+        self.press("setup.html", "Log in")
+        shows("setup.html", "Confirm that it is you")
+        time.sleep(3)
+        fill("setup.html", "6-digit code", common.totp(secret, 1))
+        self.press("setup.html", "Log in")
+        shows("setup.html", "Home Vault is ready")
+
     def rests(self):
         """Firefox stops the extension when it has nothing to do."""
         self.driver.get("about:blank")
@@ -191,6 +217,7 @@ def main():
             test.fill_login("/strict")
             test.passkeys()
             test.vault_page()
+            test.second_step()
             test.rests()
         except Exception:
             shown = "return [...document.querySelector('home-vault')?.shadowRoot.querySelectorAll('.all > *') ?? []].map(one => one.outerHTML)"

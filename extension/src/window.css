@@ -80,6 +80,9 @@ body.setup { min-height: 100vh; display: grid; place-items: center; padding: 24p
   font: 500 16px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
   background: var(--cino-group); border: 1px solid var(--cino-separator); border-radius: var(--cino-r-group);
 }
+.codes { white-space: pre; }
+.qr { width: 200px; align-self: center; image-rendering: pixelated; border-radius: 8px; }
+.secret { font: 500 14px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; text-align: center; user-select: all; }
 
 /* The page for the whole vault */
 body.vault #window { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; padding: 0; height: 100vh; }

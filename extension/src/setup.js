@@ -2,7 +2,7 @@
 // use the vault of the app on this computer.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble, passkeys } = globalThis.homeVault;
   const view = document.getElementById("window");
   document.documentElement.lang = chrome.i18n.getUILanguage();
   /** Stays when people go from one form to another. */
@@ -14,16 +14,17 @@
     make("div", {}, logo(), make("h1", { textContent: title }), make("p", { textContent: hint }));
 
   /** `fields` maps names to labels and what kind of field it is. */
-  function form({ title, hint, fields, action, check, submit, links }) {
+  function form({ title, hint, fields, action, check, submit, links, passkey }) {
     const inputs = {};
     const why = make("p", { className: "trouble", role: "alert" });
     const go = make("button", { type: "submit", className: "wide main", textContent: action });
+    const use = passkey ? make("button", { type: "button", className: "wide", textContent: text("useOne"), onclick: () => passkey(why) }) : null;
     const rows = Object.entries(fields).map(([name, [label, properties]]) => {
       const { tag = "input", ...rest } = properties;
       inputs[name] = make(tag, { required: true, value: known[name] ?? "", spellcheck: false, ...rest });
       return make("label", { className: "field" }, label, inputs[name]);
     });
-    const made = make("form", { className: "fields" }, ...rows, why, make("div", { className: "end" }, go));
+    const made = make("form", { className: "fields" }, ...rows, why, make("div", { className: "end" }, use, action ? go : null));
     made.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (go.disabled) return;
@@ -41,7 +42,7 @@
       why.textContent = result ?? "";
     });
     view.replaceChildren(header(title, hint), made, make("footer", {}, ...links));
-    (Object.values(inputs).find((input) => !input.value) ?? go).focus();
+    (Object.values(inputs).find((input) => !input.value) ?? (action ? go : use)).focus();
   }
 
   const server = [text("server"), { type: "text", inputMode: "url", autocomplete: "url", placeholder: "https://vault.example.com" }];
@@ -55,8 +56,7 @@
       action: text("login"),
       submit: async (values) => {
         const result = await ask({ type: "login", values });
-        if (result.state !== "open") return trouble(result);
-        done();
+        return loggedIn(result, values.password);
       },
       links: [link(text("forgot"), forgot), link(text("newAccount"), register), link(text("noServer"), pair)],
     });
@@ -92,7 +92,7 @@
       submit: async ({ again, ...values }) => {
         const result = await ask({ type: "recover", values });
         if (!result.recovery) return trouble(result);
-        recovery(result.recovery);
+        recovery(result.recovery, result.half && (() => second(result.half, values.password)));
       },
       links: [link(text("back"), forgot)],
     });
@@ -123,16 +123,74 @@
       links: [link(text("haveAccount"), login)],
     });
 
-  function recovery(code) {
+  function loggedIn(result, password) {
+    if (result.state === "second") return second(result.half, password);
+    if (result.state !== "open") return trouble(result);
+    done();
+  }
+
+  /** What the server wants to know besides the password. */
+  function second(half, password, wanted) {
+    const { step } = half;
+    const way = wanted ?? (step.totp ? "totp" : step.mail ? "mail" : "backup");
+    const go = (to) => () => second(half, password, to);
+    const send = async (proof) => loggedIn(await ask({ type: "finish-login", half, password, proof }), password);
+    const others = [
+      step.totp && way !== "totp" && link(text("authenticator"), go("totp")),
+      step.mail && way !== "mail" && link(text("mailWay"), go("mail")),
+      step.backup && way !== "backup" && link(text("backupCode"), go("backup")),
+      link(text("back"), login),
+    ].filter(Boolean);
+    const usePasskey = async (why) => {
+      try {
+        why.textContent = "";
+        why.textContent = (await send({ way: "passkey", ...(await passkeys.use(step)) })) ?? "";
+      } catch {
+        why.textContent = text("noPasskey");
+      }
+    };
+    const passkey = step.passkeys.length > 0 && usePasskey;
+    const shared = { title: text("secondTitle"), links: others, passkey };
+    if (way === "mail") {
+      return form({
+        ...shared,
+        hint: text("mailTo", step.mail),
+        fields: {},
+        action: text("sendCode"),
+        submit: async () => {
+          const result = await ask({ type: "send-login-code", half });
+          if (result.failed !== undefined) return trouble(result);
+          form({
+            ...shared,
+            hint: text("mailSent", step.mail),
+            fields: { code: [text("sixDigits"), { type: "text", inputMode: "numeric", autocomplete: "one-time-code" }] },
+            action: text("login"),
+            submit: ({ code }) => send({ way: "mail", code }),
+          });
+        },
+      });
+    }
+    // With a passkey and no codes left there is nothing to type.
+    const typed = way === "totp" || step.backup;
+    form({
+      ...shared,
+      hint: text(way === "totp" ? "totpAsk" : typed ? "backupAsk" : "passkeyAsk"),
+      fields: typed ? { code: [text(way === "totp" ? "sixDigits" : "backupCode"), { type: "text", autocomplete: way === "totp" ? "one-time-code" : "off" }] } : {},
+      action: typed ? text("login") : "",
+      submit: ({ code }) => send({ way, code }),
+    });
+  }
+
+  function recovery(code, next = start) {
     const copy = make("button", { type: "button", className: "wide", textContent: text("copy") });
     copy.onclick = async () => {
       await navigator.clipboard.writeText(code);
       copy.textContent = text("copiedShort");
     };
-    const go = make("button", { type: "button", className: "wide main", textContent: text("stored"), onclick: start });
+    const go = make("button", { type: "button", className: "wide main", textContent: text("stored"), onclick: next });
     view.replaceChildren(
       header(text("recovery"), text("recoveryHint")),
-      make("output", { className: "code", textContent: code }),
+      make("output", { className: "code", ariaHidden: "true", textContent: code }),
       make("div", { className: "end" }, copy, go),
     );
   }

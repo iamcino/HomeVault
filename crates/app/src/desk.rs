@@ -4,6 +4,7 @@
 mod cloud;
 mod hello;
 mod passkeys;
+mod second;
 
 use std::{
     collections::HashMap,
@@ -14,17 +15,20 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
-use vault_api::{GivenShare, MailSettings, Use};
+use vault_api::{Change, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_cli::{
     approve::{self, Reply},
     connect::{self, App, Folders},
     device_name, here,
-    home::Home,
+    home::{shown, Home},
     now,
     prompt::plain,
     wire::{self, Answer, Ask},
 };
-use vault_client::{about, site::Call, Agent, Draft, Entry, Field, Lasts, Request, Session, Vault};
+use vault_client::{
+    about, second::LoginStep, site::Call, Agent, Draft, Entry, Field, Lasts, Request, Session,
+    Vault,
+};
 use vault_core::{
     code::Code as VaultCode,
     generator,
@@ -36,10 +40,13 @@ use vault_sync::{Provider, Service};
 
 use crate::browser::{Asked, Browsers, Question};
 
+use second::Second;
+
 pub use cloud::CloudRow;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
+pub use second::{SecondRows, SecondView};
 
 type Result<T> = vault_cli::Result<T>;
 
@@ -88,6 +95,31 @@ pub enum Cmd {
         code: String,
         password: String,
         again: String,
+    },
+    /// The second step of a login: has a code mailed for it.
+    SendLoginCode,
+    FinishLogin(Proof),
+    /// Asks for a passkey in the browser.
+    LoginWithPasskey,
+    /// Stops waiting for the browser.
+    LeaveBrowser,
+    /// Gives this login up.
+    LeaveLogin,
+    /// Makes a secret for an authenticator app.
+    NewTotp,
+    /// Turns two-step login with it on, with a code from it.
+    SetTotp {
+        code: String,
+        password: String,
+    },
+    /// Makes a passkey in the browser.
+    AddPasskey {
+        name: String,
+        password: String,
+    },
+    ChangeSecond {
+        change: Change,
+        password: String,
     },
     /// Has a code sent to a new mail address of the account.
     SetMail(String),
@@ -198,6 +230,13 @@ pub enum Update {
     },
     /// The code for a new browser. Empty when it was used.
     Pairing(String),
+    /// A new secret for an authenticator app, and its QR code.
+    Totp {
+        secret: String,
+        qr: Vec<Vec<bool>>,
+    },
+    /// Shown once, like the recovery code.
+    BackupCodes(Vec<String>),
     /// A mail with a code is on its way.
     Mailed,
     /// Brings the window up.
@@ -237,6 +276,12 @@ pub struct View {
     pub account: String,
     /// Not known when the vault is only on this computer.
     pub mail: Option<MailSettings>,
+    /// Two-step login, as the server has it.
+    pub second: Option<SecondRows>,
+    /// A login waits for its second step, which can be done in these ways.
+    pub login: Option<SecondView>,
+    /// The browser is open and asks for a passkey.
+    pub in_browser: bool,
     pub lock_after: u32,
     /// Where the vault can be kept in sync.
     pub clouds: Vec<CloudRow>,
@@ -433,6 +478,7 @@ pub struct Desk {
     /// The AIs on this computer, and which agent each one is.
     apps: Vec<(App, Option<Uuid>)>,
     cloud: cloud::Cloud,
+    second: Second,
 }
 
 struct Open {
@@ -449,6 +495,7 @@ struct Open {
     fetched: Instant,
     browsers: Browsers,
     mail: Option<MailSettings>,
+    second: Option<SecondSettings>,
 }
 
 impl Desk {
@@ -465,6 +512,7 @@ impl Desk {
             asked: None,
             apps: Vec::new(),
             cloud: cloud::Cloud::default(),
+            second: Second::default(),
             computer,
             settings: settings.unwrap_or_default(),
             open: None,
@@ -514,11 +562,9 @@ impl Desk {
                 name,
                 password,
             } => {
-                let session =
+                let step =
                     Session::login(&address(&server), name.trim(), &password, &device_name())?;
-                self.home.save_session(&session)?;
-                self.open(session, &password)?;
-                return Ok(self.passkey_unlocked());
+                return self.log_in(step, &password);
             }
             Cmd::Register {
                 server,
@@ -573,7 +619,12 @@ impl Desk {
                 let (session, code) =
                     Session::recover(&address(&server), &reset, &code, &password, &device_name())?;
                 return Ok(match session {
-                    Ok(session) => self.start_with((session, code), &password),
+                    Ok(LoginStep::Done(session)) => self.start_with((session, code), &password),
+                    Ok(more) => {
+                        let mut updates = vec![Update::Recovery(code.to_text().to_string())];
+                        updates.extend(self.log_in(more, &password)?);
+                        updates
+                    }
                     Err(_) => vec![
                         Update::Recovery(code.to_text().to_string()),
                         Update::Failed(text(
@@ -582,6 +633,17 @@ impl Desk {
                         )),
                     ],
                 });
+            }
+            Cmd::SendLoginCode => return self.send_login_code(),
+            Cmd::FinishLogin(proof) => return self.finish_login(proof),
+            Cmd::LoginWithPasskey => self.login_with_passkey()?,
+            Cmd::LeaveBrowser => self.leave_browser(),
+            Cmd::LeaveLogin => self.leave_login(),
+            Cmd::NewTotp => return self.new_totp(),
+            Cmd::SetTotp { code, password } => return self.set_totp(code, &password),
+            Cmd::AddPasskey { name, password } => return self.add_passkey(&name, &password),
+            Cmd::ChangeSecond { change, password } => {
+                return self.change_second(change, &password);
             }
             Cmd::SetMail(email) => {
                 self.opened()?.vault.set_mail(&email)?;
@@ -617,8 +679,8 @@ impl Desk {
                 let done = match here::restore(&self.home, &file)? {
                     None => text("Đã lấy lại kho", "Your vault is back"),
                     Some(kept) => Text(
-                        format!("Đã lấy lại kho. Kho cũ nằm ở {}", kept.display()),
-                        format!("Your vault is back. The old one is in {}", kept.display()),
+                        format!("Đã lấy lại kho. Kho cũ nằm ở {}", shown(&kept)),
+                        format!("Your vault is back. The old one is in {}", shown(&kept)),
                     ),
                 };
                 return Ok(vec![Update::Done(done)]);
@@ -897,9 +959,9 @@ impl Desk {
 
     fn open_with(&mut self, session: Session, vault: Vault) -> Result<()> {
         // Only shown in the settings, so nothing waits for it to work.
-        let mail = match here::is_here(&session.server) {
-            true => None,
-            false => vault.mail().ok(),
+        let (mail, second) = match here::is_here(&session.server) {
+            true => (None, None),
+            false => (vault.mail().ok(), session.second().ok()),
         };
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
@@ -916,6 +978,7 @@ impl Desk {
             fetched: Instant::now(),
             browsers,
             mail,
+            second,
         };
         open.fetch()?;
         open.look_for_requests(&self.home)?;
@@ -991,7 +1054,8 @@ impl Desk {
                 return vec![self.view()];
             }
         }
-        if let Some(updates) = self.tick_cloud() {
+        let done = self.tick_second().or_else(|| self.tick_cloud());
+        if let Some(updates) = done {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
         }
@@ -1039,6 +1103,9 @@ impl Desk {
             clouds: self.cloud_rows(),
             signing_in: self.signing_in(),
             found: self.found_title().into(),
+            login: self.second_view(),
+            second: self.second_rows(),
+            in_browser: self.in_browser(),
             ..View::default()
         };
         if let Some(session) = &self.session {
@@ -1439,6 +1506,23 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
         (
             "not set up to send mail",
             "Máy chủ này chưa bật gửi mail. Hãy xin mã từ người giữ máy chủ",
+        ),
+        (
+            "the code is wrong or was used already",
+            "Mã không đúng hoặc đã dùng rồi",
+        ),
+        (
+            "this login took too long",
+            "Lần đăng nhập này đã quá lâu. Hãy đăng nhập lại",
+        ),
+        (
+            "a code was sent a moment ago",
+            "Mã vừa được gửi. Hãy đợi một phút rồi thử lại",
+        ),
+        ("add a mail address first", "Hãy thêm email trước"),
+        (
+            "this passkey cannot be used here",
+            "Không dùng được passkey này ở đây",
         ),
         ("too many attempts", "Thử quá nhiều lần. Hãy đợi vài phút"),
         (

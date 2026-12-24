@@ -6,13 +6,13 @@ use std::{
     net::SocketAddr,
     path::PathBuf,
     rc::Rc,
-    sync::{mpsc, Arc},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::Duration,
 };
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
 use uuid::Uuid;
@@ -28,6 +28,8 @@ use vault_core::{
     code::Code,
     ctap,
     link::{greeting, Greeting, Link, To},
+    passkey::{client_data, Passkey},
+    totp::Totp,
 };
 use vault_server::{
     http::{now, router, App as Server},
@@ -66,6 +68,8 @@ struct Fake {
     /// What the person picks when asked for a file.
     file: RefCell<Option<PathBuf>>,
     cloud: RefCell<Option<Service>>,
+    /// On the person's security key.
+    passkey: Arc<Mutex<Option<Passkey>>>,
 }
 
 struct Copied(Rc<Fake>);
@@ -115,7 +119,11 @@ impl Computer for Copied {
     }
     fn open_page(&mut self, url: &str) -> Result<()> {
         let page = url.to_owned();
-        thread::spawn(move || fake::agree(&page));
+        let key = self.0.passkey.clone();
+        thread::spawn(move || match page.contains("/passkey#") {
+            true => drop(browser_page(&page, &key)),
+            false => drop(fake::agree(&page)),
+        });
         Ok(())
     }
     fn service(&self, provider: Provider) -> Option<Service> {
@@ -268,6 +276,23 @@ impl App {
         self.settle();
     }
 
+    /// For what is further down than the window shows.
+    fn click_below(&mut self, label: &str) {
+        let window = self.ui.window();
+        cino_ui::render::render(window, 1100, 1500, 1.0, Duration::ZERO).unwrap();
+        self.click(label);
+    }
+
+    /// What a program can read here, an AI that drives the computer reads too.
+    fn is_not_read_out(&self, secret: &str) {
+        let all = ElementQuery::from_root(&self.ui).find_all();
+        assert!(!all.is_empty());
+        for one in all {
+            let words = [one.accessible_value(), one.accessible_label()];
+            assert!(!words.iter().flatten().any(|text| text.contains(secret)));
+        }
+    }
+
     fn write(&mut self, label: &str, text: &str) {
         let found = self.all(label).into_iter().rev();
         let mut fields = found.filter(|one| {
@@ -292,6 +317,7 @@ impl App {
         assert_eq!(self.state().get_error(), "");
         assert_ne!(self.state().get_recovery(), "");
         self.shot("recovery");
+        self.is_not_read_out(&self.state().get_recovery());
         self.click("I wrote it down");
         assert_eq!(self.state().get_recovery(), "");
     }
@@ -645,7 +671,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
 
     // Pairing takes the master password.
     app.click("Settings");
-    app.click("Pair a browser");
+    app.click_below("Pair a browser");
     app.write("Master password", "not this one");
     app.click("Continue");
     assert_eq!(app.state().get_error(), "The master password is wrong");
@@ -730,7 +756,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     app.click("Unlock");
     assert_eq!(browser.ask(&mut app, hello.clone()), json!({}));
     app.click("Settings");
-    app.click("Forget");
+    app.click_below("Forget");
     assert_eq!(browser.send(&mut app, &hello)["error"], "unknown");
 }
 
@@ -895,7 +921,7 @@ fn a_person_without_a_server_keeps_the_vault_on_this_computer() {
 
     // Forgotten, and set again with the code.
     app.click("Settings");
-    app.click("Lock");
+    app.click_below("Lock");
     app.shot("here-locked");
     app.click("Forgot the password");
     app.write("Recovery code", &code);
@@ -947,7 +973,7 @@ fn a_forgotten_password_of_an_account_is_set_again() {
     assert_eq!(app.state().get_mail(), "cino@example.com");
     app.shot("mail-settings");
 
-    app.click("Lock");
+    app.click_below("Lock");
     app.click("Forgot the password");
     app.shot("reset-ask");
     app.click("Mail me a code");
@@ -991,6 +1017,175 @@ fn a_forgotten_password_of_an_account_is_set_again() {
     assert_eq!(app.state().get_items().row_count(), 1);
 }
 
+/// What the page of the server does in a browser. See `passkey.js`.
+fn browser_page(page: &str, key: &Mutex<Option<Passkey>>) -> String {
+    let (_, wish) = page.split_once("/passkey#").unwrap();
+    let wish: Vec<_> = wish
+        .split('&')
+        .filter_map(|one| one.split_once('='))
+        .collect();
+    let find = |name: &str| wish.iter().find(|(key, _)| *key == name).unwrap().1;
+    let mut key = key.lock().unwrap();
+    let answer = if wish.contains(&("make", "1")) {
+        let made = Passkey::generate("localhost", find("user"), find("name")).unwrap();
+        let made = key.insert(made);
+        let public = made.register().unwrap().public_key;
+        serde_json::json!({ "id": made.id, "rp_id": made.rp_id, "key": public })
+    } else {
+        let key = key.as_ref().unwrap();
+        assert_eq!(find("id"), key.id);
+        let origin = "http://localhost:1";
+        let client = client_data("webauthn.get", find("challenge"), origin).unwrap();
+        let signed = key.sign(client.as_bytes()).unwrap();
+        serde_json::json!({
+            "id": signed.id,
+            "client_data": BASE64URL_NOPAD.encode(client.as_bytes()),
+            "authenticator_data": signed.authenticator_data,
+            "signature": signed.signature,
+        })
+    };
+    let answer = BASE64URL_NOPAD.encode(answer.to_string().as_bytes());
+    let path = format!("/?state={}&code={answer}", find("state"));
+    fake::visit(&format!("http://127.0.0.1:{}", find("port")), &path)
+}
+
+#[test]
+fn a_new_device_needs_a_second_step() {
+    let mut app = App::new();
+    // Browsers have no passkeys for a bare number.
+    app.server = app.server.replace("127.0.0.1", "localhost");
+    app.register();
+    app.click("Settings");
+    app.shot("steps-off");
+
+    // An authenticator app.
+    app.click("Turn on authenticator app");
+    let secret = app.state().get_totp_secret();
+    let totp = Totp::parse(&secret).unwrap();
+    let code = |ahead: u64| totp.code(now() as u64 + ahead).0;
+    app.write("6-digit code from that app", "000000");
+    app.write("Master password", PASSWORD);
+    app.shot("steps-totp");
+    app.is_not_read_out(&secret);
+    app.click("Turn on");
+    assert_eq!(
+        app.state().get_error(),
+        "The code is wrong or was used already"
+    );
+    app.write("6-digit code from that app", &code(0));
+    app.click("Turn on");
+    assert_eq!(app.state().get_error(), "");
+    let codes = app.state().get_backup_codes().to_string();
+    assert_eq!(codes.lines().count(), 10);
+    app.shot("steps-codes");
+    app.is_not_read_out(codes.lines().next().unwrap());
+    app.click("I stored them");
+    assert_eq!(app.state().get_totp_secret(), "");
+
+    // A passkey, which is made in the browser.
+    app.click("Add passkey");
+    app.write("A name to know it by", "YubiKey");
+    app.write("Master password", "not the password");
+    app.click("Continue");
+    assert!(app.state().get_error().contains("password is wrong"));
+    app.write("Master password", PASSWORD);
+    app.shot("steps-passkey");
+    app.click("Continue");
+    assert!(app.state().get_in_browser());
+    wait(&mut app, |app| {
+        app.state().get_step_passkeys().row_count() == 1
+    });
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(
+        app.state().get_backup_codes(),
+        "",
+        "the old ones still work"
+    );
+    app.shot("steps-settings");
+
+    let log_in = |app: &mut App| {
+        app.click("Log out");
+        app.click("Use my own server");
+        let server = app.server.clone();
+        app.write("Server address", &server);
+        app.write("Account name", "cino");
+        app.write("Master password", PASSWORD);
+        app.click("Log in");
+        assert_eq!(app.state().get_error(), "");
+        assert!(app.state().get_second());
+        assert!(app.state().get_stage() == Stage::LoggedOut);
+    };
+    log_in(&mut app);
+    app.shot("step-app");
+    app.write("6-digit code", "123");
+    app.click("Log in");
+    assert!(app.state().get_error().contains("wrong"));
+    app.write("6-digit code", &code(30));
+    app.click("Log in");
+    assert_eq!(app.state().get_error(), "");
+    assert!(app.state().get_stage() == Stage::Open);
+
+    app.click("Settings");
+    log_in(&mut app);
+    app.click("Backup code");
+    app.write("Backup code", codes.lines().next().unwrap());
+    app.shot("step-backup");
+    app.click("Log in");
+    assert!(app.state().get_stage() == Stage::Open);
+
+    app.click("Settings");
+    assert_eq!(app.state().get_backup_left(), 9);
+    log_in(&mut app);
+    app.click("Use a passkey");
+    assert!(app.state().get_in_browser());
+    wait(&mut app, |app| app.state().get_stage() == Stage::Open);
+
+    // Without the app, a passkey is what is left.
+    app.click("Settings");
+    app.click("Turn off authenticator app");
+    app.write("Master password", PASSWORD);
+    app.click("Turn off");
+    assert!(!app.state().get_has_totp());
+    assert_eq!(app.state().get_backup_left(), 9);
+    app.click_below("Remove YubiKey");
+    app.write("Master password", PASSWORD);
+    app.click("Remove");
+    assert_eq!(app.state().get_step_passkeys().row_count(), 0);
+    assert_eq!(app.state().get_backup_left(), 0);
+
+    // Codes by mail, once there is an address.
+    app.click("Add address");
+    app.write("Email", "cino@example.com");
+    app.click("Send a code");
+    let (_, Letter::ConfirmEmail { code: mailed }) = app.letters.try_recv().unwrap() else {
+        panic!("no code");
+    };
+    app.write("Code from the mail", &mailed);
+    app.click("Confirm");
+    app.click_below("Turn on codes by mail");
+    app.write("Master password", PASSWORD);
+    app.click("Turn on");
+    app.click("I stored them");
+    while app.letters.try_recv().is_ok() {}
+    log_in(&mut app);
+    app.shot("step-mail");
+    app.click("Send a code");
+    let (to, Letter::LoginCode { code: mailed }) = app.letters.try_recv().unwrap() else {
+        panic!("no code");
+    };
+    assert_eq!(to, "cino@example.com");
+    app.click("Back");
+    assert!(!app.state().get_second());
+    app.write("Master password", PASSWORD);
+    app.click("Log in");
+    app.click("Send a code");
+    assert!(app.state().get_error().contains("a moment ago"));
+    app.click("Backup code");
+    app.write("Backup code", &mailed);
+    app.click("Log in");
+    assert!(app.state().get_error().contains("wrong"));
+}
+
 #[test]
 fn without_a_pin_the_app_says_what_is_missing() {
     let mut app = App::new();
@@ -1014,10 +1209,7 @@ fn without_a_pin_the_app_says_what_is_missing() {
     assert!(app.all("Make a PIN").is_empty());
     assert!(app.state().get_can_hello());
 
-    // It is further down than the window shows.
-    let window = app.ui.window();
-    cino_ui::render::render(window, 1100, 1080, 1.0, Duration::ZERO).unwrap();
-    app.click("Paper");
+    app.click_below("Paper");
     assert_eq!(app.ui.global::<Material>().get_kind(), 2);
     let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
     assert_eq!(kept, "2");

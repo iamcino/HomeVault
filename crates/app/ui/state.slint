@@ -4,6 +4,11 @@ export enum Stage { logged-out, locked, open }
 export enum Sharing { no, ask, auto }
 export enum Offered { cannot, no, waiting, yes }
 
+// The ways to do the second step of a login by typing.
+export enum LoginWay { app, mail, backup }
+// What a dialog changes about two-step login.
+export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes }
+
 export struct Words { vi: string, en: string }
 export struct ItemRow { id: string, name: string, about: string, initial: string }
 export struct FieldRow { key: string, label: Words, value: string, secret: bool }
@@ -65,6 +70,26 @@ export global State {
     // Where a vault was found that waits for its master password.
     in property <string> found;
     in property <string> account;
+    // A login waits for its second step. These are the ways to do it.
+    in-out property <bool> second;
+    in property <bool> login-app;
+    in property <string> login-mail;
+    in property <bool> login-backup;
+    in property <bool> login-passkey;
+    // The browser is open and asks for a passkey.
+    in property <bool> in-browser;
+    // Two-step login as the server has it.
+    in property <bool> knows-second;
+    in property <bool> can-passkey;
+    in property <bool> has-totp;
+    in property <bool> has-mail-code;
+    in property <[BrowserRow]> step-passkeys;
+    in property <int> backup-left;
+    in-out property <StepChange> changing;
+    in-out property <BrowserRow> changing-passkey;
+    in-out property <string> totp-secret;
+    in-out property <image> totp-qr;
+    in-out property <string> backup-codes;
     // Whether the server said what it knows about mail, whether it can send
     // any, and the address of the account.
     in property <bool> knows-mail;
@@ -125,6 +150,14 @@ export global State {
     callback recover(code: string, password: string, again: string);
     callback ask-reset(server: string, name: string);
     callback reset(server: string, reset: string, code: string, password: string, again: string);
+    callback send-login-code();
+    callback finish-login(way: LoginWay, code: string);
+    callback login-with-passkey();
+    callback leave-browser();
+    callback leave-login();
+    callback new-totp();
+    // `text` is the code, the name or the id.
+    callback change-second(change: StepChange, text: string, password: string);
     callback set-mail(email: string);
     callback confirm-mail(code: string);
     callback backup();

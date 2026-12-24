@@ -2,6 +2,8 @@
 
 use std::{collections::HashMap, net::IpAddr, sync::Mutex};
 
+use uuid::Uuid;
+
 const WINDOW_SECS: i64 = 15 * 60;
 /// Per name and address. Low, because a person rarely mistypes this often.
 const PER_ADDRESS: u32 = 10;
@@ -34,6 +36,24 @@ impl LoginLimit {
         };
         // An address that is over its own limit does not use up the name's.
         count((name.into(), Some(from)), PER_ADDRESS) && count((name.into(), None), PER_NAME)
+    }
+
+    /// For the second step of a login. Its codes are short, so all addresses
+    /// count together. Nobody gets here without the password, so a stranger
+    /// cannot use this to lock the owner out.
+    pub fn attempt_code(&self, account: Uuid, now: i64) -> bool {
+        let mut seen = self.0.lock().unwrap();
+        let entry = seen.entry((format!("code {account}"), None)).or_default();
+        if now - entry.1 >= WINDOW_SECS {
+            *entry = (0, now);
+        }
+        entry.0 = entry.0.saturating_add(1);
+        entry.0 <= PER_ADDRESS
+    }
+
+    pub fn code_was_right(&self, account: Uuid) {
+        let mut seen = self.0.lock().unwrap();
+        seen.remove(&(format!("code {account}"), None));
     }
 
     pub fn succeeded(&self, name: &str, from: IpAddr) {
