@@ -78,6 +78,7 @@ struct Fake {
     /// Who knows about stolen passwords.
     leaks: RefCell<String>,
     starts: Cell<bool>,
+    person: Cell<u8>,
     /// Who knows about newer versions.
     releases: RefCell<String>,
     page: RefCell<String>,
@@ -155,6 +156,21 @@ impl Computer for Copied {
     fn set_start(&self, on: bool) -> Result<()> {
         self.0.starts.set(on);
         Ok(())
+    }
+
+    fn can_keep(&self) -> bool {
+        true
+    }
+
+    fn keep(&self, what: &[u8]) -> Result<Vec<u8>> {
+        Ok(what.iter().map(|byte| byte ^ self.0.person.get()).collect())
+    }
+
+    fn kept(&self, closed: &[u8]) -> Result<Vec<u8>> {
+        match self.0.person.get() {
+            0x5a => self.keep(closed),
+            _ => Err("it is not for this person".into()),
+        }
     }
 
     fn can_hide(&self) -> bool {
@@ -242,6 +258,7 @@ impl App {
         ui.show().unwrap();
         let computer: Rc<Fake> = Rc::default();
         computer.apps.replace(folder.join("apps"));
+        computer.person.set(0x5a);
         let mut app = Self {
             desk: Desk::new(home.clone(), Box::new(Copied(Rc::clone(&computer)))),
             ui,
@@ -2237,4 +2254,56 @@ fn the_app_stays_and_starts_only_when_it_is_told_to() {
     app.sent.borrow_mut().push(Cmd::Start);
     app.settle();
     assert_eq!(now(&app), (true, false, true));
+}
+
+#[test]
+fn the_vault_stays_open_until_it_is_locked_by_hand() {
+    let mut app = App::new();
+    app.register();
+    let restart = |app: &mut App| {
+        app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
+        app.sent.borrow_mut().push(Cmd::Start);
+        app.settle();
+        app.state().get_stage() == Stage::Open
+    };
+    let kept = app.home.path("stay.json");
+    let settings = |app: &mut App| {
+        app.click("Settings");
+        app.sheet("Security");
+    };
+    assert!(!restart(&mut app));
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    settings(&mut app);
+    app.click("Turn on stay open on this computer");
+    app.write("Master password", "not the password");
+    app.click_below("Turn on");
+    assert_eq!(app.state().get_error(), "The master password is wrong");
+    assert!(!kept.exists());
+    app.write("Master password", PASSWORD);
+    app.shot("stay-dialog");
+    app.click_below("Turn on");
+    assert!(app.state().get_stays() && kept.exists());
+    app.shot("stay-settings");
+    assert!(restart(&mut app));
+
+    // Locking by hand counts, also after a restart, and once.
+    app.with_ctrl("l");
+    assert!(!kept.exists() && !restart(&mut app));
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    assert!(app.state().get_stage() == Stage::Locked);
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert!(restart(&mut app));
+
+    // Another person cannot use the file.
+    app.computer.person.set(0x11);
+    assert!(!restart(&mut app) && !kept.exists());
+    app.computer.person.set(0x5a);
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    settings(&mut app);
+    app.click("Turn off stay open on this computer");
+    assert!(!kept.exists() && !restart(&mut app));
 }

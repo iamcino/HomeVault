@@ -163,6 +163,10 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
     on!(on_fetch_logos, |on| Cmd::FetchLogos(on));
+    on!(on_stay_open, |on, password| Cmd::StayOpen {
+        on,
+        password: password.into(),
+    });
     on!(on_set_tray, |on| Cmd::SetTray(on));
     on!(on_set_start, |on| Cmd::SetStart(on));
     on!(on_hide_screen, |on| Cmd::HideScreen(on));
@@ -414,7 +418,10 @@ fn change_second(step: StepChange, text: String, password: String) -> Cmd {
         StepChange::AddMail => Change::SetMail { on: true },
         StepChange::RemoveMail => Change::SetMail { on: false },
         StepChange::RemovePasskey => Change::RemovePasskey { id: text },
-        StepChange::NewCodes | StepChange::NewPassword | StepChange::None => Change::NewBackupCodes,
+        StepChange::NewCodes
+        | StepChange::NewPassword
+        | StepChange::StayOpen
+        | StepChange::None => Change::NewBackupCodes,
     };
     Cmd::ChangeSecond { change, password }
 }
@@ -506,6 +513,8 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_can_mail(mail.on);
     state.set_mail(mail.email.unwrap_or_default().into());
     state.set_tray(view.tray);
+    state.set_can_stay(view.stays.is_some());
+    state.set_stays(view.stays.unwrap_or_default());
     state.set_can_start(view.starts.is_some());
     state.set_starts(view.starts.unwrap_or_default());
     state.set_can_hide(view.hides.is_some());

@@ -9,6 +9,7 @@ mod logos;
 mod newer;
 mod passkeys;
 mod second;
+mod stay;
 mod town;
 mod twice;
 
@@ -182,6 +183,11 @@ pub enum Cmd {
     SetHello(bool),
     /// Whether to look for the passwords in lists of stolen ones.
     CheckLeaks(bool),
+    /// Keeps the vault open on this computer until it is locked by hand.
+    StayOpen {
+        on: bool,
+        password: String,
+    },
     /// Goes on beside the clock when the window is closed.
     SetTray(bool),
     /// Starts with the computer.
@@ -386,6 +392,7 @@ pub struct View {
     pub lock_after: u32,
     pub leaks: LeaksView,
     pub tray: bool,
+    pub stays: Option<bool>,
     /// None where the app cannot do that.
     pub starts: Option<bool>,
     pub hides: Option<bool>,
@@ -577,6 +584,8 @@ struct Settings {
     check_newer: bool,
     tray: bool,
     hide_screen: bool,
+    /// The vault stays open, whatever `lock_after` says.
+    stay: bool,
 }
 
 impl Default for Settings {
@@ -588,6 +597,7 @@ impl Default for Settings {
             check_newer: true,
             tray: false,
             hide_screen: false,
+            stay: false,
         }
     }
 }
@@ -637,6 +647,16 @@ pub trait Computer {
     fn set_start(&self, _on: bool) -> Result<()> {
         Err("this computer cannot start the app by itself".into())
     }
+    /// Whether the system can close something for this person alone.
+    fn can_keep(&self) -> bool {
+        false
+    }
+    fn keep(&self, _what: &[u8]) -> Result<Vec<u8>> {
+        Err("this computer cannot keep the vault open".into())
+    }
+    fn kept(&self, _closed: &[u8]) -> Result<Vec<u8>> {
+        Err("this computer cannot keep the vault open".into())
+    }
     /// Whether a window can be kept out of pictures of the screen.
     fn can_hide(&self) -> bool {
         cfg!(windows)
@@ -678,6 +698,8 @@ pub struct Desk {
     copied: Option<(Secret, Instant)>,
     last_use: Instant,
     can_hello: bool,
+    /// When it last tried to open the vault without a question.
+    woke: Option<Instant>,
     needs_pin: bool,
     offered: Offered,
     /// What Windows has in its list now.
@@ -724,6 +746,7 @@ impl Desk {
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
+            woke: None,
             needs_pin: computer.needs_pin(),
             offered: computer.offered(),
             listed: None,
@@ -774,7 +797,8 @@ impl Desk {
 
     fn run(&mut self, cmd: Cmd) -> Result<Vec<Update>> {
         match cmd {
-            Cmd::Start | Cmd::Touch | Cmd::Tick | Cmd::Browser(_) => {}
+            Cmd::Start => drop(self.open_by_itself()),
+            Cmd::Touch | Cmd::Tick | Cmd::Browser(_) => {}
             Cmd::Login {
                 server,
                 name,
@@ -975,7 +999,10 @@ impl Desk {
             Cmd::Passkey(question) => return Ok(self.passkey_asked(question)),
             Cmd::UsePasskey { id, password } => return self.use_passkey(id, &password),
             Cmd::RefusePasskey(transaction) => return Ok(self.refuse_passkey(transaction)),
-            Cmd::Lock => self.open = None,
+            Cmd::Lock => {
+                self.open = None;
+                self.forget_open()?;
+            }
             Cmd::Logout => {
                 let session = self.session.take().ok_or("this device is not logged in")?;
                 self.open = None;
@@ -988,6 +1015,8 @@ impl Desk {
                 twice::Twice::forget(&self.home);
                 // The next person is asked again.
                 self.settings.check_leaks = false;
+                self.settings.stay = false;
+                self.forget_open()?;
                 self.settings.fetch_logos = false;
                 self.save_settings()?;
                 self.forget_hello()?;
@@ -1002,6 +1031,17 @@ impl Desk {
                 self.save_settings()?;
             }
             Cmd::CheckLeaks(on) => self.check_leaks(on)?,
+            Cmd::StayOpen { on, password } => {
+                self.set_stay(on, &password)?;
+                let done = match on {
+                    true => text("Kho sẽ luôn mở trên máy này", "The vault stays open here"),
+                    false => text(
+                        "Kho lại tự khóa như trước",
+                        "The vault locks by itself again",
+                    ),
+                };
+                return Ok(vec![self.view(), Update::Done(done)]);
+            }
             Cmd::SetTray(on) => {
                 // Without it nobody would see that the app has started.
                 if !on && self.computer.starts() == Some(true) {
@@ -1453,6 +1493,7 @@ impl Desk {
         self.open = Some(open);
         self.load_cloud();
         self.find_apps();
+        self.stay_again();
         Ok(())
     }
 
@@ -1514,7 +1555,11 @@ impl Desk {
             self.computer.clear(value.as_str());
         }
         let limit = Duration::from_secs(u64::from(self.settings.lock_after) * 60);
-        if self.open.is_some() && !limit.is_zero() && self.last_use.elapsed() > limit {
+        let stays = self.stays() == Some(true);
+        if stays && self.open_by_itself() {
+            return vec![self.view()];
+        }
+        if self.open.is_some() && !stays && !limit.is_zero() && self.last_use.elapsed() > limit {
             self.open = None;
             return vec![self.view()];
         }
@@ -1581,6 +1626,7 @@ impl Desk {
         let mut view = View {
             lock_after: self.settings.lock_after,
             tray: self.settings.tray,
+            stays: self.stays(),
             starts: self.computer.starts(),
             hides: self
                 .computer

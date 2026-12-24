@@ -232,6 +232,21 @@ impl Computer for System {
     }
 
     #[cfg(windows)]
+    fn can_keep(&self) -> bool {
+        true
+    }
+
+    #[cfg(windows)]
+    fn keep(&self, what: &[u8]) -> Result<Vec<u8>> {
+        windows::keep(what)
+    }
+
+    #[cfg(windows)]
+    fn kept(&self, closed: &[u8]) -> Result<Vec<u8>> {
+        windows::kept(closed)
+    }
+
+    #[cfg(windows)]
     fn offered(&self) -> desk::Offered {
         windows::offered()
     }

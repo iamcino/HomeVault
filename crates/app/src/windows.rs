@@ -1,10 +1,12 @@
 //! What only Windows has: Windows Hello, and its list of places for passkeys.
 
 mod hello;
+mod keep;
 mod plugin;
 mod webauthn;
 
 pub use hello::{can_sign, sign};
+pub use keep::{keep, kept};
 pub use plugin::{is_wanted, serve, set_open};
 pub use webauthn::{list, offer, offered, pin_settings, settings, verify};
 

@@ -299,16 +299,29 @@ export component Settings {
             opened <=> root.opened;
             icon: Glyphs.lock;
             title: Lang.t("Bảo mật", "Security");
-            now: State.lock-after == 0 ? Lang.t("Không tự khóa", "Never locks by itself") : Lang.t("Tự khóa sau ", "Locks after ") + root.names[root.lock-at];
+            now: State.stays ? Lang.t("Luôn mở", "Stays open") : State.lock-after == 0 ? Lang.t("Không tự khóa", "Never locks by itself") : Lang.t("Tự khóa sau ", "Locks after ") + root.names[root.lock-at];
             Row {
                 title: Lang.t("Tự khóa khi không dùng", "Lock when not used");
-                subtitle: Lang.t("Khi khóa, khóa giải mã bị xóa khỏi bộ nhớ của app.", "Locking removes the keys from the app's memory.");
-                Pick {
+                subtitle: State.stays ? Lang.t("Đang tắt, vì kho luôn mở trên máy này.", "Off, because the vault stays open here.") : Lang.t("Khi khóa, khóa giải mã bị xóa khỏi bộ nhớ của app.", "Locking removes the keys from the app's memory.");
+                if !State.stays: Pick {
                     label: Lang.t("Tự khóa sau", "Lock after");
                     width: 150px;
                     current-index: root.lock-at;
                     model: root.names;
                     selected(at) => { State.set-lock-after(root.minutes[at]); }
+                }
+            }
+            if State.can-stay: VerticalLayout {
+                Rule { }
+                Row {
+                    title: Lang.t("Luôn mở trên máy này", "Stay open on this computer");
+                    subtitle: State.stays ? Lang.t("Không hỏi mật khẩu, kể cả sau khi khởi động lại. Bấm Khóa thì lần sau hỏi lại.", "No password, also after a restart. After you press Lock, it asks once.")
+                        : Lang.t("Mở kho một lần, sau đó không hỏi lại cho tới khi bạn khóa.", "Unlock once, and it does not ask again until you lock it.");
+                    MaterialButton {
+                        text: State.stays ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                        accessible-label: self.text + " " + Lang.t("luôn mở trên máy này", "stay open on this computer");
+                        clicked => { if (State.stays) { State.stay-open(false, ""); } else { root.change(StepChange.stay-open); } }
+                    }
                 }
             }
             Rule { }

@@ -7,7 +7,7 @@ export enum Offered { cannot, no, waiting, yes }
 // The ways to do the second step of a login by typing.
 export enum LoginWay { app, mail, backup }
 // What a dialog changes about two-step login.
-export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes, new-password }
+export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes, new-password, stay-open }
 
 export struct Words { vi: string, en: string }
 export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool }
@@ -172,6 +172,8 @@ export global State {
     // The app goes on beside the clock, starts with the computer, and stays out
     // of pictures of the screen.
     in property <bool> tray;
+    in property <bool> can-stay;
+    in property <bool> stays;
     in property <bool> can-start;
     in property <bool> starts;
     in property <bool> can-hide;
@@ -276,6 +278,7 @@ export global State {
     callback unlock-with-hello();
     callback set-hello(on: bool);
     callback check-leaks(on: bool);
+    callback stay-open(on: bool, password: string);
     callback set-tray(on: bool);
     callback set-start(on: bool);
     callback hide-screen(on: bool);

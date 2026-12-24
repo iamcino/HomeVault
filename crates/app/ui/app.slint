@@ -189,6 +189,7 @@ component StepDialog inherits Veil {
         if (root.ready) {
             State.busy = true;
             State.error = "";
+            if (root.kind == StepChange.stay-open) { State.stay-open(true, root.password); return; }
             State.change-second(root.kind, root.kind == StepChange.remove-passkey ? State.changing-passkey.id : root.text, root.password);
         }
     }
@@ -202,12 +203,14 @@ component StepDialog inherits Veil {
                 : root.kind == StepChange.remove-mail ? Lang.t("Tắt mã qua email?", "Turn off codes by mail?")
                 : root.naming ? Lang.t("Thêm passkey", "Add a passkey")
                 : root.kind == StepChange.remove-passkey ? Lang.t("Xóa passkey " + State.changing-passkey.name + "?", "Remove passkey " + State.changing-passkey.name + "?")
+                : root.kind == StepChange.stay-open ? Lang.t("Giữ kho luôn mở?", "Keep the vault open?")
                 : Lang.t("Tạo mã dự phòng mới", "Make new backup codes");
             subtitle: State.in-browser ? Lang.t("Tạo passkey ở trang vừa mở, rồi quay lại đây.", "Create the passkey on the page that opened, and come back here.")
                 : root.scanning ? Lang.t("Quét mã bằng app xác thực trên điện thoại. Đừng chỉ lưu trong Home Vault, vì cần mã này để vào Home Vault.", "Scan it with an app on your phone. Do not keep it only in Home Vault, because it is what lets you into Home Vault.")
                 : root.kind == StepChange.add-mail ? Lang.t("Khi đăng nhập thiết bị mới, mã sẽ gửi tới " + State.mail + ".", "New devices will need a code that is sent to " + State.mail + ".")
                 : root.naming ? Lang.t("Dùng khóa bảo mật, điện thoại hoặc Windows Hello.", "With a security key, a phone or Windows Hello.")
                 : root.kind == StepChange.new-codes ? Lang.t("Các mã cũ sẽ không dùng được nữa.", "The old ones stop working.")
+                : root.kind == StepChange.stay-open ? Lang.t("Ai dùng được tài khoản Windows này sẽ mở được kho, kể cả sau khi khởi động lại. Chỉ bật trên máy riêng của bạn.", "Whoever can use this Windows account can open the vault, also after a restart. Only for a computer of your own.")
                 : Lang.t("Nhập mật khẩu chính để xác nhận.", "Type the master password to confirm.");
         }
         if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
@@ -253,7 +256,7 @@ component StepDialog inherits Veil {
             MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.leave-browser(); State.changing = StepChange.none; } }
             if !State.in-browser: MaterialButton {
                 text: root.naming ? Lang.t("Tiếp tục", "Continue")
-                    : root.scanning || root.kind == StepChange.add-mail ? Lang.t("Bật", "Turn on")
+                    : root.scanning || root.kind == StepChange.add-mail || root.kind == StepChange.stay-open ? Lang.t("Bật", "Turn on")
                     : root.kind == StepChange.new-codes ? Lang.t("Tạo mã", "Make codes")
                     : root.kind == StepChange.remove-passkey ? Lang.t("Xóa", "Remove")
                     : Lang.t("Tắt", "Turn off");
