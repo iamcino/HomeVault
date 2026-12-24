@@ -4,7 +4,7 @@ use std::{
     cell::Cell,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -27,9 +27,25 @@ pub static BACKGROUND: AtomicBool = AtomicBool::new(false);
 /// In the order that the form offers them.
 const RULES: [Rule; 5] = [Rule::Site, Rule::Host, Rule::Path, Rule::Exact, Rule::Never];
 
+/// Shows the window. Its first picture is painted while it is still hidden,
+/// and Windows may throw that one away on some graphics cards. Then there
+/// would be a window with nothing in it, so it is painted again.
+pub fn appear(ui: &AppWindow) -> Result<(), slint::PlatformError> {
+    ui.show()?;
+    for wait in [50, 250, 1000] {
+        let window = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(wait), move || {
+            if let Some(ui) = window.upgrade() {
+                ui.window().request_redraw();
+            }
+        });
+    }
+    Ok(())
+}
+
 fn front(ui: &AppWindow) {
     // Trouble with the screen shows itself.
-    let _ = ui.show();
+    let _ = appear(ui);
     cino_ui::window::bring_to_front(ui.window());
 }
 

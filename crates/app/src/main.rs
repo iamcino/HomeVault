@@ -112,7 +112,7 @@ fn main() -> Result<()> {
         },
     );
     if !BACKGROUND.load(Ordering::Relaxed) {
-        ui.show()?;
+        appear(&ui)?;
     }
     Ok(slint::run_event_loop_until_quit()?)
 }
