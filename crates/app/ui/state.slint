@@ -10,9 +10,36 @@ export enum LoginWay { app, mail, backup }
 export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes }
 
 export struct Words { vi: string, en: string }
-export struct ItemRow { id: string, name: string, about: string, initial: string }
-export struct FieldRow { key: string, label: Words, value: string, secret: bool }
-export struct ShareRow { agent: string, name: string, how: Sharing, browser: bool }
+export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool }
+// Something the app can do, found by its name.
+export struct ActionRow { id: string, name: Words }
+export struct FieldRow { key: string, label: Words, value: string, secret: bool, filled: bool, own: bool }
+export struct CodeRow { code: string, used: string }
+export struct ShareRow { agent: string, name: string, how: Sharing, browser: bool, lasts: Words, last: Words }
+export struct HouseRow {
+    id: string,
+    name: string,
+    about: string,
+    style: int,
+    seed: int,
+    grown: int,
+    lit: bool,
+    ajar: bool,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    agents: int,
+    away: bool,
+    chosen: bool,
+    weak: bool,
+}
+export struct TreeRow { kind: int, x: length, y: length, size: float }
+export struct SignRow { name: Words, x: length }
+export struct StreetRow { id: string, name: Words, count: int, on: bool }
+// An agent beside the town. `app` is the AI on this computer that it is.
+export struct GuestRow { id: string, name: string, count: int, app: string, title: string }
+export struct LentRow { item: string, name: string, lasts: Words }
 export struct AgentRow { id: string, name: string, items: string }
 // An AI on this computer, and who it is in the vault.
 export struct AppRow { id: string, title: string, connected: bool, agent: AgentRow }
@@ -101,13 +128,41 @@ export global State {
     in-out property <int> lock-after;
     in property <int> total;
     in property <[ItemRow]> items;
+    // Where the chosen one is among them, -1 when it is not.
+    in property <int> at: -1;
+    in property <[ActionRow]> actions;
     in-out property <bool> has-detail;
     in property <ItemRow> detail;
+    // The house of the chosen item is open.
+    in-out property <bool> inside;
+    in property <int> style;
+    in property <int> seed;
+    in property <FieldRow> first;
+    in property <FieldRow> safe;
     in property <[FieldRow]> fields;
+    in property <[CodeRow]> codes;
+    in property <bool> codes-seen;
+    in property <int> codes-left;
+    // From 0, weak, to 2. -1 without a password.
+    in property <int> strength: -1;
+    in property <string> twins;
+    in property <bool> has-site;
+    in property <int> guests-inside;
+    // Where its street is among them.
+    in-out property <int> street-at;
+    // The value that is being changed in its place.
+    in-out property <string> editing;
+    in-out property <string> editing-text;
+    // Counts how often something to type in went away, and the keyboard with it.
+    in-out property <int> let-go;
+    in property <[GuestRow]> guests;
+    // What the agent that was chosen may use.
+    in property <[LentRow]> lent;
     in property <[ShareRow]> shares;
     in property <string> passkeys;
     in-out property <bool> has-code;
     in property <string> code;
+    in property <string> code-shown;
     in property <int> code-seconds;
     in property <int> code-period: 30;
     in property <[AppRow]> apps;
@@ -136,6 +191,8 @@ export global State {
     in-out property <string> error;
     in-out property <string> toast;
     in-out property <bool> toast-shown;
+    // The field that a key just copied, for its row to show it.
+    in-out property <string> flash;
     in-out property <string> recovery;
     in-out property <string> ticket;
     in-out property <string> ticket-agent;
@@ -163,6 +220,8 @@ export global State {
     callback backup();
     callback restore();
     callback pick-material(kind: int);
+    // The look of the season can be chosen now.
+    in property <bool> season;
     callback connect-cloud(id: string);
     callback disconnect-cloud();
     callback sync-now();
@@ -185,11 +244,28 @@ export global State {
     callback touch();
     callback refresh();
     callback search(query: string);
+    callback step(by: int);
+    callback new-password();
     callback select(id: string);
     callback copy(key: string);
     callback copy-text(text: string);
     callback reveal(key: string);
     callback edit(new: bool);
+    callback edit-value(key: string);
+    callback set-value(key: string, value: string);
+    callback add-hidden(name: string, value: string);
+    callback use-code(at: int);
+    callback open-site();
+    pure callback codes-in(text: string) -> int;
+    pure callback strength-of(password: string) -> int;
+    // "all", "street" or "agent".
+    callback go(place: string, id: string);
+    callback add-street(name: string);
+    callback rename-street(id: string, name: string);
+    callback remove-street(id: string);
+    callback move-to(item: string, street: int);
+    callback take-back(agent: string, item: string);
+    callback take-all-back(agent: string);
     callback generate();
     callback add-address();
     callback save(draft: Draft);
@@ -204,4 +280,56 @@ export global State {
     callback pair-browser(password: string);
     callback forget-browser(id: string);
     callback stop(agent: string, item: string);
+}
+
+// The town as Rust built it, and the pictures it is made of.
+export global Town {
+    in property <length> width: 1100px;
+    in property <[HouseRow]> far;
+    in property <[HouseRow]> middle;
+    in property <[HouseRow]> front;
+    in property <[TreeRow]> trees-far;
+    in property <[TreeRow]> trees-middle;
+    in property <[TreeRow]> trees-front;
+    in property <[SignRow]> signs;
+    in property <string> threads;
+    // What to look at.
+    in property <bool> focused;
+    in property <length> focus-x;
+    in property <length> focus-y;
+    in property <length> focus-width: 1px;
+    in property <length> focus-height: 1px;
+    // The middle of the chosen house, and how high it is.
+    in property <length> here-x;
+    in property <length> here-y;
+    in property <length> here-height: 100px;
+    in property <[StreetRow]> streets;
+    in property <[string]> street-names-vi;
+    in property <[string]> street-names-en;
+    // Only a street or what one agent may use is shown.
+    in property <bool> somewhere;
+    in property <GuestRow> guest;
+
+    // A house on its way to another street.
+    in-out property <string> dragged;
+    in-out property <string> drag-name;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+    in-out property <int> over: -1;
+    public function drop() {
+        if (self.dragged != "" && self.over >= 0) { State.move-to(self.dragged, self.over); }
+        self.dragged = "";
+        self.over = -1;
+    }
+
+    // `large` is how many pixels a point has.
+    pure callback house(kind: int, dark: bool, style: int, seed: int, grown: int, lit: bool, ajar: bool, large: float) -> image;
+    pure callback hill(kind: int, dark: bool, at: int, width: length) -> image;
+    pure callback tree(kind: int, dark: bool, which: int, large: float) -> image;
+    pure callback disc(kind: int, dark: bool, large: float) -> image;
+    pure callback section(kind: int, dark: bool, style: int, seed: int, large: float) -> image;
+    pure callback logo(kind: int, dark: bool, size: length, large: float) -> image;
+    // For the bar of Windows. It follows the season, not the material.
+    in property <image> icon: @image-url("logo.svg");
+    pure callback door(kind: int, dark: bool, large: float) -> image;
 }

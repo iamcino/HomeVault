@@ -116,7 +116,10 @@ export component Welcome {
 
     // The scene gets what the form leaves free.
     property <length> free: root.height - form.preferred-height - 3 * Theme.sp-6;
-    property <length> foot: root.free < 72px ? 0px : min(220px, root.free * 0.7);
+    property <length> room: root.free < 72px ? 0px : min(220px, root.free * 0.7);
+    // A wide, low strip of the pond cuts through the flying swan (Cino UI
+    // 0.16.1). There the glaze gets its band of waves instead.
+    property <length> foot: Material.porcelain && root.width > root.room * 3.7 ? min(96px, root.room) : root.room;
     MaterialGround { x: 0; y: 0; width: root.width; height: root.height; foot: root.foot; }
     form := VerticalLayout {
         width: 100%;

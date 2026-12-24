@@ -1,0 +1,235 @@
+// The menu beside the town: the person's own streets, and what each agent may
+// use.
+
+import {
+    Theme, Lang, FocusRing, InputModality, Motion, Material, MaterialButton,
+} from "@cino-ui";
+import { State, Town, StreetRow, GuestRow, LentRow } from "state.slint";
+import { Glyphs, GlyphData } from "glyphs.slint";
+import { Glyph, Touch } from "touch.slint";
+import { Word, Typed } from "words.slint";
+
+component Way {
+    in property <string> text;
+    in property <string> label: root.text;
+    in property <string> count;
+    in property <bool> on;
+    // A house is held over it.
+    in property <bool> over;
+    in property <bool> has-icon;
+    in property <GlyphData> icon;
+    in property <color> ink: Material.ink;
+    callback clicked();
+    height: 36px + Theme.line-grow;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.count;
+    accessible-item-selected: root.on;
+    accessible-action-default => { root.act(); }
+    function act() { Material.touched(4); root.clicked(); }
+    face := Touch {
+        width: 100%;
+        height: 100%;
+        on: root.on;
+        warm: area.has-hover;
+        down: area.pressed;
+        touch-x: area.pressed-x;
+        touch-y: area.pressed-y;
+        seed: 11;
+        radius: Material.r-key;
+    }
+    if root.over: Rectangle { border-radius: Material.r-key; border-width: 2px; border-color: Material.words; background: Material.words.with-alpha(0.14); }
+    HorizontalLayout {
+        y: 0;
+        height: root.height;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        if root.has-icon: VerticalLayout { alignment: center; Glyph { size: 18px; icon: root.icon; ink: Material.on-fill.mix(Material.words, face.legend); heat: area.has-hover ? 1 : 0; } }
+        Text { text: root.text; horizontal-stretch: 1; min-width: 30px; overflow: elide; vertical-alignment: center; font-size: Theme.fs-body; font-weight: 500; color: Material.on-fill.mix(root.ink, face.legend); }
+        if root.count != "": Text { text: root.count; vertical-alignment: center; font-size: Theme.fs-sub; color: face.ink2; }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
+}
+
+component Head inherits HorizontalLayout {
+    in property <string> text;
+    height: 24px + Theme.line-grow;
+    padding-left: 12px;
+    Text { text: root.text; vertical-alignment: center; font-size: Theme.fs-sub; color: Material.ink2; }
+}
+
+// Asks once more, in the place of what was pressed.
+component Sure inherits VerticalLayout {
+    in property <string> text;
+    in property <string> yes;
+    callback agreed();
+    callback left();
+    padding-left: 12px;
+    spacing: 2px;
+    Text { text: root.text; wrap: word-wrap; font-size: 13px; color: Material.ink; }
+    HorizontalLayout {
+        alignment: start;
+        Word { text: root.yes; main: true; enabled: !State.busy; clicked => { root.agreed(); } }
+        Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.left(); } }
+    }
+}
+
+component Naming inherits VerticalLayout {
+    in-out property <string> text;
+    callback saved();
+    callback left();
+    padding-left: 8px;
+    spacing: 2px;
+    Typed {
+        label: Lang.t("Tên phố", "Name of the street");
+        placeholder: self.label;
+        text <=> root.text;
+        accepted => { root.saved(); }
+        left => { root.left(); }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Word { text: Lang.t("Lưu", "Save"); label: Lang.t("Lưu phố", "Save street"); main: true; enabled: root.text != ""; clicked => { root.saved(); } }
+        Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.left(); } }
+    }
+}
+
+// 0 nothing, 1 a new street, 2 another name, 3 removing one, 4 taking
+// everything back from an agent.
+component Streets inherits VerticalLayout {
+    callback went();
+    callback manage();
+    property <int> doing;
+    property <string> name;
+    function leave() { root.doing = 0; root.name = ""; State.let-go += 1; }
+    spacing: 2px;
+    alignment: start;
+    Head { text: Lang.t("Phố", "Streets"); }
+    Way {
+        text: Lang.t("Cả khu phố", "The whole town");
+        count: State.total;
+        on: !Town.somewhere;
+        clicked => { root.leave(); State.go("all", ""); root.went(); }
+    }
+    for street[at] in Town.streets: VerticalLayout {
+        way := Way {
+            property <bool> hit: Town.dragged != "" && Town.drag-x >= self.absolute-position.x && Town.drag-x < self.absolute-position.x + self.width
+                && Town.drag-y >= self.absolute-position.y && Town.drag-y < self.absolute-position.y + self.height;
+            changed hit => { if (self.hit) { Town.over = at; } else if (Town.over == at) { Town.over = -1; } }
+            text: Lang.t(street.name.vi, street.name.en);
+            count: street.count;
+            on: street.on;
+            over: self.hit;
+            clicked => { root.leave(); State.go("street", street.id); root.went(); }
+        }
+        if street.on && street.id != "" && root.doing != 2 && root.doing != 3: HorizontalLayout {
+            padding-left: 4px;
+            alignment: start;
+            Word { text: Lang.t("Đổi tên", "Rename"); label: Lang.t("Đổi tên phố", "Rename street"); clicked => { root.name = street.name.vi; root.doing = 2; } }
+            Word { text: Lang.t("Xóa phố", "Remove street"); danger: true; clicked => { root.doing = 3; } }
+        }
+        if street.on && root.doing == 2: Naming { text <=> root.name; saved => { State.rename-street(street.id, root.name); root.leave(); } left => { root.leave(); } }
+        if street.on && root.doing == 3: Sure {
+            text: street.count > 0 ? Lang.t(street.count + " nhà vẫn còn, chỉ là chưa có phố.", "Its " + street.count + " houses stay, only without a street.") : Lang.t("Phố này trống.", "This street is empty.");
+            yes: Lang.t("Xóa phố", "Remove street");
+            agreed => { root.leave(); State.remove-street(street.id); }
+            left => { root.leave(); }
+        }
+    }
+    if root.doing != 1: Way { text: Lang.t("Thêm phố", "Add a street"); has-icon: true; icon: Glyphs.add; ink: Material.words; clicked => { root.name = ""; root.doing = 1; } }
+    if root.doing == 1: Naming { text <=> root.name; saved => { State.add-street(root.name); root.leave(); } left => { root.leave(); } }
+    if State.guests.length > 0: Rectangle { height: 14px; }
+    if State.guests.length > 0: Head { text: "Agent"; }
+    for guest in State.guests: Way {
+        text: guest.name;
+        label: Lang.t(guest.name + " dùng được gì", "What " + guest.name + " may use");
+        count: guest.count;
+        has-icon: true;
+        icon: Glyphs.agent;
+        clicked => { root.leave(); State.go("agent", guest.id); }
+    }
+    Way { text: State.guests.length > 0 ? Lang.t("Quản lý agent", "Manage agents") : Lang.t("Kết nối agent", "Connect an agent"); has-icon: true; icon: State.guests.length > 0 ? Glyphs.settings : Glyphs.agent; ink: Material.words; clicked => { root.manage(); } }
+}
+
+// One agent: everything it may use, to take back one by one or all at once.
+component Visitor inherits VerticalLayout {
+    in property <GuestRow> guest;
+    callback enter(string);
+    callback remove(GuestRow);
+    property <bool> sure;
+    spacing: 4px;
+    alignment: start;
+    Way { text: Lang.t("Tất cả phố", "All streets"); has-icon: true; icon: Glyphs.back; clicked => { State.go("all", ""); } }
+    HorizontalLayout { padding-left: 12px; Text { text: root.guest.name; wrap: word-wrap; font-size: Theme.fs-page; font-weight: 600; color: Material.ink; } }
+    HorizontalLayout { padding-left: 12px; Text {
+        text: root.guest.count == 0 ? Lang.t("Chưa dùng được mục nào", "May not use anything yet") : Lang.t("Đang dùng được " + root.guest.count + " mục", "May use " + root.guest.count + (root.guest.count == 1 ? " item" : " items"));
+        wrap: word-wrap;
+        font-size: 13px;
+        color: Material.ink2;
+    } }
+    for one in State.lent: VerticalLayout {
+        padding-left: 12px;
+        HorizontalLayout {
+            spacing: 4px;
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 60px;
+                accessible-role: button;
+                accessible-label: Lang.t("Vào nhà " + one.name, "Enter " + one.name);
+                accessible-action-default => { root.enter(one.item); }
+                Rectangle { x: -6px; width: parent.width + 6px; border-radius: 6px; background: Material.words.with-alpha(into.has-hover ? 0.12 : 0); }
+                VerticalLayout {
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    Text { text: one.name; overflow: elide; font-size: Theme.fs-body; font-weight: 500; color: Material.ink; }
+                    Text { text: Lang.t(one.lasts.vi, one.lasts.en); overflow: elide; font-size: 12.5px; color: Material.ink2; }
+                }
+                into := TouchArea { mouse-cursor: pointer; clicked => { root.enter(one.item); } }
+            }
+            VerticalLayout { alignment: center; Word { text: Lang.t("Thu hồi", "Take back"); label: self.text + " " + one.name; enabled: !State.busy; clicked => { State.busy = true; State.take-back(root.guest.id, one.item); } } }
+        }
+        Rectangle { height: 1px; background: Material.ink.with-alpha(0.14); }
+    }
+    Rectangle { height: 6px; }
+    if State.lent.length > 0 && !root.sure: HorizontalLayout { padding-left: 4px; alignment: start; Word { text: Lang.t("Thu hồi hết", "Take all back"); clicked => { root.sure = true; } } }
+    if root.sure: Sure {
+        text: Lang.t("Thu hồi cả " + root.guest.count + " mục?", "Take back all " + root.guest.count + "?");
+        yes: Lang.t("Thu hồi hết", "Take all back");
+        agreed => { root.sure = false; State.busy = true; State.take-all-back(root.guest.id); }
+        left => { root.sure = false; }
+    }
+    HorizontalLayout { padding-left: 4px; alignment: start; Word { text: Lang.t("Xóa agent này", "Remove this agent"); danger: true; clicked => { root.remove(root.guest); } } }
+}
+
+export component Side {
+    // The window gives the size, so that it can decide what fits.
+    preferred-height: 100%;
+    min-height: 0px;
+    callback enter(string);
+    callback remove(GuestRow);
+    callback went();
+    callback manage();
+    accessible-role: groupbox;
+    accessible-label: Lang.t("Phố và agent", "Streets and agents");
+    all := Flickable {
+        content-width: self.width;
+        content-height: max(self.height, inside.preferred-height);
+        inside := VerticalLayout {
+            width: all.width;
+            padding: 8px;
+            padding-bottom: 16px;
+            alignment: start;
+            if Town.guest.id == "": Streets { went => { root.went(); } manage => { root.manage(); } }
+            if Town.guest.id != "": Visitor { guest: Town.guest; enter(id) => { root.enter(id); } remove(one) => { root.remove(one); } }
+        }
+    }
+}

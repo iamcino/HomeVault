@@ -5,8 +5,8 @@ use std::{
     thread,
 };
 
-use vault_client::Session;
-use vault_core::{code::Code, item::Item};
+use vault_client::{streets, Session};
+use vault_core::{code::Code, item::Item, own::Street};
 use vault_server::local::Local;
 
 use super::*;
@@ -148,6 +148,41 @@ impl Device {
         all.sort();
         all
     }
+}
+
+#[test]
+fn streets_and_recovery_codes_reach_the_other_device() {
+    let mut cloud = Shelf::default();
+    let (mut one, _) = Device::first();
+    one.add("GitHub");
+    let street = Street {
+        id: uuid::Uuid::from_u128(4),
+        name: "Work".into(),
+        style: 1,
+    };
+    streets::save(&one.vault, vec![street.clone()]).unwrap();
+    let mut entry = one.vault.items().unwrap().remove(0);
+    entry.item.own.set_codes("aaaa-1111 bbbb-2222", 5);
+    streets::put(&one.vault, &mut entry, Some(street.id)).unwrap();
+    one.sync(&mut cloud).unwrap();
+
+    let mut two = Device::joins(&mut cloud);
+    two.sync(&mut cloud).unwrap();
+    let there = |device: &Device| {
+        let all = device.vault.sealed_items().unwrap();
+        streets::of(&device.vault, &all).unwrap()
+    };
+    assert_eq!(there(&two), std::slice::from_ref(&street));
+    // The list of streets is no item of its own.
+    let mut entry = two.vault.items().unwrap();
+    assert_eq!(entry.len(), 1);
+    let own = &mut entry[0].item.own;
+    assert_eq!((own.street, own.codes.len()), (Some(street.id), 2));
+
+    streets::save(&two.vault, Vec::new()).unwrap();
+    two.sync(&mut cloud).unwrap();
+    assert!(one.sync(&mut cloud).unwrap().changed);
+    assert_eq!(there(&one), []);
 }
 
 #[test]

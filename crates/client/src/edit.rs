@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use vault_core::{
     item::{Item, Kind, Login, Rule},
+    own::Own,
     totp::Totp,
 };
 
@@ -78,6 +79,41 @@ impl Field {
         (!value.is_empty()).then_some(value)
     }
 
+    /// Puts another value in the place of the old one. Of the addresses only
+    /// the text is taken, a line for each, and their rules stay.
+    pub fn set(self, item: &mut Item, value: &str) -> Result<()> {
+        let no = |why: &str| Err(Error::Invalid(why.into()));
+        let line = value.trim();
+        match (self, &mut item.kind) {
+            (Field::Url, _) => {
+                item.urls.clear();
+                for url in value.lines().map(str::trim) {
+                    if !url.is_empty() && item.urls.iter().all(|one| one != url) {
+                        item.urls.push(url.into());
+                    }
+                }
+                let urls = &item.urls;
+                item.rules.retain(|url, _| urls.contains(url));
+            }
+            (Field::Notes, _) => item.notes = value.trim_end().into(),
+            (Field::Username, Kind::Login(login)) => login.username = line.into(),
+            (Field::Password, Kind::Login(login)) => login.password = value.to_owned().into(),
+            (Field::Totp, Kind::Login(login)) => {
+                if !line.is_empty() && Totp::parse(line).is_err() {
+                    return no("this is not a one-time code setup");
+                }
+                login.totp = line.to_owned().into();
+            }
+            (Field::Holder, Kind::Card(card)) => card.holder = line.into(),
+            (Field::Number, Kind::Card(card)) => card.number = line.to_owned().into(),
+            (Field::ExpiryMonth, Kind::Card(card)) => card.expiry_month = line.into(),
+            (Field::ExpiryYear, Kind::Card(card)) => card.expiry_year = line.into(),
+            (Field::Code, Kind::Card(card)) => card.code = line.to_owned().into(),
+            _ => return no("the item has no such field"),
+        }
+        Ok(())
+    }
+
     pub fn filled(item: &Item) -> Vec<Field> {
         Self::ALL
             .into_iter()
@@ -98,6 +134,8 @@ pub struct Draft {
     pub totp: String,
     pub addresses: Vec<Address>,
     pub notes: String,
+    /// None leaves it as it is, for forms that do not show it.
+    pub own: Option<Own>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -115,6 +153,7 @@ impl Draft {
             name: item.name.clone(),
             addresses: addresses(item),
             notes: item.notes.clone(),
+            own: Some(item.own.clone()),
             ..Self::default()
         };
         if let Kind::Login(login) = &item.kind {
@@ -162,6 +201,9 @@ impl Draft {
         let draft = self;
         item.name = draft.name.trim().into();
         item.notes = draft.notes;
+        if let Some(own) = draft.own {
+            item.own = own;
+        }
         item.urls.clear();
         item.rules.clear();
         for Address { url, rule } in draft.addresses {

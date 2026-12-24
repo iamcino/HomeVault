@@ -11,9 +11,12 @@ pub mod generator;
 pub mod item;
 pub mod keys;
 pub mod link;
+pub mod own;
 pub mod passkey;
+pub mod recovery;
 pub mod seal;
 pub mod share;
+pub mod strength;
 pub mod totp;
 
 pub use error::{Error, Result};

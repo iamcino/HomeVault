@@ -1,0 +1,189 @@
+// The window opens on one line to type in. The town goes to what it finds.
+
+import {
+    Theme, Lang, InputModality, Motion, Material, MaterialSurface, MaterialPart, MaterialRule,
+} from "@cino-ui";
+import { State, ActionRow } from "state.slint";
+import { Glyphs } from "glyphs.slint";
+import { Glyph, GlyphButton, Touch, Hint } from "touch.slint";
+import { Word } from "words.slint";
+
+export component Finder {
+    in property <bool> narrow;
+    callback typed();
+    // Enter, for whatever is chosen.
+    callback go();
+    // Ctrl and Enter: into the house.
+    callback enter();
+    out property <bool> has-focus: input.has-focus;
+    out property <string> text: input.text;
+    public function take-focus() { input.focus(); }
+    // The search was given up somewhere else.
+    public function forget() { input.text = ""; }
+    public function clear() { if (input.text != "") { input.text = ""; State.search(""); } }
+    height: 48px + Theme.line-grow;
+    horizontal-stretch: 1;
+    MaterialSurface {
+        width: 100%;
+        height: 100%;
+        part: MaterialPart.well;
+        radius: Material.r-key;
+        seed: 8;
+    }
+    // In ink a well has no edge. The brush draws one line under the words.
+    if Material.ink-kind: MaterialRule { x: 0; y: parent.height - 4px; width: parent.width; seed: 5; }
+    if !Material.ink-kind: Rectangle {
+        border-radius: Material.r-key;
+        border-width: input.has-focus ? 1.5px : 1px;
+        border-color: input.has-focus ? Material.words : Material.ink.with-alpha(0.18);
+        animate border-color { duration: Motion.fast; }
+    }
+    Glyph {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        size: 22px;
+        icon: Glyphs.search;
+        ink: input.has-focus ? Material.words : Material.ink2;
+        heat: input.has-focus ? 1 : 0;
+        animate heat { duration: Motion.base; }
+    }
+    if input.text == "": Text {
+        x: 48px;
+        width: max(0px, parent.width - 60px);
+        height: 100%;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.narrow ? Lang.t("Tìm", "Search") : State.total == 0 ? Lang.t("Tìm mục hoặc việc cần làm", "Search items and things to do")
+            : Lang.t("Tìm trong " + State.total + " mục, hoặc việc cần làm", "Search " + State.total + " items, or something to do");
+        font-size: Theme.fs-heading;
+        color: Material.ink2;
+    }
+    input := TextInput {
+        x: 48px;
+        width: max(0px, parent.width - 60px - (self.text == "" ? 0px : 36px));
+        height: 100%;
+        vertical-alignment: center;
+        single-line: true;
+        font-size: Theme.fs-title;
+        font-weight: 500;
+        color: Material.ink;
+        selection-background-color: Material.fill.with-alpha(0.3);
+        selection-foreground-color: Material.ink;
+        accessible-role: text-input;
+        accessible-label: Lang.t("Tìm trong kho", "Search the vault");
+        accessible-value: self.text;
+        accessible-action-set-value(text) => { self.text = text; root.typed(); State.search(text); }
+        edited => { root.typed(); State.search(self.text); }
+        accepted => { root.go(); }
+        key-pressed(event) => {
+            if (event.text == Key.Return && event.modifiers.control) { root.enter(); return accept; }
+            if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                root.typed();
+                State.step(event.text == Key.DownArrow ? 1 : -1);
+                return accept;
+            }
+            if (event.text == Key.Escape && self.text != "") {
+                root.clear();
+                return accept;
+            }
+            if (event.text == Key.Tab) { InputModality.tab(); }
+            reject
+        }
+    }
+    if input.text != "": GlyphButton {
+        x: parent.width - self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        size: 32px;
+        icon: Glyphs.close;
+        label: Lang.t("Xóa ô tìm", "Clear the search");
+        clicked => { root.clear(); input.focus(); }
+    }
+}
+
+// Something to do, found by its name.
+component Deed {
+    in property <ActionRow> action;
+    in property <bool> first;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: Lang.t(root.action.name.vi, root.action.name.en);
+    accessible-action-default => { root.clicked(); }
+    height: 44px + Theme.line-grow;
+    face := Touch {
+        x: 8px;
+        y: 2px;
+        width: root.width - 16px;
+        height: root.height - 4px;
+        on: root.first;
+        warm: area.has-hover;
+        down: area.pressed;
+        touch-x: area.pressed-x - 8px;
+        touch-y: area.pressed-y - 2px;
+        seed: 13;
+        radius: Material.r-key;
+    }
+    HorizontalLayout {
+        y: 0;
+        height: root.height;
+        padding-left: Theme.sp-4 + 8px;
+        padding-right: Theme.sp-4;
+        spacing: Theme.sp-4;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                icon: root.action.id == "add" ? Glyphs.add : root.action.id == "password" ? Glyphs.generate : root.action.id == "agents" ? Glyphs.agent
+                    : root.action.id == "settings" ? Glyphs.settings : Glyphs.lock;
+                ink: face.ink;
+                heat: area.has-hover ? 1 : 0;
+            }
+        }
+        Text { text: Lang.t(root.action.name.vi, root.action.name.en); vertical-alignment: center; horizontal-stretch: 1; overflow: elide; font-size: Theme.fs-body; font-weight: 500; color: face.ink; }
+        if root.first: VerticalLayout { alignment: center; Hint { text: "Enter"; ink: face.ink; } }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// What the search says: what Enter does with what was found, and other things
+// to do.
+export component Answers {
+    callback do(action: string);
+    callback copy();
+    callback enter();
+    property <bool> found: State.has-detail && State.items.length > 0;
+    preferred-height: all.preferred-height;
+    MaterialSurface { width: 100%; height: 100%; seed: 6; }
+    all := VerticalLayout {
+        width: 100%;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        if root.found: HorizontalLayout {
+            padding: 4px;
+            padding-left: Theme.sp-4;
+            padding-right: Theme.sp-3;
+            spacing: Theme.sp-2;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: State.detail.name; overflow: elide; min-width: 40px; font-size: Theme.fs-heading; font-weight: 600; color: Material.ink; }
+                Text {
+                    text: State.items.length == 1 ? State.detail.about : Lang.t(State.items.length + " nhà khớp, phím ↑ ↓ để chọn", State.items.length + " houses match, ↑ ↓ to choose");
+                    visible: self.text != "";
+                    overflow: elide;
+                    min-width: 40px;
+                    font-size: Theme.fs-sub;
+                    color: Material.ink2;
+                }
+            }
+            VerticalLayout { alignment: center; Word { main: true; text: State.detail.has-password ? Lang.t("Sao chép mật khẩu", "Copy password") : Lang.t("Sao chép ghi chú", "Copy note"); clicked => { root.copy(); } } }
+            if root.width > 520px: VerticalLayout { alignment: center; Hint { text: "Enter"; } }
+            VerticalLayout { alignment: center; Word { text: Lang.t("Vào nhà", "Go in"); clicked => { root.enter(); } } }
+            if root.width > 520px: VerticalLayout { alignment: center; Hint { text: "Ctrl+Enter"; } }
+        }
+        if State.items.length == 0 && State.actions.length == 0: Text { height: 44px; vertical-alignment: center; horizontal-alignment: center; text: Lang.t("Không tìm thấy", "Nothing found"); font-size: Theme.fs-body; color: Material.ink2; }
+        for action[at] in State.actions: Deed {
+            action: action;
+            first: at == 0 && State.items.length == 0;
+            clicked => { root.do(action.id); }
+        }
+    }
+}

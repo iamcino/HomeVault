@@ -2,7 +2,7 @@
 // would do there.
 const act = {
   press(document, { words }) {
-    const buttons = [...document.querySelectorAll("button")];
+    const buttons = [...document.querySelectorAll("button, summary")];
     const button = buttons.find((one) => `${one.textContent} ${one.ariaLabel}`.includes(words) && !one.disabled);
     button?.click();
     return !!button;

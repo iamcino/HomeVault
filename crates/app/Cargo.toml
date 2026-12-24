@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 arboard = { version = "3", default-features = false }
-cino-ui = { version = "0.16.0", features = ["winit", "materials"] }
+cino-ui = { version = "0.16.1", features = ["winit", "materials"] }
 data-encoding = "2.11"
 dirs = "7"
 interprocess = "2.4"
@@ -29,6 +29,7 @@ vault-cli = { path = "../cli" }
 vault-client = { path = "../client" }
 vault-core = { path = "../core" }
 vault-sync = { path = "../sync" }
+vault-town = { path = "../town" }
 webbrowser = "1"
 zeroize = "1.9"
 
@@ -47,16 +48,16 @@ windows = { version = "0.62.2", features = [
 ] }
 windows-core = "0.62.2"
 windows-registry = "0.6"
-cino-ui = { version = "0.16.0", features = ["windows"] }
+cino-ui = { version = "0.16.1", features = ["windows"] }
 
 [build-dependencies]
-cino-ui = { version = "0.16.0", default-features = false }
+cino-ui = { version = "0.16.1", default-features = false }
 slint-build = "1.19.1"
 winresource = "0.1"
 
 [dev-dependencies]
 axum = "0.8"
-cino-ui = { version = "0.16.0", features = ["render"] }
+cino-ui = { version = "0.16.1", features = ["render"] }
 i-slint-backend-testing = "=1.19.1"
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }
 sha2 = "0.11"

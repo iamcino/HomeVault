@@ -5,7 +5,7 @@
 // that screen readers and agents that work in a browser can use it as well.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
+  const { text, make, icon, logo, wear, ask, trouble } = globalThis.homeVault;
   /** Null until the extension said it. */
   let paired = null;
 
@@ -112,50 +112,73 @@
 
   // --- the list ---------------------------------------------------------------
 
+  // The colours of the materials, without their pictures: a page could tell
+  // from those that Home Vault is here.
   const STYLE = `
     :host { all: initial !important; }
     * { box-sizing: border-box; }
     .all {
-      --card: #ffffff; --label: #1b1b1b; --quiet: #5f5f5f; --line: rgb(0 0 0 / .12); --hover: rgb(0 0 0 / .05);
-      --fill: #004ed0; --on-fill: #ffffff; --shadow: rgb(0 0 0 / .2); --ring: #000000;
-      color-scheme: light; color: var(--label);
-      font: 400 14px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      --card: linear-gradient(#ffffff, #f6f9fe); --ink: #101a2b; --ink2: #4c5a70; --words: #1650b8; --line: rgb(22 80 184 / .16);
+      --fill: #1650b8; --on-fill: #ffffff; --shadow: rgb(30 60 120 / .22); --edge: inset 0 1px 0 #fff, inset 0 -2px 3px rgb(90 130 200 / .22);
+      --r: 16px; --r2: 10px; --time: .19s; --run: ease-out;
+      color-scheme: light; color: var(--ink); font: 400 14px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     }
+    .glass { --card: linear-gradient(160deg, #ffffff, #f1f1fd); --ink: #0e1626; --ink2: #2b3547; --words: #0a50c4; --line: rgb(20 40 90 / .14);
+      --fill: linear-gradient(#1f63cb, #3f7fe2); --edge: inset 0 1px 0 #fff, inset 1px 0 0 #fff, inset -1px -1px 0 rgb(120 150 220 / .3); --time: .3s; }
+    .paper { --card: #fcf6ea; --ink: #2a1c10; --ink2: #665039; --words: #a5341d; --line: rgb(90 50 16 / .2);
+      --fill: #b23a22; --on-fill: #fffaf0; --shadow: rgb(90 50 16 / .35); --edge: inset 0 1px 0 #fffdf6; --r: 5px; --r2: 4px; --time: .01s; }
+    .ink { --card: #f8f8f6; --ink: #121317; --ink2: #53545a; --words: #121317; --line: rgb(18 19 23 / .3);
+      --fill: #15161a; --shadow: rgb(0 0 0 / .2); --edge: inset 0 0 0 1px rgb(18 19 23 / .55); --r: 13px 11px 14px 10px; --r2: 9px 7px 10px 8px; --time: .9s; --run: cubic-bezier(.1, .7, .2, 1); }
+    .wool { --card: #fbfaf4; --ink: #14302a; --ink2: #45605a; --words: #a3201a; --line: rgb(20 48 42 / .2);
+      --fill: #b3221a; --shadow: rgb(20 48 42 / .3); --edge: inset 0 1px 0 #fff; --r: 14px; --r2: 9px; --time: .28s; }
     @media (prefers-color-scheme: dark) {
-      .all {
-        --card: #2b2b2b; --label: #ffffff; --quiet: #c4c4c4; --line: rgb(255 255 255 / .14); --hover: rgb(255 255 255 / .07);
-        --fill: #4caeff; --on-fill: #000000; --shadow: rgb(0 0 0 / .5); --ring: #ffffff; color-scheme: dark;
-      }
+      .all { --card: linear-gradient(#1d2540, #1a213a); --ink: #eff3fa; --ink2: #a9b4c6; --words: #86b2ff; --line: rgb(134 178 255 / .2);
+        --fill: #2f62c4; --shadow: rgb(0 0 0 / .55); --edge: inset 0 1px 0 rgb(150 180 240 / .3); color-scheme: dark; }
+      .glass { --card: linear-gradient(160deg, #1b2342, #241d3c); --ink: #f4f7fd; --ink2: #dbe2ee; --words: #9fd0ff; --line: rgb(255 255 255 / .16);
+        --fill: #55adff; --on-fill: #04101f; --edge: inset 0 0 0 1px rgb(255 255 255 / .22); }
+      .paper { --card: #371b10; --ink: #f6ead6; --ink2: #c4b097; --words: #ffb878; --line: rgb(255 184 120 / .22); --fill: #f09a55; --on-fill: #2a1003; --edge: inset 0 1px 0 rgb(255 190 130 / .18); }
+      .ink { --card: #17181c; --ink: #f0f0f2; --ink2: #a9a9b0; --words: #f0f0f2; --line: rgb(240 240 242 / .3); --fill: #eeeff2; --on-fill: #0c0d10; --edge: inset 0 0 0 1px rgb(240 240 242 / .5); }
+      .wool { --card: #1b352d; --ink: #f6f3ea; --ink2: #b7ccc3; --words: #ffa294; --line: rgb(246 243 234 / .2); --fill: #b8281f; --edge: inset 0 1px 0 rgb(255 255 255 / .12); }
     }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
-    button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-    svg { width: 20px; height: 20px; fill: currentColor; flex: none; display: block; }
-    .logo .house { fill: #0a7aff; } .logo .hole { fill: #ffffff; }
-    .mark { position: fixed; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; }
-    .mark:hover { background: rgb(10 122 255 / .16); }
-    .mark svg { width: 16px; height: 16px; }
+    button:focus-visible { outline: 2px solid var(--words); outline-offset: -2px; }
+    svg { width: 20px; height: 20px; fill: currentColor; fill-rule: evenodd; flex: none; display: block; }
+    .body { opacity: .24; } .pane { opacity: .26; } .paper .body, .wool .body { opacity: .38; }
+    .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r2); background: var(--fill); color: var(--on-fill); flex: none; }
+    .logo svg { width: 15px; height: 15px; }
+    .bar .logo { width: 36px; height: 36px; } .bar .logo svg { width: 24px; height: 24px; }
+    .mark { position: fixed; width: 24px; height: 24px; display: grid; place-items: center; transition: scale .12s; }
+    .mark:hover { scale: 1.12; } .mark:active { scale: .94; }
     .card {
-      position: fixed; width: 304px; max-height: 320px; overflow: auto; padding: 4px; border-radius: 12px;
-      background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shadow);
+      position: fixed; width: 304px; max-height: 320px; overflow: auto; padding: 6px; border-radius: var(--r);
+      background: var(--card); box-shadow: var(--edge), 0 1px 2px var(--shadow), 0 10px 28px var(--shadow);
     }
-    .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 12px; border-radius: 8px; text-align: start; }
-    button.row:hover { background: var(--hover); }
+    .row { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 4px 12px; border-radius: var(--r2); text-align: start; transition: color .1s; }
+    button.row::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fill); clip-path: circle(0 at var(--x, 50%) var(--y, 50%)); }
+    button.row:hover { background: var(--line); }
+    button.row:active, .buttons button:active { color: var(--on-fill); }
+    button.row:active::before { clip-path: circle(150% at var(--x, 50%) var(--y, 50%)); transition: clip-path var(--time) var(--run); }
+    button.row:active span, button.row:active > svg { color: inherit; }
     .row > div { min-width: 0; flex: 1; }
-    .row b, .row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .row b { font-weight: 500; } .row span { font-size: 12px; color: var(--quiet); }
-    .row > svg { color: var(--quiet); }
+    .row b, .row div span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row b { font-weight: 500; } .row div span { font-size: 12px; color: var(--ink2); }
+    .row > svg { color: var(--words); }
     .bar { top: 16px; right: 16px; padding: 16px; width: 320px; }
     .bar .head { display: flex; gap: 12px; align-items: center; }
     .bar b { display: block; font-weight: 600; overflow-wrap: anywhere; }
-    .bar span { font-size: 12px; color: var(--quiet); overflow-wrap: anywhere; }
+    .bar .head div span { font-size: 12px; color: var(--ink2); overflow-wrap: anywhere; }
     .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-    .buttons button { height: 32px; min-width: 80px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); font-weight: 500; }
-    .buttons button:hover { background: var(--hover); }
-    .buttons .main, .buttons .main:hover { background: var(--fill); border-color: transparent; color: var(--on-fill); }
+    .buttons button { height: 32px; min-width: 80px; padding: 0 16px; border-radius: var(--r2); box-shadow: var(--edge), 0 1px 3px var(--shadow); font-weight: 500; }
+    .buttons button:hover { background: var(--line); }
+    .buttons button:active { background: var(--fill); }
+    .buttons .main, .buttons .main:hover { background: var(--fill); color: var(--on-fill); box-shadow: 0 1px 3px var(--shadow); }
     .status { top: 16px; right: 16px; width: auto; max-width: 320px; padding: 12px 16px; display: flex; gap: 8px; align-items: center; }
+    .status > svg { color: var(--words); }
+    @media (prefers-reduced-motion: reduce) { .all { --time: 0s; } .mark { transition: none; } }
   `;
 
   let host = null;
+  let material = "";
   let all;
   /** The field that the list is open for. */
   let openFor = null;
@@ -174,7 +197,7 @@
       host.style.setProperty(name, value, "important");
     }
     const root = host.attachShadow({ mode: "open" });
-    all = make("div", { className: "all" });
+    all = make("div", { className: `all ${material}` });
     root.append(make("style", { textContent: STYLE }), all);
   }
 
@@ -198,6 +221,10 @@
   const button = (properties, press, ...children) => {
     const made = make("button", { type: "button", ...properties }, ...children);
     // The page should not see it as a click on itself.
+    made.addEventListener("pointerdown", ({ offsetX, offsetY }) => {
+      made.style.setProperty("--x", `${offsetX}px`);
+      made.style.setProperty("--y", `${offsetY}px`);
+    });
     for (const type of ["mousedown", "pointerdown", "mouseup", "pointerup"]) {
       made.addEventListener(type, (event) => event.stopPropagation());
     }
@@ -220,7 +247,7 @@
   }
 
   let statusEnds;
-  function say(message, glyph = "checkmark") {
+  function say(message, glyph = "check") {
     raise();
     all.querySelector(".status")?.remove();
     const status = make("div", { className: "card status", role: "status" });
@@ -234,7 +261,7 @@
   async function choose(item) {
     close();
     const values = await ask({ type: "fill", id: item.id });
-    if (values.password === undefined) return say(trouble(values), "dismiss");
+    if (values.password === undefined) return say(trouble(values), "close");
     say(fill(values) ? text("filled") : text("notFilled"));
   }
 
@@ -242,7 +269,7 @@
     const { token, options } = conditional;
     close();
     const result = await ask({ type: "use-passkey", options, id: passkey.id });
-    if (!result.done) return say(trouble(result), "dismiss");
+    if (!result.done) return say(trouble(result), "close");
     conditional = null;
     answer(token, result);
   }
@@ -250,7 +277,7 @@
   async function strongPassword(fresh) {
     close();
     const { password, ...rest } = await ask({ type: "generate" });
-    if (!password) return say(trouble(rest), "dismiss");
+    if (!password) return say(trouble(rest), "close");
     for (const input of fresh) put(input, password);
     say(text("generateHint"));
   }
@@ -282,19 +309,19 @@
   function rowsFor(now, input) {
     const start = () => ask({ type: "show" });
     if (now.state === "locked") return [row("lock", text("unlock"), text("locked"), start)];
-    if (now.state === "closed") return [row("open", text("open"), text("closed"), start)];
+    if (now.state === "closed") return [row("house", text("open"), text("closed"), start)];
     if (now.state !== "open") {
-      return [row("dismiss", "Home Vault", trouble(now))];
+      return [row("close", "Home Vault", trouble(now))];
     }
     const { fresh, codes } = look();
     const forCode = codes.includes(input);
     const items = forCode ? now.items.filter((item) => item.totp) : now.items;
     const rows = forCode ? [] : now.passkeys.map((one) => row("key", one.username || one.item, text("passkey"), () => choosePasskey(one)));
     if (fresh.includes(input)) {
-      rows.push(row("flash", text("generate"), text("generateHint"), () => strongPassword(fresh)));
+      rows.push(row("generate", text("generate"), text("generateHint"), () => strongPassword(fresh)));
     }
-    rows.push(...items.map((item) => row(forCode ? "history" : "person", item.username || item.name, item.username ? item.name : text("noUser"), () => choose(item))));
-    return rows.length ? rows : [row("person", text("noneHere"), text("noneHint"))];
+    rows.push(...items.map((item) => row(forCode ? "clock" : "user", item.username || item.name, item.username ? item.name : text("noUser"), () => choose(item))));
+    return rows.length ? rows : [row("user", text("noneHere"), text("noneHint"))];
   }
 
   function place() {
@@ -357,7 +384,7 @@
       const result = await ask({ type: "answer-offer", yes });
       if (!yes) return;
       const why = trouble(result);
-      if (why) return say(why, "dismiss");
+      if (why) return say(why, "close");
       say(text("saved"));
     };
     const title = text(change ? "changeTitle" : "saveTitle", name);
@@ -395,6 +422,11 @@
       // People may pair it while the page is open.
       document.addEventListener("visibilitychange", start, { once: true });
       return;
+    }
+    const look = await ask({ type: "look" });
+    if (look.drawings) {
+      wear(look.drawings);
+      material = look.material;
     }
     if (window === window.top) {
       const { offer: found } = await ask({ type: "any-offer" });

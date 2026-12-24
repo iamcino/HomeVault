@@ -26,7 +26,7 @@ pub enum Call {
         id: Uuid,
     },
     Save {
-        draft: Draft,
+        draft: Box<Draft>,
     },
     Delete {
         id: Uuid,

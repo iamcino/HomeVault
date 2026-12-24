@@ -203,9 +203,17 @@ mod tests {
             name: "API".into(),
             ..Item::default()
         };
-        let content = item.seal(&key, place(share().item)).unwrap();
+        let content = item
+            .seal(&key, place(share().item), &VaultKey::from_bytes([7; 32]))
+            .unwrap();
         let hidden_at = place(Uuid::from_u128(4));
-        let hidden = item.seal(&ItemKey::generate().unwrap(), hidden_at).unwrap();
+        let hidden = item
+            .seal(
+                &ItemKey::generate().unwrap(),
+                hidden_at,
+                &VaultKey::from_bytes([7; 32]),
+            )
+            .unwrap();
 
         let got = agent.accept(&sealed, &owner.public(), share()).unwrap();
         assert!(Item::open(&content, &got, place(share().item)).unwrap() == item);

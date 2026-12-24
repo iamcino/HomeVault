@@ -8,13 +8,16 @@ use std::{
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use serde_json::{json, Value};
-use slint::{ComponentHandle, Model};
+use slint::{
+    platform::{Key, WindowEvent},
+    ComponentHandle, Model,
+};
 use uuid::Uuid;
 use vault_cli::{
     broker,
@@ -122,7 +125,8 @@ impl Computer for Copied {
         let key = self.0.passkey.clone();
         thread::spawn(move || match page.contains("/passkey#") {
             true => drop(browser_page(&page, &key)),
-            false => drop(fake::agree(&page)),
+            false if page.contains('?') => drop(fake::agree(&page)),
+            false => {}
         });
         Ok(())
     }
@@ -204,7 +208,7 @@ impl App {
         if let Ok(material) = std::env::var("HOME_VAULT_MATERIAL") {
             std::fs::write(home.path("material"), material).unwrap();
         }
-        show::choose_material(&ui, home.path("material"));
+        show::choose_material(&ui, home.path("material"), true);
         ui.show().unwrap();
         let computer: Rc<Fake> = Rc::default();
         computer.apps.replace(folder.join("apps"));
@@ -276,11 +280,39 @@ impl App {
         self.settle();
     }
 
+    /// Opens this sheet of the settings, if it is not open yet.
+    fn sheet(&mut self, name: &str) {
+        if self.button(name).accessible_expanded() != Some(true) {
+            self.click(name);
+        }
+    }
+
     /// For what is further down than the window shows.
     fn click_below(&mut self, label: &str) {
         let window = self.ui.window();
         cino_ui::render::render(window, 1100, 1500, 1.0, Duration::ZERO).unwrap();
         self.click(label);
+    }
+
+    /// What a hand does on the keyboard, one key after the other.
+    fn keys(&mut self, keys: impl IntoIterator<Item = impl Into<slint::SharedString>>) {
+        for text in keys {
+            let text = text.into();
+            let window = self.ui.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+            self.settle();
+        }
+    }
+
+    /// Like Ctrl+U.
+    fn with_ctrl(&mut self, key: &str) {
+        let text = slint::SharedString::from(Key::Control);
+        let window = self.ui.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        self.keys([key]);
+        let window = self.ui.window();
+        window.dispatch_event(WindowEvent::KeyReleased { text });
     }
 
     /// What a program can read here, an AI that drives the computer reads too.
@@ -351,11 +383,16 @@ impl App {
         panic!("the request did not come");
     }
 
-    /// Pictures of the screens, to look at: set HOME_VAULT_SHOTS to a folder.
+    /// Pictures of the screens, to look at: set HOME_VAULT_SHOTS to a folder,
+    /// and HOME_VAULT_SHOT to the names of a few, with commas.
     fn shot(&self, name: &str) {
         let Some(folder) = std::env::var_os("HOME_VAULT_SHOTS").map(PathBuf::from) else {
             return;
         };
+        let few = std::env::var("HOME_VAULT_SHOT").unwrap_or_default();
+        if !few.is_empty() && !few.split(',').any(|one| one == name) {
+            return;
+        }
         // It is about the step before.
         self.state().set_toast_shown(false);
         let mut sizes = vec![(name.to_owned(), 1100, 700)];
@@ -365,6 +402,11 @@ impl App {
         }
         for (name, width, height) in sizes {
             for variant in cino_ui::render::VARIANTS {
+                // A few pictures show each language and each light once.
+                let is_twice = !few.is_empty() && variant.dark != variant.english;
+                if is_twice || folder.join(variant.file_name(&name)).exists() {
+                    continue;
+                }
                 self.ui.global::<Theme>().set_dark(variant.dark);
                 self.ui.global::<Lang>().set_english(variant.english);
                 let settle = Duration::from_millis(300);
@@ -419,18 +461,16 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Cancel");
     assert_eq!(app.state().get_error(), "");
     app.click("GitHub");
-    let password = |app: &App| {
-        let fields = app.state().get_fields();
-        let field = fields.iter().find(|one| one.key == "password");
-        field.unwrap().value.to_string()
-    };
+    let password = |app: &App| app.state().get_safe().value.to_string();
     assert_eq!(password(&app), "");
-    app.click("Show");
+    app.click("Show Password");
     assert_eq!(password(&app), "s3cret-of-github");
     app.click("Copy Password");
     assert_eq!(*app.computer.copied.borrow(), "s3cret-of-github");
     assert_eq!(app.state().get_code().len(), 6);
+    app.click("Back to town");
     app.click("Cloudflare");
+    app.click("Back to town");
     app.click("GitHub");
     assert_eq!(password(&app), "", "hidden again");
 
@@ -446,6 +486,7 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Let an agent use it");
     app.click("Ask");
     assert!(app.state().get_shares().row_data(0).unwrap().how == Sharing::Ask);
     app.shot("item");
@@ -498,7 +539,7 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.shot("settings");
     app.click("Passwords");
     app.click("GitHub");
-    app.click("Show");
+    app.click("Show Password");
     app.sent.borrow_mut().push(Cmd::Lock);
     app.settle();
     assert_eq!(app.state().get_fields().row_count(), 0);
@@ -534,7 +575,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
     app.click("Connect Claude Desktop");
     assert_eq!(app.state().get_error(), "");
     let row = |app: &App| app.state().get_apps().row_data(1).unwrap();
-    assert_eq!(row(&app).agent.name, "claude-desktop");
+    assert_eq!(row(&app).agent.name, "Claude Desktop");
     assert_eq!(
         app.state().get_agents().row_count(),
         0,
@@ -543,6 +584,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
 
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
     assert_eq!(row(&app).agent.items, "GitHub");
@@ -567,7 +609,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
     app.write("Agent name", "muse");
     app.click("Add");
     app.click("Done");
-    app.click("Remove muse");
+    app.click("Remove Muse");
     app.click("Remove");
     assert_eq!(app.state().get_agents().row_count(), 0);
 }
@@ -585,6 +627,7 @@ fn what_was_typed_for_one_request_does_not_count_for_the_next() {
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
     let first = app.ask(fill(&ticket, "GitHub", "first"));
@@ -671,6 +714,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
 
     // Pairing takes the master password.
     app.click("Settings");
+    app.sheet("Browsers");
     app.click_below("Pair a browser");
     app.write("Master password", "not this one");
     app.click("Continue");
@@ -688,6 +732,17 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     let row = app.state().get_browsers().row_data(0).unwrap();
     assert_eq!(row.name, "Firefox");
     app.shot("paired");
+
+    // The extension looks like the app.
+    std::fs::write(app.home.path("material"), "2").unwrap();
+    let (answer, answers) = std::sync::mpsc::channel();
+    let asked = Asked::State;
+    app.sent
+        .borrow_mut()
+        .push(Cmd::Browser(Question { asked, answer }));
+    app.settle();
+    let state = answers.recv().unwrap();
+    assert_eq!(state, json!({ "state": "open", "material": 2 }));
 
     // Nobody else gets anything.
     let mut stranger = Browser::new(&Code::generate().unwrap().to_text());
@@ -756,6 +811,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     app.click("Unlock");
     assert_eq!(browser.ask(&mut app, hello.clone()), json!({}));
     app.click("Settings");
+    app.sheet("Browsers");
     app.click_below("Forget");
     assert_eq!(browser.send(&mut app, &hello)["error"], "unknown");
 }
@@ -921,7 +977,7 @@ fn a_person_without_a_server_keeps_the_vault_on_this_computer() {
 
     // Forgotten, and set again with the code.
     app.click("Settings");
-    app.click_below("Lock");
+    app.click("Lock the vault");
     app.shot("here-locked");
     app.click("Forgot the password");
     app.write("Recovery code", &code);
@@ -973,7 +1029,7 @@ fn a_forgotten_password_of_an_account_is_set_again() {
     assert_eq!(app.state().get_mail(), "cino@example.com");
     app.shot("mail-settings");
 
-    app.click_below("Lock");
+    app.click("Lock the vault");
     app.click("Forgot the password");
     app.shot("reset-ask");
     app.click("Mail me a code");
@@ -1056,6 +1112,7 @@ fn a_new_device_needs_a_second_step() {
     app.server = app.server.replace("127.0.0.1", "localhost");
     app.register();
     app.click("Settings");
+    app.sheet("Two-step login");
     app.shot("steps-off");
 
     // An authenticator app.
@@ -1104,6 +1161,7 @@ fn a_new_device_needs_a_second_step() {
     app.shot("steps-settings");
 
     let log_in = |app: &mut App| {
+        app.sheet("Account");
         app.click("Log out");
         app.click("Use my own server");
         let server = app.server.clone();
@@ -1142,6 +1200,7 @@ fn a_new_device_needs_a_second_step() {
 
     // Without the app, a passkey is what is left.
     app.click("Settings");
+    app.sheet("Two-step login");
     app.click("Turn off authenticator app");
     app.write("Master password", PASSWORD);
     app.click("Turn off");
@@ -1154,6 +1213,7 @@ fn a_new_device_needs_a_second_step() {
     assert_eq!(app.state().get_backup_left(), 0);
 
     // Codes by mail, once there is an address.
+    app.sheet("Account");
     app.click("Add address");
     app.write("Email", "cino@example.com");
     app.click("Send a code");
@@ -1162,6 +1222,7 @@ fn a_new_device_needs_a_second_step() {
     };
     app.write("Code from the mail", &mailed);
     app.click("Confirm");
+    app.sheet("Two-step login");
     app.click_below("Turn on codes by mail");
     app.write("Master password", PASSWORD);
     app.click("Turn on");
@@ -1199,6 +1260,7 @@ fn without_a_pin_the_app_says_what_is_missing() {
     app.click("Create vault");
     app.click("I wrote it down");
     app.click("Settings");
+    app.sheet("Security");
     app.shot("pin-settings");
     app.button("Make a PIN");
     assert!(!app.state().get_can_hello());
@@ -1209,10 +1271,21 @@ fn without_a_pin_the_app_says_what_is_missing() {
     assert!(app.all("Make a PIN").is_empty());
     assert!(app.state().get_can_hello());
 
-    app.click_below("Paper");
+    app.click("Appearance");
+    app.click("Paper");
     assert_eq!(app.ui.global::<Material>().get_kind(), 2);
     let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
     assert_eq!(kept, "2");
+
+    // The look of the season goes away with it, and the one before comes back.
+    app.click("Christmas");
+    assert_eq!(app.ui.global::<Material>().get_kind(), 4);
+    show::choose_material(&app.ui, app.home.path("material"), true);
+    assert_eq!(app.ui.global::<Material>().get_kind(), 4);
+    show::choose_material(&app.ui, app.home.path("material"), false);
+    assert_eq!(app.ui.global::<Material>().get_kind(), 2);
+    app.settle();
+    assert!(app.all("Christmas").is_empty());
 }
 
 /// Lets the app go on until the other thread is done.
@@ -1256,6 +1329,7 @@ fn two_computers_share_a_vault_through_google_drive() {
     one.click("I wrote it down");
     one.add("GitHub", "cino", "s3cret", "");
     one.click("Settings");
+    one.sheet("Sync between computers");
     one.shot("sync-off");
     one.click("Connect Google Drive");
     wait(&mut one, |app| about(app) == "Up to date");
@@ -1285,4 +1359,294 @@ fn two_computers_share_a_vault_through_google_drive() {
     one.click("Disconnect");
     assert!(!one.state().get_clouds().row_data(0).unwrap().linked);
     assert_eq!(count(&one), 2);
+}
+
+#[test]
+fn everything_is_found_and_done_from_the_keyboard() {
+    let mut app = App::new();
+    app.register();
+    app.add("Bank", "cino", "b4nk", "");
+    app.add("Điện lực", "cino@example.com", "d1en", TOTP);
+    app.add("GitHub", "octo", "s3cret", "");
+    let chosen = |app: &App| app.state().get_detail().name;
+
+    // The search has the keyboard at once, and needs no accents.
+    app.click("Lock the vault");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    app.keys("dien luc".chars().map(String::from));
+    assert_eq!(app.state().get_items().row_count(), 1);
+    assert_eq!(chosen(&app), "Điện lực");
+    app.shot("found");
+    app.keys([Key::Return]);
+    assert_eq!(*app.computer.copied.borrow(), "d1en");
+    app.shot("copied");
+    app.with_ctrl("u");
+    assert_eq!(*app.computer.copied.borrow(), "cino@example.com");
+    app.with_ctrl("t");
+    assert_eq!(app.computer.copied.borrow().len(), 6);
+
+    // The arrows walk through the list and stay inside it.
+    app.keys([Key::Escape]);
+    assert_eq!(app.state().get_items().row_count(), 3);
+    app.keys([Key::UpArrow, Key::UpArrow, Key::UpArrow]);
+    assert_eq!(chosen(&app), "Bank");
+    app.keys([Key::DownArrow]);
+    assert_ne!(chosen(&app), "Bank");
+
+    // What the app can do is found by its name.
+    app.keys("setting".chars().map(String::from));
+    assert_eq!(app.state().get_items().row_count(), 0);
+    app.shot("command");
+    app.keys([Key::Return]);
+    app.button("Browsers");
+    app.with_ctrl("f");
+    assert!(app.all("Browsers").is_empty());
+    app.with_ctrl("n");
+    assert!(app.state().get_form_open());
+    app.click("Cancel");
+    app.with_ctrl("l");
+    assert_eq!(app.state().get_stage(), Stage::Locked);
+}
+
+/// A town as large as a real one, looked at from everywhere.
+#[test]
+fn a_person_builds_streets_and_looks_into_houses() {
+    let mut app = App::new();
+    app.register();
+    let codes = "1. 4f7a-91cc\n2. 88de-02ab\n3. c03f-77e1\n4. 19bd-e5f0\n5. aa21-6c0d";
+    let streets = [
+        (
+            "Work",
+            vec!["GitHub", "Figma", "Cloudflare", "Notion", "GitLab", "Slack"],
+        ),
+        (
+            "Money",
+            vec!["Vietcombank", "MoMo", "Techcombank", "PayPal"],
+        ),
+        ("Shops", vec!["Shopee", "Tiki", "Lazada", "Amazon", "eBay"]),
+        ("Home", vec!["Home Assistant", "NAS", "Camera", "Router"]),
+        ("Fun", vec!["YouTube", "Netflix", "Steam", "Spotify"]),
+    ];
+    for (street, items) in &streets {
+        app.click("Add a street");
+        app.write("Name of the street", street);
+        app.click("Save street");
+        for (at, name) in items.iter().enumerate() {
+            let password = match (*name, at % 4) {
+                ("Shopee" | "Lazada", _) => "Mua-sam-vui-ve-9".to_owned(),
+                (_, 2) => format!("{name}1"),
+                _ => format!("Kd8-{name}-vQ2m-xT7z"),
+            };
+            let totp = if *name == "GitHub" { TOTP } else { "" };
+            app.add(name, "cino@example.com", &password, totp);
+        }
+    }
+    let town = || app.ui.global::<Town>();
+    assert_eq!(town().get_streets().row_count(), 5);
+    app.click("Passwords");
+    app.shot("town");
+    app.click("Work");
+    app.shot("town-street");
+    app.click("Passwords");
+
+    // Who may use what.
+    app.click("Agent");
+    for name in ["claude code", "codex"] {
+        app.click("Add agent");
+        app.write("Agent name", name);
+        app.click("Add");
+        app.click("Done");
+    }
+    app.click("Passwords");
+    for name in ["GitHub", "NAS", "Notion"] {
+        app.click(name);
+        app.click("Let an agent use it");
+        app.click("Auto");
+        app.click("Back to town");
+    }
+
+    // One house, value by value.
+    app.click("GitHub");
+    app.click("Add recovery codes");
+    app.write("Recovery codes", codes);
+    app.click("Save");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_codes_left(), 5);
+    assert!(app
+        .state()
+        .get_codes()
+        .iter()
+        .all(|one| one.code.is_empty()));
+    app.click("Show recovery codes");
+    app.click("88de-02ab. Copy and mark as used");
+    assert_eq!(*app.computer.copied.borrow(), "88de-02ab");
+    assert_eq!(app.state().get_codes_left(), 4);
+    app.shot("house");
+    let used = app.state().get_codes().row_data(1).unwrap().used;
+    app.click(&format!(
+        "88de-02ab. Used {used}. Click to take the mark off"
+    ));
+    assert_eq!(app.state().get_codes_left(), 5);
+    app.click("Add a hidden field");
+    app.write("Name of the hidden field", "PIN");
+    app.write("What to hide", "2468");
+    app.click("Save");
+    let pin = |app: &App| {
+        let fields = app.state().get_fields();
+        let pin = fields.iter().find(|one| one.own);
+        pin.map(|one| (one.filled, one.value.to_string()))
+    };
+    assert_eq!(pin(&app), Some((true, String::new())));
+    app.click("Copy PIN");
+    assert_eq!(*app.computer.copied.borrow(), "2468");
+    app.click("Edit PIN");
+    app.click("Delete");
+    assert_eq!(pin(&app), None);
+    app.click("Edit Password");
+    app.click("Make new");
+    let new = app.state().get_editing_text().to_string();
+    assert!(new.len() >= 16);
+    app.shot("house-edit");
+    app.click("Save");
+    app.click("Copy Password");
+    assert_eq!(*app.computer.copied.borrow(), new);
+    app.click("Edit name");
+    app.write("Name", "");
+    app.click("Save");
+    assert_eq!(app.state().get_error(), "Give the item a name");
+    app.write("Name", "GitHub");
+    app.click("Save");
+    app.click("Open the site of GitHub");
+    app.click("Back to town");
+    app.click("Camera");
+    app.shot("house-weak");
+    app.click("Back to town");
+
+    // An agent, and everything back from it.
+    app.click("What Codex may use");
+    assert_eq!(app.state().get_lent().row_count(), 3);
+    app.shot("agent");
+    app.click("Take back NAS");
+    assert_eq!(app.state().get_lent().row_count(), 2);
+    app.click("Take all back");
+    app.click("Take all back");
+    assert_eq!(app.state().get_lent().row_count(), 0);
+    app.click("All streets");
+
+    // A house moves, and a street goes without its houses.
+    let nas = app.state().get_items().iter().find(|one| one.name == "NAS");
+    app.state().invoke_move_to(nas.unwrap().id, 4);
+    app.settle();
+    let count = |app: &App, at| {
+        let streets = app.ui.global::<Town>().get_streets();
+        streets.row_data(at).map(|one| one.count)
+    };
+    assert_eq!((count(&app, 3), count(&app, 4)), (Some(3), Some(5)));
+    // By hand: Tiki is carried to the street that is called Money.
+    let middle = |app: &App, label: &str| {
+        let (one, size) = (
+            app.button(label).absolute_position(),
+            app.button(label).size(),
+        );
+        slint::LogicalPosition::new(one.x + size.width / 2.0, one.y + size.height / 2.0)
+    };
+    let (from, to) = (middle(&app, "Tiki"), middle(&app, "Money"));
+    let half = slint::LogicalPosition::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+    let button = slint::platform::PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position: from },
+        WindowEvent::PointerPressed {
+            position: from,
+            button,
+        },
+        WindowEvent::PointerMoved { position: half },
+        WindowEvent::PointerMoved { position: to },
+        WindowEvent::PointerReleased {
+            position: to,
+            button,
+        },
+    ] {
+        app.ui.window().dispatch_event(event);
+        app.settle();
+    }
+    assert_eq!((count(&app, 1), count(&app, 2)), (Some(5), Some(4)));
+    assert!(!app.state().get_inside(), "a drag is no click");
+    app.click("Fun");
+    app.click("Rename street");
+    app.write("Name of the street", "Play");
+    app.click("Save street");
+    app.click("Remove street");
+    app.click("Remove street");
+    assert_eq!(count(&app, 4), Some(5), "the ones without a street");
+    assert_eq!(app.state().get_total(), 23);
+
+    app.with_ctrl("f");
+    app.keys("li".chars().map(String::from));
+    app.shot("search");
+    app.click("Clear the search");
+    app.click("Appearance");
+    app.shot("looks");
+}
+
+#[test]
+fn christmas_is_from_december_to_epiphany() {
+    let at = |seconds| show::is_season(UNIX_EPOCH + Duration::from_secs(seconds));
+    // 2026-11-30, 2026-12-01, 2027-01-06, 2027-01-07, and after a leap day 2028-12-01.
+    assert!(!at(1_796_083_199));
+    assert!(at(1_796_083_200));
+    assert!(at(1_799_279_999));
+    assert!(!at(1_799_280_000));
+    assert!(!at(1_859_241_599));
+    assert!(at(1_859_241_600));
+}
+
+/// The extension shows the same materials. They are painted here, once:
+/// `HOME_VAULT_SURFACES=folder cargo test -p vault-app surfaces -- --ignored`,
+/// which `tools/surfaces.py` does.
+#[test]
+#[ignore = "writes files for the extension"]
+fn surfaces_for_the_extension() {
+    let folder = PathBuf::from(std::env::var_os("HOME_VAULT_SURFACES").unwrap());
+    cino_ui::render::init().unwrap();
+    let ui = AppWindow::new().unwrap();
+    show::choose_material(&ui, folder.join("none"), true);
+    let material = ui.global::<Material>();
+    let save = |name: String, image: slint::Image| {
+        let png = cino_ui::render::encode_png(&image.to_rgba8().unwrap());
+        std::fs::write(folder.join(name + ".png"), png).unwrap();
+    };
+    let names = ["porcelain", "glass", "paper", "ink", "wool"];
+    for (kind, name) in (0..).zip(names) {
+        for (dark, mode) in [(false, "light"), (true, "dark")] {
+            material.set_kind(kind);
+            ui.global::<Theme>().set_dark(dark);
+            let fill = material.get_fill();
+            let paint = |part, width: f32, height: f32, radius, on, seed| {
+                let (x, y) = (width / 2.0, height / 2.0);
+                material.invoke_surface(
+                    kind, part, width, height, radius, dark, fill, on, 0.0, 0.0, x, y, seed, 2.0,
+                )
+            };
+            let (card, key) = (material.get_r_card(), material.get_r_key());
+            let small = material.get_r_small();
+            let all = [
+                ("key", paint(0, 180.0, 44.0, key, 0.0, 3)),
+                ("key-on", paint(0, 180.0, 44.0, key, 1.0, 3)),
+                ("button", paint(0, 120.0, 34.0, small + 1.0, 0.0, 5)),
+                ("button-on", paint(0, 120.0, 34.0, small + 1.0, 1.0, 5)),
+                ("card", paint(1, 420.0, 260.0, card, 0.0, 7)),
+                ("well", paint(2, 220.0, 44.0, key, 0.0, 8)),
+                ("scene", paint(3, 1200.0, 190.0, 0.0, 0.0, 1)),
+                ("rule", material.invoke_rule(kind, 640.0, dark, 5, 2.0)),
+                (
+                    "ground",
+                    material.invoke_ground(kind, 1200.0, 800.0, dark, 1.0),
+                ),
+            ];
+            for (part, image) in all {
+                save(format!("{name}-{mode}-{part}"), image);
+            }
+        }
+    }
 }

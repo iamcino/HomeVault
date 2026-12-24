@@ -17,9 +17,10 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/client` | Nối máy chủ và mở kho, dùng chung cho `hv` và các app |
 | `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
 | `crates/app` | App `home-vault` cho Windows và Linux |
+| `crates/town` | Vẽ khu phố, nhà và logo theo từng chất liệu |
 | `crates/web` | Kho chạy trong extension, biên dịch từ cùng mã sang WebAssembly |
 | `extension` | Extension cho Chrome, Edge, Brave, Firefox và các trình duyệt cùng họ |
-| `assets/logo` | Logo cho nền tối và nền sáng |
+| `assets/logo` | Logo cho nền sáng và nền tối, vẽ bằng `cargo run -p vault-town --example icons` |
 
 ```sh
 cargo test

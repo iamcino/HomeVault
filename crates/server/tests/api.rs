@@ -197,7 +197,7 @@ fn sealed(item: &Item, key: &ItemKey, vault: &VaultKey, place: Place) -> PutItem
     PutItem {
         base: place.revision - 1,
         key: Blob(key.wrap(vault, place.account, place.item).unwrap()),
-        content: Blob(item.seal(key, place).unwrap()),
+        content: Blob(item.seal(key, place, vault).unwrap()),
         shares: None,
     }
 }
