@@ -565,7 +565,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
     app.click("Connect Claude Desktop");
     assert_eq!(app.state().get_error(), "");
     let row = |app: &App| app.state().get_apps().row_data(1).unwrap();
-    assert_eq!(row(&app).agent.name, "claude-desktop");
+    assert_eq!(row(&app).agent.name, "Claude Desktop");
     assert_eq!(
         app.state().get_agents().row_count(),
         0,
@@ -598,7 +598,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
     app.write("Agent name", "muse");
     app.click("Add");
     app.click("Done");
-    app.click("Remove muse");
+    app.click("Remove Muse");
     app.click("Remove");
     assert_eq!(app.state().get_agents().row_count(), 0);
 }

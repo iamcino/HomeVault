@@ -145,7 +145,7 @@ component AddAgent inherits Veil {
         }
         Labelled {
             label: Lang.t("Tên", "Name");
-            field := Field { label: Lang.t("Tên agent", "Agent name"); placeholder: "claude"; text <=> root.name; accepted => { root.add(); } }
+            field := Field { label: Lang.t("Tên agent", "Agent name"); placeholder: "Claude"; text <=> root.name; accepted => { root.add(); } }
         }
         DialogFooter {
             MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.closed(); } }

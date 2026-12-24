@@ -1191,6 +1191,30 @@ fn fold(text: &str) -> String {
         .collect()
 }
 
+/// The name of an agent, as people write it. The server keeps account names in
+/// small letters, with a dash where there is a space.
+fn called(name: &str) -> String {
+    const BRANDS: [&str; 7] = [
+        "ChatGPT", "DeepSeek", "GitHub", "GPT", "OpenAI", "OpenClaw", "OpenCode",
+    ];
+    let name = plain(name);
+    let words = name.split(['-', '_', ' ']).filter(|word| !word.is_empty());
+    let words = words.map(|word| {
+        let brand = BRANDS.iter().find(|brand| brand.eq_ignore_ascii_case(word));
+        let mut letters = word.chars();
+        let first = letters.next().into_iter().flat_map(char::to_uppercase);
+        brand.map_or_else(
+            || first.chain(letters).collect(),
+            |brand| (*brand).to_owned(),
+        )
+    });
+    let shown: Vec<String> = words.collect();
+    match shown.is_empty() {
+        true => name,
+        false => shown.join(" "),
+    }
+}
+
 /// The things to do whose name has every word of the search.
 fn actions(query: &str) -> Vec<(&'static str, Text)> {
     let words = fold(query);
@@ -1342,7 +1366,7 @@ impl Open {
             .iter()
             .map(|agent| AgentRow {
                 id: agent.account.to_string(),
-                name: plain(&agent.name),
+                name: called(&agent.name),
                 items: self
                     .shares
                     .iter()
@@ -1365,7 +1389,7 @@ impl Open {
         }
         let agent = |id: &Uuid| {
             let known = self.agents.iter().find(|agent| agent.account == *id);
-            known.map_or_else(|| "?".into(), |agent| plain(&agent.name))
+            known.map_or_else(|| "?".into(), |agent| called(&agent.name))
         };
         view.waiting = self
             .waiting
@@ -1398,7 +1422,7 @@ impl Open {
                 });
                 view.plans.extend(plan.items.iter().map(|item| PlanRow {
                     agent: one.account.to_string(),
-                    agent_name: plain(&one.name),
+                    agent_name: called(&one.name),
                     item: item.to_string(),
                     item_name: name(item),
                     lasts: lasting(lasts),
@@ -1435,7 +1459,7 @@ impl Open {
             let given = self.given(entry.id, agent.account);
             ShareRow {
                 agent: agent.account.to_string(),
-                name: plain(&agent.name),
+                name: called(&agent.name),
                 how: match given.map(|share| share.usage) {
                     None => Sharing::No,
                     Some(Use::Ask) => Sharing::Ask,
