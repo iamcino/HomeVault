@@ -305,7 +305,7 @@ export component Settings {
             opened <=> root.opened;
             icon: Glyphs.look;
             title: Lang.t("Giao diện", "Appearance");
-            now: Material.kind == 4 ? Material.season-name
+            now: Material.kind == 4 ? Lang.t("Noel", "Christmas")
                 : Material.names[Material.kind] + (State.season ? Lang.t(" · có Noel", " · Christmas is here") : "");
             last: true;
             Look { }

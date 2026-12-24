@@ -13,7 +13,7 @@ component Choice {
     property <bool> on: Material.kind == root.kind;
     property <length> art: 60px;
     property <length> radius: root.kind == 2 ? 6px : root.kind == 4 ? 13px : 16px;
-    property <string> name: root.kind == 4 ? Material.season-name : Material.names[root.kind];
+    property <string> name: root.kind == 4 ? Lang.t("Noel", "Christmas") : Material.names[root.kind];
     property <color> fill: Theme.dark ? [#2f62c4, #55adff, #f09a55, #eeeff2, #b8281f][root.kind] : [#1650b8, #0a58d8, #b23a22, #15161a, #b3221a][root.kind];
     property <color> on-fill: Theme.dark ? [#ffffff, #04101f, #2a1003, #0c0d10, #ffffff][root.kind] : [#ffffff, #ffffff, #fffaf0, #ffffff, #ffffff][root.kind];
     function pick() {
