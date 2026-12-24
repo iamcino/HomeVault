@@ -661,6 +661,8 @@ fn show_town(
         ui.set_focus_height(height);
     }
     ui.set_threads(town.threads.into());
+    let stand = town.houses.iter();
+    paint::expect(stand.map(|one| (one.row, one.away, one.house)).collect());
     let mut houses: [Vec<HouseRow>; 3] = Default::default();
     for one in town.houses {
         let size = one.house.size();

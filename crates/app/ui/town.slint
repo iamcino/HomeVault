@@ -181,8 +181,10 @@ export component Street inherits Rectangle {
     property <length> top: max((root.height * 0.56 - root.at-y * root.scale) * root.lean + (root.height - 12px - root.foot) * (1 - root.lean), root.height - root.foot);
     // Painted once for where the camera goes, in steps, so that it is not
     // painted on the way.
-    pure function quality(large: float) -> float {
-        return clamp(ceil((root.inside ? root.whole : root.wanted) * large * (1px / 1phx) * 2) / 2, 1, 3);
+    pure function quality(large: float) -> float { return root.sharp(large, root.inside); }
+    // What is only the background need not be sharp.
+    pure function sharp(large: float, far: bool) -> float {
+        return clamp(ceil((far ? root.whole : root.wanted) * large * (1px / 1phx) * 2) / 2, 1, 3);
     }
     property <length> hills: max(Town.width, (root.width + root.inset + 40px) / root.whole);
 
@@ -216,7 +218,7 @@ export component Street inherits Rectangle {
         for home in Town.far: Home {
             home: home;
             scale: root.scale;
-            quality: root.quality(1);
+            quality: root.sharp(1, root.inside || home.away);
             slot: 126px * root.scale;
             inside: root.inside;
             width: home.width * self.scale;
@@ -234,7 +236,7 @@ export component Street inherits Rectangle {
         for home in Town.middle: Home {
             home: home;
             scale: root.scale * 1.12;
-            quality: root.quality(1.12);
+            quality: root.sharp(1.12, root.inside || home.away);
             slot: 126px * root.scale;
             inside: root.inside;
             width: home.width * self.scale;
@@ -251,7 +253,7 @@ export component Street inherits Rectangle {
         for home in Town.front: Home {
             home: home;
             scale: root.scale * 1.22;
-            quality: root.quality(1.22);
+            quality: root.sharp(1.22, root.inside || home.away);
             slot: 126px * root.scale;
             inside: root.inside;
             width: home.width * self.scale;
