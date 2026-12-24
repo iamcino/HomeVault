@@ -140,7 +140,7 @@ impl State {
     /// The items here with their versions. What differs from the last time was
     /// changed on this device.
     fn note(&mut self, vault: &Vault, all: &vault_api::Changes, now: u64) -> Result<Items> {
-        let here = vault.read(all)?;
+        let here = vault.read_all(all)?;
         let mut here: BTreeMap<_, _> = here.into_iter().map(|one| (one.id, one.item)).collect();
         for id in here.keys() {
             self.items.entry(*id).or_insert_with(|| Known {

@@ -283,7 +283,15 @@ impl Vault {
         self.api.get("/api/items")
     }
 
+    /// The person's items, without what is only kept like one.
     pub fn read(&self, all: &Changes) -> Result<Vec<Entry>> {
+        let mut entries = self.read_all(all)?;
+        entries.retain(|entry| !matches!(entry.item.kind, Kind::Streets(_)));
+        Ok(entries)
+    }
+
+    /// For a copy of the vault, which must have everything.
+    pub fn read_all(&self, all: &Changes) -> Result<Vec<Entry>> {
         all.items
             .iter()
             .filter(|stored| !stored.deleted)
@@ -296,7 +304,7 @@ impl Vault {
         let place = self.place(stored.id, stored.revision);
         Ok(Entry {
             id: stored.id,
-            item: Item::open(&stored.content.0, &key, place)?,
+            item: Item::open_own(&stored.content.0, &key, place, &self.key)?,
             revision: stored.revision,
             key,
         })
@@ -351,7 +359,7 @@ impl Vault {
         let put = PutItem {
             base: entry.revision,
             key: Blob(entry.key.wrap(&self.key, self.account, entry.id)?),
-            content: Blob(entry.item.seal(&entry.key, place)?),
+            content: Blob(entry.item.seal(&entry.key, place, &self.key)?),
             shares,
         };
         let path = format!("/api/items/{}", entry.id);

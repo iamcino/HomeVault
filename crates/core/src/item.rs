@@ -1,12 +1,18 @@
 //! What a vault holds, and how one item is encrypted.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt};
 
+use data_encoding::BASE64;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use crate::{keys::ItemKey, passkey::Passkey, seal, Error, Result};
+use crate::{
+    keys::{ItemKey, VaultKey},
+    own::{Own, Street},
+    passkey::Passkey,
+    seal, Error, Result,
+};
 
 /// The decrypted content of an item.
 ///
@@ -23,6 +29,12 @@ pub struct Item {
     pub rules: BTreeMap<String, Rule>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// What only the owner reads, whoever else the item is shared with.
+    #[serde(default, skip_serializing_if = "Own::is_empty")]
+    pub own: Own,
+    /// The same for everyone else: closed with a key they do not have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
 }
@@ -51,6 +63,8 @@ pub enum Kind {
     Card(Card),
     #[default]
     Note,
+    /// Not an item: the streets on which the person puts the items.
+    Streets(Vec<Street>),
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -85,6 +99,12 @@ impl Secret {
     }
 }
 
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("(secret)")
+    }
+}
+
 impl From<String> for Secret {
     fn from(text: String) -> Self {
         Self(text)
@@ -101,9 +121,9 @@ pub struct Place {
 }
 
 impl Place {
-    fn context(&self) -> Vec<u8> {
+    fn context(&self, what: &str) -> Vec<u8> {
         [
-            b"item".as_slice(),
+            what.as_bytes(),
             self.account.as_bytes(),
             self.item.as_bytes(),
             &self.revision.to_be_bytes(),
@@ -117,20 +137,47 @@ impl Item {
         self.rules.get(url).copied().unwrap_or_default()
     }
 
-    pub fn seal(&self, key: &ItemKey, place: Place) -> Result<Vec<u8>> {
-        let plain = Zeroizing::new(serde_json::to_vec(self).map_err(|_| Error::Format)?);
-        seal::seal(key.as_bytes(), &place.context(), &plain)
+    /// `owner` closes what is only for the owner, because the item key goes to
+    /// everyone the item is shared with.
+    pub fn seal(&self, key: &ItemKey, place: Place, owner: &VaultKey) -> Result<Vec<u8>> {
+        let mut given = self.clone();
+        if !self.own.is_empty() {
+            let own = Zeroizing::new(serde_json::to_vec(&self.own).map_err(|_| Error::Format)?);
+            given.closed = Some(BASE64.encode(&owner.seal(&place.context("own"), &own)?));
+            given.own = Own::default();
+        }
+        let plain = Zeroizing::new(serde_json::to_vec(&given).map_err(|_| Error::Format)?);
+        seal::seal(key.as_bytes(), &place.context("item"), &plain)
     }
 
+    /// What anyone reads who has the item key.
     pub fn open(sealed: &[u8], key: &ItemKey, place: Place) -> Result<Self> {
-        let plain = seal::open(key.as_bytes(), &place.context(), sealed)?;
+        let plain = seal::open(key.as_bytes(), &place.context("item"), sealed)?;
         serde_json::from_slice(&plain).map_err(|_| Error::Format)
+    }
+
+    /// All of it.
+    pub fn open_own(sealed: &[u8], key: &ItemKey, place: Place, owner: &VaultKey) -> Result<Self> {
+        let mut item = Self::open(sealed, key, place)?;
+        if let Some(closed) = item.closed.take() {
+            let closed = BASE64
+                .decode(closed.as_bytes())
+                .map_err(|_| Error::Format)?;
+            let own = owner.open(&place.context("own"), &closed)?;
+            item.own = serde_json::from_slice(&own).map_err(|_| Error::Format)?;
+        }
+        Ok(item)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::own::{Hidden, Recovery};
+
+    fn owner() -> VaultKey {
+        VaultKey::from_bytes([7; 32])
+    }
 
     fn place() -> Place {
         Place {
@@ -167,7 +214,7 @@ mod tests {
             ..Item::default()
         };
         for item in [login(), card, note] {
-            let sealed = item.seal(&key, place()).unwrap();
+            let sealed = item.seal(&key, place(), &owner()).unwrap();
             assert!(Item::open(&sealed, &key, place()).unwrap() == item);
         }
     }
@@ -175,7 +222,7 @@ mod tests {
     #[test]
     fn an_item_only_opens_in_its_own_place() {
         let key = ItemKey::from_bytes([9; 32]);
-        let sealed = login().seal(&key, place()).unwrap();
+        let sealed = login().seal(&key, place(), &owner()).unwrap();
         for wrong in [
             Place {
                 account: Uuid::from_u128(3),
@@ -195,6 +242,34 @@ mod tests {
                 "{wrong:?}"
             );
         }
+    }
+
+    #[test]
+    fn only_the_owner_reads_the_recovery_codes() {
+        let key = ItemKey::from_bytes([9; 32]);
+        let mut item = login();
+        item.own.codes.push(Recovery::new("aaaa-1111"));
+        item.own.hidden.push(Hidden {
+            name: "PIN".into(),
+            value: Secret("482913".into()),
+        });
+        item.own.street = Some(Uuid::from_u128(8));
+        let sealed = item.seal(&key, place(), &owner()).unwrap();
+        assert!(Item::open_own(&sealed, &key, place(), &owner()).unwrap() == item);
+
+        let given = Item::open(&sealed, &key, place()).unwrap();
+        assert!(given.own.is_empty() && given.kind == item.kind);
+        let text = serde_json::to_string(&given).unwrap();
+        for secret in [
+            "aaaa-1111",
+            "PIN",
+            "482913",
+            &Uuid::from_u128(8).to_string(),
+        ] {
+            assert!(!text.contains(secret), "{secret}");
+        }
+        let other = VaultKey::from_bytes([8; 32]);
+        assert!(Item::open_own(&sealed, &key, place(), &other).is_err());
     }
 
     #[test]
