@@ -12,7 +12,7 @@ use std::{
 
 use interprocess::local_socket::{prelude::*, Stream};
 use serde_json::{json, Value};
-use vault_cli::{connect, home::Home, wire, Result};
+use vault_agents::{connect, home::Home, wire, Result};
 
 use crate::browser::APP;
 

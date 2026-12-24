@@ -19,7 +19,7 @@ use slint::{
     ComponentHandle, Model,
 };
 use uuid::Uuid;
-use vault_cli::{
+use vault_agents::{
     broker,
     connect::Folders,
     home::Home,

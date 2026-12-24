@@ -6246,6 +6246,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-agents"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "data-encoding",
+ "dirs",
+ "interprocess",
+ "jsonc-parser",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "toml_edit",
+ "ureq",
+ "url",
+ "uuid",
+ "vault-api",
+ "vault-client",
+ "vault-core",
+ "vault-server",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
 name = "vault-api"
 version = "0.1.0"
 dependencies = [
@@ -6275,8 +6300,8 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "vault-agents",
  "vault-api",
- "vault-cli",
  "vault-client",
  "vault-core",
  "vault-server",
@@ -6296,24 +6321,17 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
- "data-encoding",
  "dirs",
- "interprocess",
- "jsonc-parser",
  "rpassword",
- "serde",
  "serde_json",
- "sha2",
  "tokio",
- "toml_edit",
  "ureq",
- "url",
  "uuid",
+ "vault-agents",
  "vault-api",
  "vault-client",
  "vault-core",
  "vault-server",
- "windows-sys 0.61.2",
  "zeroize",
 ]
 

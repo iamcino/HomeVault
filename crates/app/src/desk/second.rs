@@ -12,8 +12,8 @@ use std::{
 };
 
 use serde::Deserialize;
+use vault_agents::{device_name, here};
 use vault_api::{Assertion, Change, NewPasskey, Proof, SecondSettings};
-use vault_cli::{device_name, here};
 use vault_client::second::{
     passkey_answer, passkey_site, HalfLogin, LoginStep, PasskeyPage, TotpSetup,
 };

@@ -20,16 +20,16 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
-use vault_api::{Change, GivenShare, MailSettings, Proof, SecondSettings, Use};
-use vault_cli::{
+use vault_agents::{
     approve::{self, Reply},
     connect::{self, App, Folders},
     device_name, here,
     home::{shown, Home},
     now,
-    prompt::plain,
+    text::plain,
     wire::{self, Answer, Ask},
 };
+use vault_api::{Change, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_client::{
     about, second::LoginStep, site::Call, streets, Agent, Draft, Entry, Field, Lasts, Request,
     Session, Vault,
@@ -63,7 +63,7 @@ pub use second::{SecondRows, SecondView};
 pub use town::{Place as Where, Town};
 pub use twice::{Tidy, TwiceView};
 
-type Result<T> = vault_cli::Result<T>;
+type Result<T> = vault_agents::Result<T>;
 
 /// How long a copied secret stays in the clipboard.
 const CLIPBOARD: Duration = Duration::from_secs(30);
@@ -1246,7 +1246,7 @@ impl Desk {
                     if let Call::Hello { browser } = &call {
                         met = Some(browser.clone());
                     }
-                    let done = call.run(vault, entries, vault_cli::now())?;
+                    let done = call.run(vault, entries, vault_agents::now())?;
                     (in_use, changed) = (done.in_use, done.changed);
                     if let Some(value) = done.copy {
                         computer.set(&value)?;
@@ -2099,7 +2099,7 @@ fn code(item: &Item) -> Option<Code> {
 }
 
 fn field(key: &str) -> Result<Field> {
-    let reference: vault_cli::reference::Reference = format!("hv://x/{key}").parse()?;
+    let reference: vault_agents::reference::Reference = format!("hv://x/{key}").parse()?;
     Ok(reference.field)
 }
 

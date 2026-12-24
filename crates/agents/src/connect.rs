@@ -11,7 +11,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use clap::ValueEnum;
 use jsonc_parser::{
     cst::{CstInputValue, CstObject, CstRootNode},
     ParseOptions,
@@ -31,14 +30,13 @@ use crate::{
 /// What our entry is called in their settings.
 const ENTRY: &str = "home-vault";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum App {
     ClaudeCode,
     ClaudeDesktop,
     /// Google Antigravity, both its command line and its editor
     Agy,
     Codex,
-    #[value(name = "opencode")]
     OpenCode,
 }
 

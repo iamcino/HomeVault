@@ -22,6 +22,7 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/server` | Máy chủ: tài khoản, đồng bộ, chia sẻ, gửi mail |
 | `crates/api` | Những gì app và máy chủ trao đổi |
 | `crates/client` | Nối máy chủ và mở kho, dùng chung cho `hv` và các app |
+| `crates/agents` | Phần `hv` và app dùng chung: agent trên máy, duyệt yêu cầu, cổng MCP |
 | `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
 | `crates/app` | App `home-vault` cho Windows và Linux |
 | `crates/setup` | Bộ cài cho Windows |

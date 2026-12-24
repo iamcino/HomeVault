@@ -9,7 +9,7 @@ use crate::{
     device_name,
     home::Home,
     now,
-    prompt::duration,
+    text::duration,
     wire::{self, Ask},
     Result,
 };

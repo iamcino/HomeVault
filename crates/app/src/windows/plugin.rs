@@ -14,7 +14,7 @@ use std::{
     thread,
 };
 
-use vault_cli::Result;
+use vault_agents::Result;
 use vault_core::ctap;
 use windows::{
     core::{

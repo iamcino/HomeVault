@@ -34,8 +34,8 @@ use crate::{
     jobs::{Jobs, Progress, OWNER_HAS},
     mask::Mask,
     now,
-    prompt::plain,
     reference::{Field, Reference},
+    text::plain,
     wire::{self, Answer, Ask, FoundItem, PasskeyUse, What},
     Error, Result, TICKET,
 };
@@ -74,16 +74,10 @@ const HERE: &str =
 owner log in with the Home Vault extension. For a one-time code, use totp. The owner answers what \
 needs approval in the Home Vault app, or with hv approve.";
 
-#[derive(clap::Args)]
-pub struct Args {
-    /// Where to listen. Only addresses of this machine are allowed. Put
-    /// something with HTTPS in front, such as `tailscale serve`
-    #[arg(long, default_value = "127.0.0.1:8771")]
-    listen: SocketAddr,
-    /// Seconds until an agent is told to ask again later. Must be less than
-    /// its program waits, which is often 30 to 45 seconds
-    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(..=60))]
-    answer_after: u64,
+/// Where to listen, and how long an agent waits for an answer.
+pub struct Options {
+    pub listen: SocketAddr,
+    pub answer_after: Duration,
 }
 
 struct Gateway {
@@ -94,17 +88,16 @@ struct Gateway {
     instructions: String,
 }
 
-pub fn run(home: Home, args: Args) -> Result<()> {
-    if !args.listen.ip().is_loopback() {
+pub fn run(home: Home, options: Options) -> Result<()> {
+    if !options.listen.ip().is_loopback() {
         return Err(
             "the gateway only listens on this machine, such as 127.0.0.1:8771. \
                     Put something with HTTPS in front of it"
                 .into(),
         );
     }
-    let answer_after = Duration::from_secs(args.answer_after);
     let instructions = format!("{INSTRUCTIONS} {ELSEWHERE}");
-    let gateway = Arc::new(Gateway::new(home, answer_after, instructions));
+    let gateway = Arc::new(Gateway::new(home, options.answer_after, instructions));
     let router = Router::new()
         .route("/mcp", post(serve))
         .route("/login", post(login))
@@ -116,7 +109,7 @@ pub fn run(home: Home, args: Args) -> Result<()> {
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .with_state(gateway);
     tokio::runtime::Runtime::new()?.block_on(async {
-        let listener = tokio::net::TcpListener::bind(args.listen).await?;
+        let listener = tokio::net::TcpListener::bind(options.listen).await?;
         println!("Listening on http://{}/mcp", listener.local_addr()?);
         tokio::select! {
             result = axum::serve(listener, router) => result?,

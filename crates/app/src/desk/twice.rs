@@ -144,7 +144,7 @@ impl Desk {
                 open.twice.apart.push(group.ids);
                 let plain = serde_json::to_vec(&open.twice.apart)?;
                 let sealed = open.vault.seal(APART, &plain)?;
-                vault_cli::home::write_private(&home.path(APART), &sealed)?;
+                vault_agents::home::write_private(&home.path(APART), &sealed)?;
                 open.twice.look(&open.entries);
                 return Ok(vec![Update::Said(text("Đã để riêng", "Kept apart"))]);
             }

@@ -15,7 +15,7 @@ use std::{
 };
 
 use uuid::Uuid;
-use vault_cli::{
+use vault_agents::{
     here,
     home::{write_private, Home},
     now,

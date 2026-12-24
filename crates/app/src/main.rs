@@ -21,7 +21,7 @@ use std::{
 };
 
 use slint::ComponentHandle;
-use vault_cli::{broker, gateway, home::Home, Result};
+use vault_agents::{broker, gateway, home::Home, Result};
 
 use desk::{Cmd, Computer, Desk, Files};
 use show::*;

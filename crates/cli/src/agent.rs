@@ -11,7 +11,7 @@ use std::{
 
 use clap::Args;
 
-use crate::{
+use vault_agents::{
     home::Home,
     mask::Mask,
     reference::{names, Field, Reference, SCHEME},
