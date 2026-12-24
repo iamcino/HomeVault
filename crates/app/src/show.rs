@@ -167,6 +167,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         on,
         password: password.into(),
     });
+    on!(on_show_cabinet, |on| Cmd::ShowCabinet(on));
     on!(on_set_tray, |on| Cmd::SetTray(on));
     on!(on_set_start, |on| Cmd::SetStart(on));
     on!(on_hide_screen, |on| Cmd::HideScreen(on));
@@ -512,6 +513,7 @@ fn show(state: &State, town: &Town, view: View) {
     let mail = view.mail.unwrap_or_default();
     state.set_can_mail(mail.on);
     state.set_mail(mail.email.unwrap_or_default().into());
+    state.set_cabinet(view.cabinet);
     state.set_tray(view.tray);
     state.set_can_stay(view.stays.is_some());
     state.set_stays(view.stays.unwrap_or_default());
@@ -736,7 +738,7 @@ fn show(state: &State, town: &Town, view: View) {
                 id: one.id,
                 name: one.username,
                 about: one.name,
-                has_password: false,
+                ..desk::Row::default()
             })
         }),
     );
@@ -906,6 +908,10 @@ fn item(row: desk::Row) -> ItemRow {
         name: row.name.into(),
         about: row.about.into(),
         has_password: row.has_password,
+        logo: paint::logo(row.logo.as_ref()),
+        agents: row.agents as i32,
+        weak: row.weak,
+        leaked: row.leaked,
     }
 }
 

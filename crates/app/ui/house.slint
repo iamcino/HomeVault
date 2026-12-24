@@ -437,6 +437,6 @@ export component Inside {
         height: out.height;
         border-radius: Material.paper ? 3px : 8px;
         background: Paints.sheet;
-        out := Word { has-icon: true; icon: Glyphs.back; text: Lang.t("Ra phố", "Back to town"); clicked => { root.leave(); } }
+        out := Word { has-icon: true; icon: Glyphs.back; text: State.cabinet ? Lang.t("Về tủ", "Back to the cabinet") : Lang.t("Ra phố", "Back to town"); clicked => { root.leave(); } }
     }
 }

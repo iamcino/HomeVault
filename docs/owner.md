@@ -66,12 +66,16 @@ A copied secret leaves the clipboard after 30 seconds. The app locks after 15 mi
 
 A street is a group that you name, such as Work, Home or Banks. Choose the street when you edit an item, and open one street from the menu on the left.
 
+### The cabinet
+
+With more than 120 items the town gets crowded, so the app shows a cabinet: one drawer for each item, in the order of their names. "Show the cabinet" and "Show the town" at the top of the menu on the left switch between the two, with any number of items. A drawer that is a little open has a weak or a stolen password. A lantern means that an agent may use the item.
+
 ### Fill in on websites
 
 Install the extension as the [README](../README.md#dùng-extension) says, then choose:
 
 - **With a server:** log in right in the extension.
-- **Without one:** in the app, open Settings > "Browsers" > "Pair a browser" and paste the code into the extension. The app has to be running.
+- **Without one:** in the app, open Settings > "Browsers" > "Pair a browser" and paste the code into the extension. The app has to be running. To let it run after you close its window, turn on Settings > "The app on this computer" > "Stay when the window is closed".
 
 On a login page, press the house in the field. When a site shows a QR code to turn on 2FA, press the Home Vault button in the toolbar and choose to scan it. When a site asks for a passkey, Home Vault opens a window to choose one.
 
@@ -82,6 +86,14 @@ On a login page, press the house in the field. When a site shows a QR code to tu
 - **Logos of websites:** Settings > "Security" > "Get the logos of websites". Off at first. The app asks the front page of each website itself and no other service, so those websites see your IP address. To choose one yourself, go into the house, press "Add" beside Logo and paste a link to a PNG or SVG, for example from [selfh.st/icons](https://selfh.st/icons/). A logo that you chose is kept in the vault and syncs with it, and agents do not see it.
 - **A door that is ajar** means that the password of that house is weak or was stolen. Go in, change it on the website and save the new one.
 - **Two-step login:** for accounts on a server. A new device also needs a 6-digit code, a passkey or a code by mail. Do not keep that code only in Home Vault, because you need it to get in.
+
+### Your own computer and other devices
+
+- **Stay open on this computer:** Settings > "Security". Windows only, off at first. You unlock once with the master password, and it does not ask again, also after a restart. Whoever can use your Windows account can then open the vault, so turn it on only on a computer of your own. "Lock" still locks, and the next time it asks for the password once.
+- **Start with the computer:** Settings > "The app on this computer", after "Stay when the window is closed". The app then waits beside the clock.
+- **Hide from screenshots:** Settings > "Security". Windows only. The window stays out of pictures, recordings and shared screens.
+- **Change the master password:** Settings > "Account" > "Change it". The recovery code stays the same. Backups that you made before still open with the old password. With a server, your other devices are logged out.
+- **A lost device:** with a server, Settings > "Logged in devices" > "Log out". What that device had already read cannot be taken back, so also change the passwords that matter.
 
 ### Backup
 

@@ -66,12 +66,16 @@ Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa
 
 Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. Chọn phố khi sửa một mục, và xem từng phố ở menu bên trái.
 
+### Tủ ngăn kéo
+
+Khi có hơn 120 mục, khu phố trở nên chật, nên app chuyển sang tủ: mỗi mục một ngăn kéo, xếp theo tên. "Xem tủ" và "Xem khu phố" ở đầu menu bên trái đổi qua lại, có bao nhiêu mục cũng được. Ngăn kéo hé mở là mật khẩu yếu hoặc đã lộ. Có đèn lồng là agent được dùng mục đó.
+
 ### Điền trên trình duyệt
 
 Cài extension theo [README](../README.md#dùng-extension), rồi chọn một trong hai:
 
 - **Có máy chủ:** đăng nhập thẳng trong extension.
-- **Không có máy chủ:** trong app mở Cài đặt > "Trình duyệt" > "Ghép trình duyệt", rồi dán mã vào extension. App phải đang mở.
+- **Không có máy chủ:** trong app mở Cài đặt > "Trình duyệt" > "Ghép trình duyệt", rồi dán mã vào extension. App phải đang chạy. Muốn app vẫn chạy khi đóng cửa sổ, bật Cài đặt > "App trên máy này" > "Chạy ngầm khi đóng cửa sổ".
 
 Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
 
@@ -82,6 +86,14 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 - **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm" ở dòng Logo và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
 - **Cửa hé mở** nghĩa là mật khẩu của nhà đó yếu hoặc đã lộ. Vào nhà, đổi mật khẩu ở trang web rồi lưu bản mới.
 - **Xác thực hai bước:** dành cho tài khoản trên máy chủ. Thiết bị mới phải có thêm mã 6 số, passkey hoặc mã qua email. Đừng chỉ lưu mã này trong chính Home Vault, vì bạn cần nó để vào kho.
+
+### Máy của bạn và các thiết bị khác
+
+- **Luôn mở trên máy này:** Cài đặt > "Bảo mật". Chỉ có trên Windows, mặc định tắt. Bạn mở kho một lần bằng mật khẩu chính, sau đó app không hỏi lại, kể cả sau khi khởi động lại máy. Ai dùng được tài khoản Windows của bạn cũng mở được kho, nên chỉ bật trên máy riêng. Bấm "Khóa" thì kho vẫn khóa, và lần sau hỏi mật khẩu một lần.
+- **Mở cùng máy tính:** Cài đặt > "App trên máy này", sau khi bật "Chạy ngầm khi đóng cửa sổ". App chờ sẵn cạnh đồng hồ.
+- **Ẩn khỏi ảnh chụp màn hình:** Cài đặt > "Bảo mật". Chỉ có trên Windows. Cửa sổ không hiện trong ảnh chụp, video quay và khi chia sẻ màn hình.
+- **Đổi mật khẩu chính:** Cài đặt > "Tài khoản" > "Đổi mật khẩu". Mã khôi phục không đổi. Các bản sao lưu cũ vẫn mở bằng mật khẩu cũ. Nếu dùng máy chủ, các thiết bị khác sẽ bị đăng xuất.
+- **Mất một thiết bị:** nếu dùng máy chủ, vào Cài đặt > "Thiết bị đã đăng nhập" > "Đăng xuất". Những gì thiết bị đó đã đọc thì không lấy lại được, nên hãy đổi cả các mật khẩu quan trọng.
 
 ### Sao lưu
 

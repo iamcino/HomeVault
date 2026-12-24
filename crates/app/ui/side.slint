@@ -113,7 +113,13 @@ component Streets inherits VerticalLayout {
     function leave() { root.doing = 0; root.name = ""; State.let-go += 1; }
     spacing: 2px;
     alignment: start;
-    Head { text: Lang.t("Phố", "Streets"); }
+    HorizontalLayout {
+        Head { text: Lang.t("Phố", "Streets"); horizontal-stretch: 1; }
+        if State.total > 0: Word {
+            text: State.cabinet ? Lang.t("Xem khu phố", "Show the town") : Lang.t("Xem tủ", "Show the cabinet");
+            clicked => { root.leave(); State.show-cabinet(!State.cabinet); root.went(); }
+        }
+    }
     Way {
         text: Lang.t("Cả khu phố", "The whole town");
         count: State.total;

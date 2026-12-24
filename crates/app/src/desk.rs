@@ -72,6 +72,8 @@ type Result<T> = vault_agents::Result<T>;
 const CLIPBOARD: Duration = Duration::from_secs(30);
 /// How often changes from other devices are fetched.
 const FRESH: Duration = Duration::from_secs(60);
+/// With more items the names in the town are hard to read.
+const CROWDED: usize = 120;
 const SHORTEST_PASSWORD: usize = 12;
 
 pub enum Cmd {
@@ -188,6 +190,8 @@ pub enum Cmd {
         on: bool,
         password: String,
     },
+    /// Shows the items in a cabinet instead of the town.
+    ShowCabinet(bool),
     /// Goes on beside the clock when the window is closed.
     SetTray(bool),
     /// Starts with the computer.
@@ -391,6 +395,7 @@ pub struct View {
     pub in_browser: bool,
     pub lock_after: u32,
     pub leaks: LeaksView,
+    pub cabinet: bool,
     pub tray: bool,
     pub stays: Option<bool>,
     /// None where the app cannot do that.
@@ -455,6 +460,10 @@ pub struct Row {
     pub name: String,
     pub about: String,
     pub has_password: bool,
+    pub logo: Option<Png>,
+    pub agents: usize,
+    pub weak: bool,
+    pub leaked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -584,6 +593,8 @@ struct Settings {
     check_newer: bool,
     tray: bool,
     hide_screen: bool,
+    /// None is what fits the number of items.
+    cabinet: Option<bool>,
     /// The vault stays open, whatever `lock_after` says.
     stay: bool,
 }
@@ -597,6 +608,7 @@ impl Default for Settings {
             check_newer: true,
             tray: false,
             hide_screen: false,
+            cabinet: None,
             stay: false,
         }
     }
@@ -1041,6 +1053,10 @@ impl Desk {
                     ),
                 };
                 return Ok(vec![self.view(), Update::Done(done)]);
+            }
+            Cmd::ShowCabinet(on) => {
+                self.settings.cabinet = Some(on);
+                self.save_settings()?;
             }
             Cmd::SetTray(on) => {
                 // Without it nobody would see that the app has started.
@@ -1657,6 +1673,8 @@ impl Desk {
         }
         if let Some(open) = &self.open {
             view.stage = Stage::Open;
+            let many = open.entries.len() > CROWDED;
+            view.cabinet = self.settings.cabinet.unwrap_or(many);
             view.mail = open.mail.clone();
             view.devices = open.devices.iter().map(device_row).collect();
             open.show(&self.home, &self.apps, &mut view);
@@ -1900,6 +1918,20 @@ impl Open {
     }
 
     /// What the search leaves, in the order of the list.
+    fn row(&self, entry: &Entry) -> Row {
+        let shares = self.shares.iter().filter(|share| share.item == entry.id);
+        Row {
+            id: entry.id.to_string(),
+            name: plain(&entry.item.name),
+            about: plain(about(&entry.item)),
+            has_password: Field::Password.of(&entry.item).is_some(),
+            logo: self.logo(entry),
+            agents: shares.count(),
+            weak: Self::is_weak(entry),
+            leaked: self.leaks.times(entry).is_some(),
+        }
+    }
+
     fn found(&self) -> Vec<&Entry> {
         let words = fold(&self.query);
         let words: Vec<_> = words.split_whitespace().collect();
@@ -1923,7 +1955,7 @@ impl Open {
         let found = self.found();
         view.total = self.entries.len();
         view.at = found.iter().position(|one| Some(one.id) == self.chosen);
-        view.items = found.into_iter().map(row).collect();
+        view.items = found.into_iter().map(|entry| self.row(entry)).collect();
         view.actions = actions(&self.query);
         view.detail = self.chosen().ok().map(|entry| self.detail(home, entry));
         view.town = self.town();
@@ -2116,7 +2148,7 @@ impl Open {
         let id = entry.id.to_string();
         let house = town.houses.iter().find(|one| one.id == id);
         Detail {
-            row: row(entry),
+            row: self.row(entry),
             house: house.map(|one| one.house).unwrap_or_default(),
             street: self
                 .street_of(entry)
@@ -2267,15 +2299,6 @@ fn copied() -> Update {
         "Đã sao chép. Tự xóa sau 30 giây",
         "Copied. Cleared in 30 seconds",
     ))
-}
-
-fn row(entry: &Entry) -> Row {
-    Row {
-        id: entry.id.to_string(),
-        name: plain(&entry.item.name),
-        about: plain(about(&entry.item)),
-        has_password: Field::Password.of(&entry.item).is_some(),
-    }
 }
 
 fn code(item: &Item) -> Option<Code> {

@@ -10,7 +10,7 @@ export enum LoginWay { app, mail, backup }
 export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes, new-password, stay-open }
 
 export struct Words { vi: string, en: string }
-export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool }
+export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool, logo: image, agents: int, weak: bool, leaked: bool }
 // Something the app can do, found by its name.
 export struct ActionRow { id: string, name: Words }
 export struct FieldRow { key: string, label: Words, value: string, secret: bool, filled: bool, own: bool }
@@ -171,6 +171,8 @@ export global State {
     in property <LeaksRow> leaks;
     // The app goes on beside the clock, starts with the computer, and stays out
     // of pictures of the screen.
+    // The items stand in a cabinet, not in the town.
+    in property <bool> cabinet;
     in property <bool> tray;
     in property <bool> can-stay;
     in property <bool> stays;
@@ -279,6 +281,7 @@ export global State {
     callback set-hello(on: bool);
     callback check-leaks(on: bool);
     callback stay-open(on: bool, password: string);
+    callback show-cabinet(on: bool);
     callback set-tray(on: bool);
     callback set-start(on: bool);
     callback hide-screen(on: bool);

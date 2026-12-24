@@ -137,6 +137,13 @@ App chỉ gửi 5 ký tự đầu của mã băm SHA-1, rồi tự so phần cò
 
 Cài đặt > Bảo mật > "Lấy logo của trang web" mặc định tắt. Khi bật, app tự hỏi trang chủ của từng trang, không qua dịch vụ trung gian. Trang ngoài internet không thể dẫn app vào thiết bị trong mạng nhà. Mỗi mục còn nhận link PNG hoặc SVG do bạn dán.
 
+### Tủ, chạy ngầm và luôn mở
+
+- Có hơn 120 mục thì app hiện tủ ngăn kéo thay cho khu phố. Đổi qua lại bằng "Xem tủ" và "Xem khu phố".
+- Cài đặt > "App trên máy này": chạy ngầm cạnh đồng hồ khi đóng cửa sổ, và mở cùng máy tính. Mặc định tắt.
+- Cài đặt > Bảo mật > "Luôn mở trên máy này" (chỉ Windows, mặc định tắt): khóa mở kho được DPAPI của Windows mã hóa theo tài khoản Windows của bạn. Phần mềm chạy dưới tài khoản đó cũng giải mã được, nên chỉ bật trên máy riêng. Bấm Khóa thì khóa này bị xóa.
+- Cài đặt > Bảo mật > "Ẩn khỏi ảnh chụp màn hình" (chỉ Windows, mặc định tắt).
+
 ### Chất liệu
 
 Cài đặt > "Giao diện" có bốn chất liệu: sứ, kính, giấy và mực, mỗi loại có bản sáng và tối.

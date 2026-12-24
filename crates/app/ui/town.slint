@@ -146,6 +146,32 @@ component Hill inherits Image {
     source: Town.hill(Material.kind, Theme.dark, root.number, root.wide);
 }
 
+// An agent asks for something.
+export component Gate {
+    callback show-waiting();
+    preferred-width: gate.preferred-width;
+    height: gate.preferred-height;
+    MaterialSurface { width: 100%; height: 100%; seed: 4; }
+    gate := HorizontalLayout {
+        width: 100%;
+        padding: Theme.sp-3;
+        padding-left: Theme.sp-4;
+        spacing: Theme.sp-3;
+        VerticalLayout { alignment: center; Glyph { size: 22px; icon: Glyphs.agent; ink: Material.words; heat: 1; } }
+        Text {
+            horizontal-stretch: 1;
+            text: Lang.t(State.waiting[0].agent + " xin vào nhà " + State.waiting[0].items, State.waiting[0].agent + " asks to enter " + State.waiting[0].items);
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: Theme.fs-heading;
+            font-weight: 500;
+            color: Material.ink;
+        }
+        MaterialButton { text: Lang.t("Xem", "Look"); primary: true; clicked => { root.show-waiting(); } }
+        MaterialButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(State.waiting[0].request, "no", ""); } }
+    }
+}
+
 export component Street inherits Rectangle {
     // The window gives the size, so that it can decide what fits.
     preferred-width: 100%;
@@ -343,29 +369,10 @@ export component Street inherits Rectangle {
         near := TouchArea { }
         Lights { width: 100%; height: 100%; pointer: near.has-hover ? near.mouse-x : -1000px; }
     }
-    if State.waiting.length > 0 && !root.inside: Rectangle {
+    if State.waiting.length > 0 && !root.inside: Gate {
         x: root.inset + Theme.sp-6;
         y: Theme.sp-3;
-        width: min(gate.preferred-width, root.free - 2 * Theme.sp-6);
-        height: gate.preferred-height;
-        MaterialSurface { width: 100%; height: 100%; seed: 4; }
-        gate := HorizontalLayout {
-            width: 100%;
-            padding: Theme.sp-3;
-            padding-left: Theme.sp-4;
-            spacing: Theme.sp-3;
-            VerticalLayout { alignment: center; Glyph { size: 22px; icon: Glyphs.agent; ink: Material.words; heat: 1; } }
-            Text {
-                horizontal-stretch: 1;
-                text: Lang.t(State.waiting[0].agent + " xin vào nhà " + State.waiting[0].items, State.waiting[0].agent + " asks to enter " + State.waiting[0].items);
-                overflow: elide;
-                vertical-alignment: center;
-                font-size: Theme.fs-heading;
-                font-weight: 500;
-                color: Material.ink;
-            }
-            MaterialButton { text: Lang.t("Xem", "Look"); primary: true; clicked => { root.show-waiting(); } }
-            MaterialButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(State.waiting[0].request, "no", ""); } }
-        }
+        width: min(self.preferred-width, root.free - 2 * Theme.sp-6);
+        show-waiting => { root.show-waiting(); }
     }
 }

@@ -329,15 +329,21 @@ impl App {
 
     /// Opens this sheet of the settings, if it is not open yet.
     fn sheet(&mut self, name: &str) {
+        self.look_below();
         if self.button(name).accessible_expanded() != Some(true) {
             self.click(name);
         }
     }
 
-    /// For what is further down than the window shows.
-    fn click_below(&mut self, label: &str) {
+    /// Makes the window so high that nothing has to be scrolled to.
+    fn look_below(&self) {
         let window = self.ui.window();
         cino_ui::render::render(window, 1100, 1500, 1.0, Duration::ZERO).unwrap();
+    }
+
+    /// For what is further down than the window shows.
+    fn click_below(&mut self, label: &str) {
+        self.look_below();
         self.click(label);
     }
 
@@ -1446,8 +1452,10 @@ fn everything_is_found_and_done_from_the_keyboard() {
     assert_eq!(app.state().get_items().row_count(), 0);
     app.shot("command");
     app.keys([Key::Return]);
+    app.look_below();
     app.button("Browsers");
     app.with_ctrl("f");
+    app.look_below();
     assert!(app.all("Browsers").is_empty());
     app.with_ctrl("n");
     assert!(app.state().get_form_open());
@@ -2306,4 +2314,64 @@ fn the_vault_stays_open_until_it_is_locked_by_hand() {
     settings(&mut app);
     app.click("Turn off stay open on this computer");
     assert!(!kept.exists() && !restart(&mut app));
+}
+
+#[test]
+fn many_items_stand_in_a_cabinet() {
+    let mut app = App::new();
+    app.register();
+    app.add("Router", "admin", "admin", "");
+    assert!(!app.state().get_cabinet());
+    // A lot of them come from another device.
+    let step = Session::login(&app.server, "cino", PASSWORD, "Phone").unwrap();
+    let LoginStep::Done(phone) = step else {
+        panic!("there is no second step")
+    };
+    let vault = phone.unlock(PASSWORD).unwrap();
+    let names = [
+        "GitHub",
+        "GitLab",
+        "Figma",
+        "Notion",
+        "Slack",
+        "MoMo",
+        "PayPal",
+        "Techcombank",
+        "Shopee",
+        "Netflix",
+        "Spotify",
+        "Steam",
+    ];
+    let mut none = Vec::new();
+    for at in 0..130 {
+        let turn = at / names.len();
+        let draft = vault_client::Draft {
+            login: true,
+            name: match turn {
+                0 => names[at].into(),
+                _ => format!("{} {}", names[at % names.len()], turn + 1),
+            },
+            username: "cino@example.com".into(),
+            password: format!("Kd8-{at}-vQ2m-xT7z-Rw"),
+            ..Default::default()
+        };
+        draft.save(&vault, &mut none).unwrap();
+    }
+    app.sent.borrow_mut().push(Cmd::Refresh);
+    app.settle();
+    assert_eq!(app.state().get_items().row_count(), 131);
+    assert!(app.state().get_cabinet());
+    app.shot("cabinet");
+    // Only those that can be seen are made.
+    let drawers = names.iter().map(|name| app.all(name).len()).sum::<usize>();
+    assert!(drawers < 12, "{drawers}");
+
+    app.write("Search the vault", "router");
+    app.shot("cabinet-found");
+    app.click("Router");
+    assert_eq!(app.state().get_detail().name, "Router");
+    assert!(app.state().get_inside());
+    app.click("Back to the cabinet");
+    app.click("Show the town");
+    assert!(!app.state().get_cabinet());
 }
