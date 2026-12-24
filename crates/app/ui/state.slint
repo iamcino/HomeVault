@@ -33,7 +33,10 @@ export struct HouseRow {
     away: bool,
     chosen: bool,
     weak: bool,
+    leaked: bool,
 }
+// The check for stolen passwords, and what it found.
+export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed: bool }
 export struct TreeRow { kind: int, x: length, y: length, size: float }
 export struct SignRow { name: Words, x: length }
 export struct StreetRow { id: string, name: Words, count: int, on: bool }
@@ -146,6 +149,9 @@ export global State {
     // From 0, weak, to 2. -1 without a password.
     in property <int> strength: -1;
     in property <string> twins;
+    // How often it was seen among stolen passwords. Empty when it was not.
+    in property <Words> leaked;
+    in property <LeaksRow> leaks;
     in property <bool> has-site;
     in property <int> guests-inside;
     // Where its street is among them.
@@ -233,6 +239,7 @@ export global State {
     callback unlock(password: string);
     callback unlock-with-hello();
     callback set-hello(on: bool);
+    callback check-leaks(on: bool);
     callback pin-settings();
     callback offer-passkeys(on: bool);
     callback passkey-settings();
@@ -308,6 +315,7 @@ export global Town {
     in property <[string]> street-names-en;
     // Only a street or what one agent may use is shown.
     in property <bool> somewhere;
+    in property <bool> leaked;
     in property <GuestRow> guest;
 
     // A house on its way to another street.
@@ -327,6 +335,11 @@ export global Town {
     pure callback hill(kind: int, dark: bool, at: int, width: length) -> image;
     pure callback tree(kind: int, dark: bool, which: int, large: float) -> image;
     pure callback disc(kind: int, dark: bool, large: float) -> image;
+    // At Christmas: the sleigh, the large tree, a snowman and presents.
+    pure callback decor(dark: bool, which: int, large: float) -> image;
+    pure callback snow(dark: bool, large: float) -> image;
+    // Santa Claus has come. He comes once, and then he stays.
+    in-out property <bool> visited;
     pure callback section(kind: int, dark: bool, style: int, seed: int, large: float) -> image;
     pure callback logo(kind: int, dark: bool, size: length, large: float) -> image;
     // For the bar of Windows. It follows the season, not the material.

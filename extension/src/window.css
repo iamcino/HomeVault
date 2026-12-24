@@ -201,6 +201,14 @@ body.confirm #window { min-height: 100vh; padding: 24px; }
 
 /* The first page, and the vault while it is locked: the scene of the material. */
 body.setup, body.vault.alone { min-height: 100vh; display: grid; place-items: center; padding: 24px 24px max(120px, 13vw); background: var(--scene) center bottom / max(100%, 900px) auto no-repeat; }
+
+/* At Christmas there is something to see. It is a picture, not a button. */
+[data-material="wool"] { --foot: url("look/wool-light-foot.webp"); --yard: url("look/wool-light-yard.webp"); }
+@media (prefers-color-scheme: dark) { [data-material="wool"] { --foot: url("look/wool-dark-foot.webp"); --yard: url("look/wool-dark-yard.webp"); } }
+[data-material="wool"] body.popup::after { content: ""; display: block; height: 108px; background: var(--foot) center bottom / 360px 108px no-repeat; }
+@media (min-width: 900px) and (min-height: 620px) {
+  [data-material="wool"] :is(body.setup, body.vault.alone) { background: var(--yard) left 24px bottom / 280px 230px no-repeat, var(--scene) center bottom / max(100%, 900px) auto no-repeat; }
+}
 .setup #window, body.vault.alone #window { display: flex; width: 100%; max-width: 380px; height: auto; gap: 20px; padding: 0; }
 :is(.setup, .unlock) .logo { width: 64px; height: 64px; margin: 0 auto 20px; }
 :is(.setup, .unlock) .logo svg { width: 42px; height: 42px; }
@@ -324,6 +332,7 @@ body.vault:not(.alone) [role="status"].trouble { background: #b40000; color: #ff
 /* A contrast theme gets plain boxes in the colours of the system. */
 @media (forced-colors: active) {
   html, body { background: Canvas !important; }
+  body.popup::after { display: none !important; }
   .group, .sheet, button.wide, button.icon, .finder { border: 1px solid CanvasText; }
   [aria-current], button.main { border-color: Highlight !important; }
 }

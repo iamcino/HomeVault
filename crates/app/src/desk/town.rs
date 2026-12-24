@@ -76,6 +76,8 @@ pub enum Place {
     Street(Option<Uuid>),
     /// Where an agent may go in.
     Agent(Uuid),
+    /// Whose password was stolen somewhere.
+    Leaked,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -89,6 +91,8 @@ pub struct Town {
     /// What to look at: its middle, its width and height. None is everything.
     pub focus: Option<[f32; 4]>,
     pub streets: Vec<StreetRow>,
+    /// The houses with a stolen password are looked at.
+    pub leaked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +111,7 @@ pub struct HouseRow {
     pub away: bool,
     pub chosen: bool,
     pub weak: bool,
+    pub leaked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +166,7 @@ impl Open {
             Place::Everywhere => true,
             Place::Street(street) => self.street_of(entry).map(|one| one.id) == street,
             Place::Agent(agent) => self.given(entry.id, agent).is_some(),
+            Place::Leaked => self.leaks.times(entry).is_some(),
         }
     }
 
@@ -188,6 +194,7 @@ impl Open {
         let mut town = Town {
             width,
             streets: self.street_rows(),
+            leaked: self.place == Place::Leaked,
             ..Town::default()
         };
         let found: Vec<_> = self.found().into_iter().map(|entry| entry.id).collect();
@@ -254,7 +261,7 @@ impl Open {
                 seed: seed(entry.id),
                 grown: self.uses.grown(entry.id),
                 lit: self.uses.is_lately(entry.id),
-                ajar: Self::is_weak(entry),
+                ajar: Self::is_weak(entry) || self.leaks.times(entry).is_some(),
             };
             let lives = self.entries.iter().filter(lives);
             let mut list: Vec<_> = lives.map(|entry| (entry, house(entry))).collect();
@@ -315,7 +322,8 @@ impl Open {
                     agents: shares.count(),
                     away: is_away(entry.id),
                     chosen: self.chosen == Some(entry.id),
-                    weak: house.ajar,
+                    weak: Self::is_weak(entry),
+                    leaked: self.leaks.times(entry).is_some(),
                 });
             }
             // Something grows where nobody lives.

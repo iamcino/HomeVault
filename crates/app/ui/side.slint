@@ -145,6 +145,14 @@ component Streets inherits VerticalLayout {
             left => { root.leave(); }
         }
     }
+    if State.leaks.found > 0: Way {
+        text: Lang.t("Mật khẩu đã lộ", "Stolen passwords");
+        count: State.leaks.found;
+        on: Town.leaked;
+        has-icon: true;
+        icon: Glyphs.shield;
+        clicked => { root.leave(); State.go("leaked", ""); root.went(); }
+    }
     if root.doing != 1: Way { text: Lang.t("Thêm phố", "Add a street"); has-icon: true; icon: Glyphs.add; ink: Material.words; clicked => { root.name = ""; root.doing = 1; } }
     if root.doing == 1: Naming { text <=> root.name; saved => { State.add-street(root.name); root.leave(); } left => { root.leave(); } }
     if State.guests.length > 0: Rectangle { height: 14px; }

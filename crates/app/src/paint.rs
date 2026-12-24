@@ -3,7 +3,7 @@
 use std::{cell::RefCell, collections::HashMap, thread};
 
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
-use vault_town::{self as town, House, Kind, Picture};
+use vault_town::{self as town, Decor, House, Kind, Picture};
 
 use crate::show::Town;
 
@@ -13,6 +13,8 @@ type Key = (&'static str, i32, bool, [i32; 5], u32);
 /// When the pictures take more, all of them go, and those on the screen are
 /// painted again.
 const ROOM: usize = 160 << 20;
+/// The material of Christmas.
+const WOOL: i32 = 4;
 /// As many more houses are painted at once.
 const MOST: usize = 63;
 
@@ -153,6 +155,19 @@ pub fn bind(ui: &Town) {
         let what = [style, seed, 0, 0, 0];
         once(("section", kind, dark, what, step(large)), |kind, large| {
             town::section(kind, dark, style as u8, seed as u32, large)
+        })
+    });
+    ui.on_decor(|dark, which, large| {
+        let what = [which, 0, 0, 0, 0];
+        once(("decor", WOOL, dark, what, step(large)), |_, large| {
+            let which = usize::try_from(which).unwrap_or_default();
+            let one = Decor::ALL.get(which).copied().unwrap_or(Decor::Tree);
+            one.paint(dark, large)
+        })
+    });
+    ui.on_snow(|dark, large| {
+        once(("snow", WOOL, dark, [0; 5], step(large)), |_, large| {
+            town::snow(dark, (640.0, 420.0), large)
         })
     });
     ui.on_logo(|kind, dark, size, large| {

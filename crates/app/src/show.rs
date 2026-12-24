@@ -117,6 +117,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_unlock, |password| Cmd::Unlock(password.into()));
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
+    on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
     on!(on_pin_settings, || Cmd::PinSettings);
     on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
     on!(on_passkey_settings, || Cmd::PasskeySettings);
@@ -153,6 +154,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_open_site, || Cmd::OpenSite);
     on!(on_go, |place, id| Cmd::Go(match place.as_str() {
         "street" => Where::Street(id.parse().ok()),
+        "leaked" => Where::Leaked,
         "agent" => id.parse().map_or(Where::Everywhere, Where::Agent),
         _ => Where::Everywhere,
     }));
@@ -442,6 +444,13 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_can_mail(mail.on);
     state.set_mail(mail.email.unwrap_or_default().into());
     state.set_lock_after(view.lock_after as i32);
+    state.set_leaks(LeaksRow {
+        on: view.leaks.on,
+        checked: view.leaks.checked as i32,
+        found: view.leaks.found as i32,
+        busy: view.leaks.busy,
+        failed: view.leaks.failed,
+    });
     state.set_total(view.total as i32);
     set(
         &state.get_items(),
@@ -499,6 +508,7 @@ fn show(state: &State, town: &Town, view: View) {
     );
     state.set_strength(detail.strength.unwrap_or(-1));
     state.set_twins(detail.twins.into());
+    state.set_leaked(detail.leaked.map(words).unwrap_or_default());
     state.set_has_site(detail.has_site);
     let inside = detail.shares.iter().filter(|one| one.how != How::No);
     state.set_guests_inside(inside.count() as i32);
@@ -639,7 +649,8 @@ fn show_town(
     if let Some((_, row)) = guests.iter().find(|(on, _)| *on) {
         guest = row.clone();
     }
-    ui.set_somewhere(!guest.id.is_empty() || town.streets.iter().any(|one| one.on));
+    ui.set_somewhere(!guest.id.is_empty() || town.streets.iter().any(|one| one.on) || town.leaked);
+    ui.set_leaked(town.leaked);
     ui.set_guest(guest);
     set(
         &state.get_guests(),
@@ -683,6 +694,7 @@ fn show_town(
             away: one.away,
             chosen: one.chosen,
             weak: one.weak,
+            leaked: one.leaked,
         });
     }
     let [far, middle, front] = houses;

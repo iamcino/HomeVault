@@ -10,6 +10,7 @@ pub mod error;
 pub mod generator;
 pub mod item;
 pub mod keys;
+pub mod leaks;
 pub mod link;
 pub mod own;
 pub mod passkey;

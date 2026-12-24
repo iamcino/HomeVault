@@ -76,6 +76,12 @@ Khi bật cách đầu tiên, bạn nhận 10 mã dự phòng, mỗi mã dùng m
 
 Bước thứ hai chặn người biết mật khẩu chính đăng nhập từ máy khác. Nó không mã hóa kho, và ai chiếm được máy chủ thì bỏ qua được nó, nên mật khẩu chính vẫn phải mạnh.
 
+### Tìm mật khẩu đã lộ
+
+Cài đặt > Bảo mật > "Tìm mật khẩu đã lộ" đối chiếu mật khẩu trong kho với [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Mặc định tắt. Khi bật, app hỏi lại mỗi tuần một lần, và cánh cửa của nhà có mật khẩu đã lộ sẽ hé mở.
+
+App chỉ gửi 5 ký tự đầu của mã băm SHA-1, rồi tự so phần còn lại trên máy. Dịch vụ đó không nhận mật khẩu, tên đăng nhập hay tên trang. Họ vẫn thấy địa chỉ IP của bạn và những nhóm 5 ký tự được hỏi. Kết quả nằm trong một tệp đã mã hóa trên máy và bị xóa khi tắt.
+
 Cài đặt > "Giao diện" có bốn chất liệu: sứ, kính, giấy và mực, mỗi loại có bản sáng và tối.
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.

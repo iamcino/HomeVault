@@ -1,6 +1,7 @@
 use crate::{
-    house::{fill, seed},
+    house::{fill, flat, seed},
     material::{rgb, Kind, Picture, Piece},
+    noel,
     pen::Pen,
 };
 
@@ -187,7 +188,7 @@ pub fn tree(kind: Kind, dark: bool, which: i32, scale: f32) -> Picture {
         [0x2f7a5b, 0x2f7a5b],
     ]);
     let fold = |u: f32| if u < 22.0 { 0.4 } else { -0.8 };
-    Piece {
+    let mut out = Piece {
         seed: seed(which.unsigned_abs() + 1),
         tint: Some(rgb(tint[usize::from(dark)])),
         fold: Some(&fold),
@@ -195,5 +196,37 @@ pub fn tree(kind: Kind, dark: bool, which: i32, scale: f32) -> Picture {
         mark: (kind == Kind::Porcelain && !dark).then(|| fill(kind, dark)),
         ..Piece::new(kind, dark, scale, (44.0, 60.0), &shape)
     }
-    .paint()
+    .paint();
+    if kind == Kind::Wool {
+        let snow = |pen: &mut Pen| {
+            shape(pen);
+            pen.erase = true;
+            pen.shift(0.0, 5.0);
+            shape(pen);
+        };
+        let snow = Piece {
+            round: 2.5,
+            tint: Some(noel::SNOW),
+            ..Piece::new(kind, dark, scale, (44.0, 60.0), &snow)
+        };
+        out.lay(&snow.paint(), 0, 0);
+        // One of three stays as it grew in the wood.
+        if which % TREES != 1 {
+            let bulbs = [
+                (18.0, 18.0),
+                (25.0, 20.0),
+                (14.0, 32.0),
+                (22.0, 34.0),
+                (30.0, 31.0),
+                (10.0, 46.0),
+                (18.5, 47.0),
+                (27.0, 47.0),
+                (35.0, 45.0),
+            ];
+            noel::lights(&mut out, dark, scale, 2.0, &bulbs);
+            let tip = |pen: &mut Pen| noel::star(pen, 22.0, 0.0, 6.5);
+            flat(&mut out, scale, rgb(0xf0b53c), 1.0, &tip);
+        }
+    }
+    out
 }
