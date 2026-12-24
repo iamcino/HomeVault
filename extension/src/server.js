@@ -45,6 +45,7 @@ const fromBase64 = (words) => Uint8Array.from(atob(words), (letter) => letter.ch
 export const settings = async () => ({
   lockAfter: LOCK_AFTER,
   stay: false,
+  checkLeaks: false,
   ...(await store.get("settings")),
 });
 
@@ -88,6 +89,7 @@ function refresh() {
     try {
       await store.put("items", await run("fetch"));
       fetched = Date.now();
+      checkLeaks();
     } catch (why) {
       // Another device logged this one out.
       if (why.kind === "logged_out") await forgetHere();
@@ -97,6 +99,60 @@ function refresh() {
     }
   })();
   return fetching;
+}
+
+// --- passwords that were stolen somewhere ---------------------------------------
+
+const LEAKS = "https://api.pwnedpasswords.com";
+const LEAKS_AGAIN = 10 * 60 * 1000;
+let checking = null;
+let noLeaksUntil = 0;
+
+const recallLeaks = async () => run("set_leaks", (await store.get("leaks")) ?? null);
+
+/** Asks about each password once a week, a few signs of its print at a time.
+    Nothing is asked before the person turns it on. */
+export function checkLeaks() {
+  checking ??= (async () => {
+    let left = 1;
+    try {
+      while (left && (await settings()).checkLeaks && Date.now() > noLeaksUntil) {
+        left = await run("check_leaks", LEAKS);
+        if (!left || left % 20 === 0) await store.put("leaks", await run("leaks"));
+      }
+    } catch {
+      noLeaksUntil = Date.now() + LEAKS_AGAIN;
+    } finally {
+      checking = null;
+    }
+    return { left };
+  })();
+  return checking;
+}
+
+/** Gives how many are left to ask about, which is 0 when all went well. */
+export async function setLeaks(on) {
+  await change({ checkLeaks: on });
+  noLeaksUntil = 0;
+  if (on) return checkLeaks();
+  await store.remove("leaks");
+  await run("set_leaks", null);
+  return { left: 0 };
+}
+
+// --- what was used here -----------------------------------------------------------
+
+/** By item: how often, and when last, in seconds. For the lights of the town. */
+export async function uses() {
+  const sealed = await store.get("uses");
+  return sealed ? JSON.parse(await run("unseal", "uses", sealed).catch(() => "{}")) : {};
+}
+
+async function used(id) {
+  const all = await uses();
+  const [times = 0] = all[id] ?? [];
+  all[id] = [times + 1, Math.floor(Date.now() / 1000)];
+  await store.put("uses", await run("seal", "uses", JSON.stringify(all)));
 }
 
 /** Opens the vault again when it should be open. */
@@ -117,6 +173,7 @@ async function reopen() {
   if (await run("is_open")) return "open";
   await run("set_session", session);
   await run("unlock_with_key", key);
+  await recallLeaks();
   const items = await store.get("items");
   if (items) await run("load", items);
   const news = refresh();
@@ -128,6 +185,7 @@ async function reopen() {
 async function opened() {
   await store.put("session", await run("session"));
   await keep(await run("key"));
+  await recallLeaks();
   fetched = 0;
   const items = await store.get("items");
   if (items) await run("load", items).catch(() => store.remove("items"));
@@ -230,8 +288,17 @@ export async function manage(call) {
   const { answer, changed } = JSON.parse(await run("manage", JSON.stringify(call)));
   await chrome.storage.session.set({ used: Date.now() });
   if (changed) await refresh();
+  if (call.call === "value" && call.uses) await used(call.id).catch(() => {});
   return answer;
 }
+
+export async function changePassword(old, password) {
+  await run("change_password", old, password);
+  await store.put("session", await run("session"));
+}
+
+export const devices = async () => ({ devices: JSON.parse(await run("devices")) });
+export const logOutDevice = (id) => run("log_out_device", id);
 
 /** Whose vault it is. */
 export async function account() {
@@ -242,6 +309,7 @@ export async function account() {
 export async function ask(call) {
   const { answer, changed, in_use, copy } = JSON.parse(await run("ask", JSON.stringify(call)));
   if (in_use) await chrome.storage.session.set({ used: Date.now() });
+  if (call.id && ["copy", "fill"].includes(call.call)) await used(call.id).catch(() => {});
   if (changed) await refresh().catch(() => {});
   else if (Date.now() - fetched > FRESH) refresh().catch(() => {});
   return copy == null ? answer : { ...answer, copy };

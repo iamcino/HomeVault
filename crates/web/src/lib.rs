@@ -6,10 +6,11 @@ use serde::Serialize;
 use vault_api::Changes;
 use vault_client::{
     exchange::{self, Format},
-    manage,
+    leaks,
+    manage::{self, Opened},
     second::{passkey_site, HalfLogin, LoginStep, TotpSetup},
     site::Call,
-    streets, Entry, Error, Result, Session, Vault,
+    Error, Result, Session,
 };
 use vault_core::code::Code;
 use wasm_bindgen::prelude::*;
@@ -18,15 +19,12 @@ use wasm_bindgen::prelude::*;
 #[derive(Default)]
 pub struct Keeper {
     session: Option<Session>,
-    open: Option<Open>,
+    open: Option<Opened>,
     /// A login that waits for its second step, until `waiting` hands it out.
     half: Option<HalfLogin>,
 }
 
-struct Open {
-    vault: Vault,
-    entries: Vec<Entry>,
-}
+const LEAKS: &str = "leaks";
 
 /// What came of a call, for the extension to act on.
 #[derive(Serialize)]
@@ -240,10 +238,7 @@ impl Keeper {
         let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
         let key = key.try_into().map_err(|_| trouble(Error::Answer))?;
         let vault = session.unlock_with_key(key).map_err(trouble)?;
-        self.open = Some(Open {
-            vault,
-            entries: Vec::new(),
-        });
+        self.open = Some(Opened::new(vault));
         Ok(())
     }
 
@@ -260,7 +255,7 @@ impl Keeper {
     pub fn fetch(&mut self) -> std::result::Result<String, JsError> {
         let open = self.opened().map_err(trouble)?;
         let sealed = open.vault.sealed_items().map_err(trouble)?;
-        open.entries = open.vault.read(&sealed).map_err(trouble)?;
+        open.read(&sealed).map_err(trouble)?;
         text(&sealed).map_err(trouble)
     }
 
@@ -268,7 +263,7 @@ impl Keeper {
     pub fn load(&mut self, sealed: &str) -> std::result::Result<(), JsError> {
         let open = self.opened().map_err(trouble)?;
         let sealed: Changes = read(sealed).map_err(trouble)?;
-        open.entries = open.vault.read(&sealed).map_err(trouble)?;
+        open.read(&sealed).map_err(trouble)?;
         Ok(())
     }
 
@@ -292,9 +287,7 @@ impl Keeper {
     pub fn manage(&mut self, call: &str) -> std::result::Result<String, JsError> {
         let open = self.opened().map_err(trouble)?;
         let call: manage::Call = read(call).map_err(trouble)?;
-        let done = call
-            .run(&open.vault, &mut open.entries, now())
-            .map_err(trouble)?;
+        let done = call.run(open, now()).map_err(trouble)?;
         let answer = Answer {
             answer: done.answer,
             changed: done.changed,
@@ -314,9 +307,71 @@ impl Keeper {
             false => Format::Json,
         };
         let sealed = open.vault.sealed_items().map_err(trouble)?;
-        let streets = streets::of(&open.vault, &sealed).map_err(trouble)?;
-        let (file, _) = exchange::write(format, &open.entries, &streets).map_err(trouble)?;
+        open.read(&sealed).map_err(trouble)?;
+        let (file, _) = exchange::write(format, &open.entries, &open.streets).map_err(trouble)?;
         String::from_utf8(file.to_vec()).map_err(|_| trouble(Error::Answer))
+    }
+
+    /// Asks about some of the passwords that may have been stolen. Gives how
+    /// many are left to ask about.
+    pub fn check_leaks(&mut self, service: &str) -> std::result::Result<usize, JsError> {
+        let open = self.opened().map_err(trouble)?;
+        let due: Vec<_> = open.leaks.due(&open.entries, now()).into_iter().collect();
+        let Some(some) = due
+            .chunk_by(|one, next| one.shared() == next.shared())
+            .next()
+        else {
+            return Ok(0);
+        };
+        let times = leaks::times(service, some).map_err(trouble)?;
+        let learned = some.iter().cloned().zip(times).collect();
+        open.leaks.learn(learned, now());
+        Ok(due.len() - some.len())
+    }
+
+    /// What came of that, sealed, to keep on this device.
+    pub fn leaks(&mut self) -> std::result::Result<Vec<u8>, JsError> {
+        let open = self.opened().map_err(trouble)?;
+        let known = text(&open.leaks).map_err(trouble)?;
+        open.vault.seal(LEAKS, known.as_bytes()).map_err(trouble)
+    }
+
+    /// With what `leaks` gave, or nothing to forget it.
+    pub fn set_leaks(&mut self, sealed: Option<Vec<u8>>) -> std::result::Result<(), JsError> {
+        let open = self.opened().map_err(trouble)?;
+        let plain = sealed.and_then(|sealed| open.vault.unseal(LEAKS, &sealed).ok());
+        let known = plain.and_then(|plain| serde_json::from_slice(&plain).ok());
+        open.leaks = known.unwrap_or_default();
+        Ok(())
+    }
+
+    /// For what this device keeps to itself, such as when an item was used.
+    pub fn seal(&mut self, name: &str, plain: &str) -> std::result::Result<Vec<u8>, JsError> {
+        let open = self.opened().map_err(trouble)?;
+        open.vault.seal(name, plain.as_bytes()).map_err(trouble)
+    }
+
+    pub fn unseal(&mut self, name: &str, sealed: &[u8]) -> std::result::Result<String, JsError> {
+        let open = self.opened().map_err(trouble)?;
+        let plain = open.vault.unseal(name, sealed).map_err(trouble)?;
+        String::from_utf8(plain.to_vec()).map_err(|_| trouble(Error::Answer))
+    }
+
+    pub fn change_password(&mut self, old: &str, new: &str) -> std::result::Result<(), JsError> {
+        let session = self.session.as_mut().ok_or_else(locked).map_err(trouble)?;
+        session.change_password(old, new).map_err(trouble)
+    }
+
+    /// Where the account is logged in.
+    pub fn devices(&self) -> std::result::Result<String, JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        text(&session.devices().map_err(trouble)?).map_err(trouble)
+    }
+
+    pub fn log_out_device(&self, id: &str) -> std::result::Result<(), JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        let id = id.parse().map_err(|_| trouble(Error::Answer))?;
+        session.remove_device(id).map_err(trouble)
     }
 
     /// Also when the server is out of reach: then only this device forgets.
@@ -343,14 +398,11 @@ impl Keeper {
     fn open(&mut self, session: Session, password: &str) -> Result<()> {
         let vault = session.unlock(password)?;
         self.session = Some(session);
-        self.open = Some(Open {
-            vault,
-            entries: Vec::new(),
-        });
+        self.open = Some(Opened::new(vault));
         Ok(())
     }
 
-    fn opened(&mut self) -> Result<&mut Open> {
+    fn opened(&mut self) -> Result<&mut Opened> {
         self.open.as_mut().ok_or_else(locked)
     }
 }

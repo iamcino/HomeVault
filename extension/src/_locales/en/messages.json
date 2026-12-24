@@ -738,5 +738,230 @@
   },
   "tooLarge": {
     "message": "The file is too large"
+  },
+  "menu": {
+    "message": "Streets and agents"
+  },
+  "town": {
+    "message": "Town"
+  },
+  "streets": {
+    "message": "Streets"
+  },
+  "street": {
+    "message": "Street"
+  },
+  "wholeTown": {
+    "message": "The whole town"
+  },
+  "noStreet": {
+    "message": "No street yet"
+  },
+  "whichStreet": {
+    "message": "Which street this is on"
+  },
+  "streetName": {
+    "message": "Name of the street"
+  },
+  "addStreet": {
+    "message": "Add a street"
+  },
+  "rename": {
+    "message": "Rename"
+  },
+  "removeStreet": {
+    "message": "Remove street"
+  },
+  "housesStay": {
+    "message": "Its houses stay, only without a street"
+  },
+  "showTown": {
+    "message": "Show the town"
+  },
+  "showCabinet": {
+    "message": "Show the cabinet"
+  },
+  "leaked": {
+    "message": "Stolen password"
+  },
+  "weak": {
+    "message": "Weak password"
+  },
+  "leakedPasswords": {
+    "message": "Stolen passwords"
+  },
+  "leakedHint": {
+    "message": "This password was stolen: it was seen $1 times in stolen lists. Change it on the website too."
+  },
+  "weakHint": {
+    "message": "The door is ajar: this password is weak."
+  },
+  "sameLock": {
+    "message": "Same lock as $1."
+  },
+  "agentsHere": {
+    "message": "Agents that may use it: $1"
+  },
+  "manageAgents": {
+    "message": "Manage agents"
+  },
+  "connectAgent": {
+    "message": "Connect an agent"
+  },
+  "noLogo": {
+    "message": "No logo yet"
+  },
+  "logoFromSite": {
+    "message": "From the browser"
+  },
+  "logoLink": {
+    "message": "Link to a PNG or SVG"
+  },
+  "badLogo": {
+    "message": "There is no picture to be had from this link"
+  },
+  "addHidden": {
+    "message": "Add a hidden field"
+  },
+  "hiddenName": {
+    "message": "Name, such as PIN"
+  },
+  "hiddenValue": {
+    "message": "What to hide"
+  },
+  "hiddenFields": {
+    "message": "Hidden fields"
+  },
+  "emptyRemoves": {
+    "message": "Leave it empty to remove it"
+  },
+  "recoveryCodes": {
+    "message": "2FA recovery codes"
+  },
+  "noCodes": {
+    "message": "None yet"
+  },
+  "codesLeft": {
+    "message": "$1 left. Each works once"
+  },
+  "pasteCodes": {
+    "message": "Paste it all here, each code is found by itself"
+  },
+  "copyAndMark": {
+    "message": "Copy and mark as used"
+  },
+  "takeMarkOff": {
+    "message": "Used. Press to take the mark off"
+  },
+  "crossed": {
+    "message": "Copied, and crossed out"
+  },
+  "notCrossed": {
+    "message": "Not crossed out any more"
+  },
+  "duplicates": {
+    "message": "Duplicates"
+  },
+  "tidyUp": {
+    "message": "Tidy up duplicates"
+  },
+  "noTwice": {
+    "message": "No duplicates left"
+  },
+  "groupOf": {
+    "message": "Group $1 of $2"
+  },
+  "copiesAgree": {
+    "message": "The copies agree."
+  },
+  "copiesDiffer": {
+    "message": "The copies differ."
+  },
+  "mainCopy": {
+    "message": "Main copy"
+  },
+  "canUseIt": {
+    "message": "Agents that may use it:"
+  },
+  "showPasswords": {
+    "message": "Show passwords"
+  },
+  "hidePasswords": {
+    "message": "Hide passwords"
+  },
+  "later": {
+    "message": "Later"
+  },
+  "tidyHint": {
+    "message": "Merge: the chosen copy gets everything the others have, and what differs becomes a hidden field. Keep only this: the others are deleted."
+  },
+  "keepApart": {
+    "message": "Keep apart"
+  },
+  "keepOnly": {
+    "message": "Keep only this"
+  },
+  "merge": {
+    "message": "Merge"
+  },
+  "merged": {
+    "message": "Merged"
+  },
+  "keptOne": {
+    "message": "Kept one, deleted the others"
+  },
+  "undo": {
+    "message": "Undo"
+  },
+  "undone": {
+    "message": "Undone"
+  },
+  "otherCopy": {
+    "message": "$1 (other copy)"
+  },
+  "securitySheet": {
+    "message": "Security"
+  },
+  "staysOpen": {
+    "message": "Stays open"
+  },
+  "looksForLeaks": {
+    "message": "Looks for stolen passwords"
+  },
+  "masterHint": {
+    "message": "Changing it logs out the other devices."
+  },
+  "changeMaster": {
+    "message": "Change the master password"
+  },
+  "changeMasterHint": {
+    "message": "The other devices are logged out. The recovery code stays the same."
+  },
+  "nowMaster": {
+    "message": "Current password"
+  },
+  "findLeaks": {
+    "message": "Find stolen passwords"
+  },
+  "leaksHint": {
+    "message": "Asks Have I Been Pwned once a week. Only the first 5 characters of a hash go there, never a password."
+  },
+  "looking": {
+    "message": "Looking…"
+  },
+  "noLeaks": {
+    "message": "No password was stolen"
+  },
+  "leaksFound": {
+    "message": "Stolen passwords: $1"
+  },
+  "leaksLater": {
+    "message": "Not all could be asked about. It tries again later."
+  },
+  "devices": {
+    "message": "Logged in devices"
+  },
+  "thisDevice": {
+    "message": "This device"
   }
 }

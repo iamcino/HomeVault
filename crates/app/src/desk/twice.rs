@@ -1,6 +1,9 @@
 //! Items that are there more than once, and what the person wants with them.
 
-use vault_client::twice::{self, Group};
+use vault_client::{
+    tidy::{self, Now, Undo},
+    twice::{self, Group},
+};
 
 use super::*;
 
@@ -42,16 +45,7 @@ pub(super) struct Twice {
     at: usize,
     open: bool,
     seen: bool,
-    undo: Vec<Before>,
-}
-
-/// How one group was.
-struct Before {
-    /// The one that changed, and its revision after that.
-    kept: Option<(Uuid, Item, u64)>,
-    gone: Vec<(Uuid, Item, Vec<GivenShare>)>,
-    /// Agents that could not use the kept one before.
-    new: Vec<Uuid>,
+    undo: Undo,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -194,10 +188,6 @@ impl Desk {
 }
 
 impl Open {
-    fn entry(&self, id: Uuid) -> Option<&Entry> {
-        self.entries.iter().find(|entry| entry.id == id)
-    }
-
     /// Those that need no question, also not about who may use them.
     fn plain_groups(&self) -> impl Iterator<Item = &Group> {
         let shared = |id: &Uuid| self.shares.iter().any(|share| share.item == *id);
@@ -207,129 +197,40 @@ impl Open {
 
     /// The items of a group, the one that is most likely the right one first.
     fn ranked(&self, group: &Group) -> Vec<&Entry> {
-        let mut all: Vec<_> = group.ids.iter().filter_map(|id| self.entry(*id)).collect();
-        all.sort_by_key(|entry| {
-            let shared = self.shares.iter().any(|share| share.item == entry.id);
-            let rank = (self.uses.last(entry.id), shared, entry.revision());
-            std::cmp::Reverse(rank)
-        });
-        all
+        tidy::ranked(&group.ids, &self.entries, &self.shares, |id| {
+            self.uses.last(id)
+        })
     }
 
     /// Leaves one item of a group. With a language, it gets what the others
-    /// have, and whoever may use one of them may use it.
+    /// have.
     fn make_one(&mut self, group: &Group, keep: Uuid, english: Option<bool>) -> Result<()> {
-        if !group.ids.contains(&keep) {
-            return Err("the item is gone".into());
-        }
-        let others: Vec<_> = group.ids.iter().copied().filter(|id| *id != keep).collect();
-        let kept = self.entry(keep).ok_or("the item is gone")?;
-        let before = kept.item.clone();
-        let mut undo = Before {
-            kept: None,
-            gone: Vec::new(),
-            new: Vec::new(),
+        let mut now = Now {
+            vault: &self.vault,
+            entries: &mut self.entries,
+            shares: &mut self.shares,
+            agents: &self.agents,
         };
-        let mut done = Ok(());
-        if let Some(english) = english {
-            let mut item = before.clone();
-            let items = others.iter().filter_map(|id| Some(&self.entry(*id)?.item));
-            let shared = |share: &GivenShare| group.ids.contains(&share.item);
-            twice::merge(
-                &mut item,
-                &items.collect::<Vec<_>>(),
-                self.shares.iter().any(shared),
-                |field| match english {
-                    true => format!("{} (other copy)", label(field).1),
-                    false => format!("{} (bản trùng)", label(field).0),
-                },
-            );
-            let entry = self.entries.iter_mut().find(|one| one.id == keep);
-            let entry = entry.ok_or("the item is gone")?;
-            if item != before {
-                entry.item = item;
-                if let Err(error) = self.vault.update(entry) {
-                    entry.item = before;
-                    return Err(error.into());
-                }
-            }
-            undo.kept = Some((keep, before, entry.revision()));
-            done = self.share_like(&others, keep, &mut undo.new);
-        }
-        // Only now, when everything they had is safe.
-        if done.is_ok() {
-            done = self.delete_all(&others, &mut undo.gone);
-        }
-        // Also when it stopped halfway.
-        self.twice.undo.push(undo);
-        done
-    }
-
-    fn delete_all(
-        &self,
-        ids: &[Uuid],
-        gone: &mut Vec<(Uuid, Item, Vec<GivenShare>)>,
-    ) -> Result<()> {
-        for id in ids {
-            let entry = self.entry(*id).ok_or("the item is gone")?;
-            self.vault.delete(entry)?;
-            let shares = self.shares.iter().filter(|share| share.item == *id);
-            gone.push((*id, entry.item.clone(), shares.cloned().collect()));
-        }
-        Ok(())
-    }
-
-    /// Lets everyone who may use one of `others` use `keep` in the same way.
-    fn share_like(&self, others: &[Uuid], keep: Uuid, new: &mut Vec<Uuid>) -> Result<()> {
-        for share in self.shares.iter().filter(|one| others.contains(&one.item)) {
-            if self.given(keep, share.to).is_none() && !new.contains(&share.to) {
-                self.share_again(keep, share)?;
-                new.push(share.to);
-            }
-        }
-        Ok(())
-    }
-
-    fn share_again(&self, item: Uuid, share: &GivenShare) -> Result<()> {
-        let entry = self.entry(item).ok_or("the item is gone")?;
-        let agent = self.agents.iter().find(|one| one.account == share.to);
-        if let Some(agent) = agent {
-            let (usage, browser, expires) = (share.usage, share.browser, share.expires);
-            self.vault.share(entry, agent, usage, browser, expires)?;
-        }
-        Ok(())
+        let called = |field| match english {
+            Some(true) => format!("{} (other copy)", label(field).1),
+            _ => format!("{} (bản trùng)", label(field).0),
+        };
+        let called = english.map(|_| &called as tidy::Called);
+        let undo = &mut self.twice.undo;
+        Ok(undo.make_one(&mut now, &group.ids, keep, called)?)
     }
 
     fn take_back_tidy(&mut self, home: &Home) -> Result<()> {
-        while let Some(before) = self.twice.undo.pop() {
-            let all = self.vault.sealed_items()?;
-            for (id, item, _) in &before.gone {
-                self.vault.put(*id, Some(item.clone()), &all)?;
-            }
-            self.fetch()?;
-            for (id, _, shares) in &before.gone {
-                for share in shares {
-                    self.share_again(*id, share)?;
-                }
-            }
-            let Some((id, item, revision)) = before.kept else {
-                continue;
-            };
-            let Some(entry) = self.entries.iter_mut().find(|one| one.id == id) else {
-                continue;
-            };
-            // What was changed since then stays.
-            if entry.revision() == revision && entry.item != item {
-                entry.item = item;
-                self.vault.update(entry)?;
-            }
-            for account in before.new {
-                let agent = self.agents.iter().find(|one| one.account == account);
-                if let Some(agent) = agent {
-                    approve::unshare(home, &self.vault, entry, agent)?;
-                }
-            }
-        }
+        let mut now = Now {
+            vault: &self.vault,
+            entries: &mut self.entries,
+            shares: &mut self.shares,
+            agents: &self.agents,
+        };
+        self.twice.undo.take_back(&mut now, &|entry, agent| {
+            let done = approve::unshare(home, &self.vault, entry, agent);
+            done.map_err(|error| vault_client::Error::Invalid(error.to_string()))
+        })?;
         Ok(())
     }
 

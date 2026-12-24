@@ -1,18 +1,60 @@
 //! What the page in the extension asks to show and change the vault. Only the
 //! extension's own pages can ask this. For pages of others there is `site`.
 
+use std::collections::{BTreeMap, HashMap};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
-use vault_api::{GivenShare, Use};
-use vault_core::{code::Code, generator, item::Kind, totp::Totp};
+use vault_api::{Changes, GivenShare, Use};
+use vault_core::{
+    code::Code,
+    generator,
+    item::Kind,
+    own::{Hidden, Logo, Own, Street},
+    strength::Strength,
+    totp::Totp,
+};
 
 use crate::{
-    about, addresses, exchange, plain, streets, Agent, Draft, Entry, Error, Field, Result, Vault,
+    about, addresses, exchange,
+    leaks::Known,
+    plain, streets,
+    tidy::{self, Now, Undo},
+    twice, Agent, Draft, Entry, Error, Field, Result, Vault,
 };
 
 /// How many items are added before the page hears of it.
 const AT_ONCE: usize = 10;
+/// Logos are 128 pixels wide at most, so one that is larger is something else.
+const LARGEST_LOGO: usize = 96 * 1024;
+
+/// An open vault, and what the page knows of it.
+pub struct Opened {
+    pub vault: Vault,
+    pub entries: Vec<Entry>,
+    pub streets: Vec<Street>,
+    pub leaks: Known,
+    undo: Undo,
+}
+
+impl Opened {
+    pub fn new(vault: Vault) -> Self {
+        Self {
+            vault,
+            entries: Vec::new(),
+            streets: Vec::new(),
+            leaks: Known::default(),
+            undo: Undo::default(),
+        }
+    }
+
+    pub fn read(&mut self, all: &Changes) -> Result<()> {
+        self.entries = self.vault.read(all)?;
+        self.streets = streets::of(&self.vault, all)?;
+        Ok(())
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "call", rename_all = "snake_case")]
@@ -36,6 +78,41 @@ pub enum Call {
     Delete {
         id: Uuid,
     },
+    AddStreet {
+        name: String,
+        style: u8,
+    },
+    RenameStreet {
+        id: Uuid,
+        name: String,
+    },
+    /// Its items stay, on no street.
+    RemoveStreet {
+        id: Uuid,
+    },
+    /// What only the person sees of an item.
+    Codes {
+        id: Uuid,
+    },
+    Hidden {
+        id: Uuid,
+        at: usize,
+    },
+    Change {
+        id: Uuid,
+        change: Change,
+    },
+    /// Items that are there more than once.
+    Twice,
+    /// Leaves one item of a group. With `names`, for second values of the same
+    /// field, it gets what the others have.
+    MakeOne {
+        group: Vec<Uuid>,
+        keep: Uuid,
+        names: Option<BTreeMap<String, String>>,
+    },
+    /// Takes that back.
+    TakeBack,
     /// What is in a file of another app that is not here yet.
     Look {
         file: String,
@@ -74,6 +151,70 @@ pub enum Call {
     },
 }
 
+/// One change of what belongs to the person alone.
+#[derive(Deserialize)]
+#[serde(tag = "what", rename_all = "snake_case")]
+pub enum Change {
+    Street {
+        street: Option<Uuid>,
+    },
+    /// Finds the codes in what was pasted.
+    Codes {
+        text: String,
+    },
+    Used {
+        code: String,
+        used: bool,
+    },
+    AddHidden {
+        name: String,
+        value: String,
+    },
+    /// One without a value goes away.
+    Hidden {
+        at: usize,
+        value: String,
+    },
+    Logo {
+        logo: Option<Logo>,
+    },
+}
+
+impl Change {
+    fn make(self, own: &mut Own, time: u64) -> Result<()> {
+        match self {
+            Change::Street { street } => own.street = street,
+            Change::Codes { text } => own.set_codes(&text, time),
+            Change::Used { code, used } => {
+                let one = own.codes.iter_mut().find(|one| one.code.as_str() == code);
+                one.ok_or_else(|| no("the item is gone"))?.used = used.then_some(time);
+            }
+            Change::AddHidden { name, value } => match name.trim() {
+                "" => return Err(no("give the hidden field a name")),
+                name => own.hidden.push(Hidden {
+                    name: name.into(),
+                    value: value.into(),
+                }),
+            },
+            Change::Hidden { at, value } if at < own.hidden.len() => match value.is_empty() {
+                true => drop(own.hidden.remove(at)),
+                false => own.hidden[at].value = value.into(),
+            },
+            Change::Hidden { .. } => return Err(no("the item is gone")),
+            Change::Logo { logo } => {
+                if logo
+                    .as_ref()
+                    .is_some_and(|one| one.picture.len() > LARGEST_LOGO)
+                {
+                    return Err(no("the file is too large"));
+                }
+                own.logo = logo;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sharing {
@@ -99,18 +240,44 @@ pub struct Done {
 }
 
 impl Call {
-    pub fn run(self, vault: &Vault, entries: &mut [Entry], time: u64) -> Result<Done> {
+    pub fn run(self, open: &mut Opened, time: u64) -> Result<Done> {
+        let Opened {
+            vault,
+            entries,
+            streets: known_streets,
+            leaks,
+            undo,
+        } = open;
+        let vault = &*vault;
         let changed = matches!(
             self,
-            Call::Save { .. } | Call::Delete { .. } | Call::Share { .. } | Call::Bring { .. }
+            Call::Save { .. }
+                | Call::Delete { .. }
+                | Call::Share { .. }
+                | Call::Bring { .. }
+                | Call::AddStreet { .. }
+                | Call::RenameStreet { .. }
+                | Call::RemoveStreet { .. }
+                | Call::Change { .. }
+                | Call::MakeOne { .. }
+                | Call::TakeBack
         );
         let answer = match self {
             Call::Items => {
                 let mut items: Vec<_> = entries.iter().collect();
                 items.sort_by_cached_key(|entry| entry.item.name.to_lowercase());
-                json!({ "items": items.into_iter().map(row).collect::<Vec<_>>() })
+                let row = |entry| row(entry, leaks);
+                let streets = known_streets.iter().map(|street| {
+                    json!({ "id": street.id, "name": plain(&street.name), "style": street.style })
+                });
+                json!({
+                    "items": items.into_iter().map(row).collect::<Vec<_>>(),
+                    "streets": streets.collect::<Vec<_>>(),
+                    "same_password": same_password(entries),
+                    "twice": twice::find(entries).into_iter().map(|one| one.ids).collect::<Vec<_>>(),
+                })
             }
-            Call::Item { id } => item(find(entries, id)?, time),
+            Call::Item { id } => item(find(entries, id)?, leaks, time),
             Call::Value { id, field } => {
                 let entry = find(entries, id)?;
                 let value = field
@@ -128,6 +295,82 @@ impl Call {
             Call::Save { draft } => json!({ "id": draft.save(vault, entries)? }),
             Call::Delete { id } => {
                 vault.delete(find(entries, id)?)?;
+                json!({})
+            }
+            Call::AddStreet { name, style } => {
+                let id = Uuid::new_v4();
+                let name = street_name(&name)?;
+                change_streets(vault, |all| all.push(Street { id, name, style }))?;
+                json!({ "id": id })
+            }
+            Call::RenameStreet { id, name } => {
+                let name = street_name(&name)?;
+                change_streets(vault, |all| {
+                    if let Some(street) = all.iter_mut().find(|one| one.id == id) {
+                        street.name = name;
+                    }
+                })?;
+                json!({})
+            }
+            Call::RemoveStreet { id } => {
+                change_streets(vault, |all| all.retain(|one| one.id != id))?;
+                json!({})
+            }
+            Call::Codes { id } => json!({ "codes": find(entries, id)?.item.own.codes }),
+            Call::Hidden { id, at } => {
+                let one = find(entries, id)?.item.own.hidden.get(at);
+                json!({ "value": one.ok_or_else(|| no("the item is gone"))?.value })
+            }
+            Call::Change { id, change } => {
+                let entry = entries.iter_mut().find(|one| one.id == id);
+                let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                let before = entry.item.own.clone();
+                let done = change.make(&mut entry.item.own, time);
+                if let Err(error) = done.and_then(|()| vault.update(entry)) {
+                    entry.item.own = before;
+                    return Err(error);
+                }
+                json!({})
+            }
+            Call::Twice => {
+                let (shares, agents) = (vault.shares()?, vault.agents()?);
+                let copy = |entry: &Entry| copy(entry, &shares, &agents);
+                let groups = twice::find(entries).into_iter().map(|group| {
+                    let copies = tidy::ranked(&group.ids, entries, &shares, |_| 0);
+                    json!({
+                        "ids": group.ids,
+                        "same": group.same,
+                        "copies": copies.into_iter().map(copy).collect::<Vec<_>>(),
+                    })
+                });
+                json!({ "groups": groups.collect::<Vec<_>>(), "undo": !undo.is_empty() })
+            }
+            Call::MakeOne { group, keep, names } => {
+                undo.clear();
+                let mut now = Now {
+                    vault,
+                    entries,
+                    shares: &mut vault.shares()?,
+                    agents: &vault.agents()?,
+                };
+                let called = names.map(|names| {
+                    move |field: Field| {
+                        let name = names.get(field.name());
+                        name.map_or(field.name(), String::as_str).to_owned()
+                    }
+                });
+                let called = called.as_ref().map(|one| one as tidy::Called);
+                undo.make_one(&mut now, &group, keep, called)?;
+                json!({})
+            }
+            Call::TakeBack => {
+                let mut now = Now {
+                    vault,
+                    entries,
+                    shares: &mut vault.shares()?,
+                    agents: &vault.agents()?,
+                };
+                undo.take_back(&mut now, &|entry, agent| vault.unshare(entry, agent))?;
                 json!({})
             }
             Call::Look { file } => {
@@ -215,6 +458,60 @@ fn setup(code: Code) -> Value {
     json!({ "code": code.to_text().as_str() })
 }
 
+fn street_name(name: &str) -> Result<String> {
+    match name.trim() {
+        "" => Err(no("give the street a name")),
+        name => Ok(name.chars().take(40).collect()),
+    }
+}
+
+/// Of the streets as they are now, whatever another device did.
+fn change_streets(vault: &Vault, change: impl FnOnce(&mut Vec<Street>)) -> Result<()> {
+    let mut all = streets::of(vault, &vault.sealed_items()?)?;
+    change(&mut all);
+    streets::save(vault, all)
+}
+
+/// The items that share a password, group by group.
+fn same_password(entries: &[Entry]) -> Vec<Vec<Uuid>> {
+    let mut same: HashMap<&str, Vec<Uuid>> = HashMap::new();
+    for entry in entries {
+        if let Some(password) = Field::Password.of(&entry.item) {
+            same.entry(password).or_default().push(entry.id);
+        }
+    }
+    let mut same: Vec<_> = same.into_values().filter(|all| all.len() > 1).collect();
+    same.sort();
+    same
+}
+
+/// One item of a group, with what tells it apart from the others.
+fn copy(entry: &Entry, shares: &[GivenShare], agents: &[Agent]) -> Value {
+    let item = &entry.item;
+    let secret = [Field::Password, Field::Number];
+    let has = |field: Field| field.of(item).is_some();
+    let passkey = matches!(&item.kind, Kind::Login(login) if !login.passkeys.is_empty());
+    let more = [
+        ("totp", has(Field::Totp)),
+        ("passkey", passkey),
+        ("codes", !item.own.codes.is_empty()),
+        ("hidden", !item.own.hidden.is_empty()),
+        ("notes", has(Field::Notes)),
+    ];
+    let more = more.into_iter().filter(|(_, has)| *has);
+    let shares = shares.iter().filter(|share| share.item == entry.id);
+    let names = shares.filter_map(|share| agents.iter().find(|one| one.account == share.to));
+    json!({
+        "id": entry.id,
+        "name": plain(&item.name),
+        "about": plain(about(item)),
+        "sites": plain(&item.urls.join(", ")),
+        "secret": secret.into_iter().find(|field| has(*field)),
+        "more": more.map(|(name, _)| name).collect::<Vec<_>>(),
+        "agents": names.map(|agent| plain(&agent.name)).collect::<Vec<_>>(),
+    })
+}
+
 fn find(entries: &[Entry], id: Uuid) -> Result<&Entry> {
     let entry = entries.iter().find(|one| one.id == id);
     entry.ok_or_else(|| no("the item is gone"))
@@ -244,16 +541,22 @@ fn share(
     vault.share(entry, agent, usage, browser, expires)
 }
 
-fn row(entry: &Entry) -> Value {
+fn row(entry: &Entry, leaks: &Known) -> Value {
+    let password = Field::Password.of(&entry.item);
+    let own = &entry.item.own;
     json!({
         "id": entry.id,
         "name": plain(&entry.item.name),
         "about": plain(about(&entry.item)),
         "urls": entry.item.urls,
+        "street": own.street,
+        "logo": own.logo.as_ref().map(|logo| &logo.picture),
+        "weak": password.is_some_and(|one| Strength::of(one) == Strength::Weak),
+        "leaked": leaks.times(entry),
     })
 }
 
-fn item(entry: &Entry, time: u64) -> Value {
+fn item(entry: &Entry, leaks: &Known, time: u64) -> Value {
     let fields = Field::filled(&entry.item).into_iter();
     let apart = |field: &Field| matches!(field, Field::Totp | Field::Url);
     let fields = fields.filter(|field| !apart(field)).map(|field| {
@@ -275,7 +578,15 @@ fn item(entry: &Entry, time: u64) -> Value {
             "period": totp.period(),
         })
     });
-    let mut answer = row(entry);
+    let own = &entry.item.own;
+    let mut answer = row(entry, leaks);
+    answer["codes"] = json!({
+        "all": own.codes.len(),
+        "left": own.left(),
+        "used": own.codes.iter().map(|one| one.used.is_some()).collect::<Vec<_>>(),
+    });
+    answer["hidden"] = own.hidden.iter().map(|one| plain(&one.name)).collect();
+    answer["logo_link"] = json!(own.logo.as_ref().map(|logo| &logo.link));
     answer["fields"] = fields.into();
     answer["addresses"] = json!(addresses(&entry.item));
     answer["passkeys"] = passkeys.into();

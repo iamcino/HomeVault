@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/agents", "crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/logo", "crates/server", "crates/setup", "crates/sync", "crates/town", "crates/web"]
-# Everything but the part for browsers, which only makes sense there.
+members = ["crates/agents", "crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/logo", "crates/server", "crates/setup", "crates/sync", "crates/town", "crates/web", "crates/web-town"]
+# Everything but the parts for browsers, which only make sense there.
 default-members = ["crates/agents", "crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/logo", "crates/server", "crates/setup", "crates/sync", "crates/town"]
 
 [workspace.package]

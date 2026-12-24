@@ -738,5 +738,230 @@
   },
   "tooLarge": {
     "message": "Tệp quá lớn"
+  },
+  "menu": {
+    "message": "Phố và agent"
+  },
+  "town": {
+    "message": "Khu phố"
+  },
+  "streets": {
+    "message": "Phố"
+  },
+  "street": {
+    "message": "Phố"
+  },
+  "wholeTown": {
+    "message": "Cả khu phố"
+  },
+  "noStreet": {
+    "message": "Chưa xếp phố"
+  },
+  "whichStreet": {
+    "message": "Nhà này ở phố nào"
+  },
+  "streetName": {
+    "message": "Tên phố"
+  },
+  "addStreet": {
+    "message": "Thêm phố"
+  },
+  "rename": {
+    "message": "Đổi tên"
+  },
+  "removeStreet": {
+    "message": "Xóa phố"
+  },
+  "housesStay": {
+    "message": "Các nhà vẫn còn, chỉ là chưa có phố"
+  },
+  "showTown": {
+    "message": "Xem khu phố"
+  },
+  "showCabinet": {
+    "message": "Xem tủ"
+  },
+  "leaked": {
+    "message": "Mật khẩu đã lộ"
+  },
+  "weak": {
+    "message": "Mật khẩu yếu"
+  },
+  "leakedPasswords": {
+    "message": "Mật khẩu đã lộ"
+  },
+  "leakedHint": {
+    "message": "Mật khẩu này đã lộ: thấy $1 lần trong các danh sách bị đánh cắp. Hãy đổi cả trên trang web."
+  },
+  "weakHint": {
+    "message": "Cửa đang hé: mật khẩu này yếu."
+  },
+  "sameLock": {
+    "message": "Chung ổ khóa với nhà $1."
+  },
+  "agentsHere": {
+    "message": "Số agent được dùng: $1"
+  },
+  "manageAgents": {
+    "message": "Quản lý agent"
+  },
+  "connectAgent": {
+    "message": "Kết nối agent"
+  },
+  "noLogo": {
+    "message": "Chưa có logo"
+  },
+  "logoFromSite": {
+    "message": "Lấy từ trình duyệt"
+  },
+  "logoLink": {
+    "message": "Link PNG, SVG"
+  },
+  "badLogo": {
+    "message": "Không lấy được hình từ link này"
+  },
+  "addHidden": {
+    "message": "Thêm ô ẩn"
+  },
+  "hiddenName": {
+    "message": "Tên, ví dụ Mã PIN"
+  },
+  "hiddenValue": {
+    "message": "Nội dung cần giấu"
+  },
+  "hiddenFields": {
+    "message": "Ô ẩn"
+  },
+  "emptyRemoves": {
+    "message": "Để trống là xóa"
+  },
+  "recoveryCodes": {
+    "message": "Mã khôi phục 2FA"
+  },
+  "noCodes": {
+    "message": "Chưa có mã nào"
+  },
+  "codesLeft": {
+    "message": "Còn $1 mã. Mỗi mã dùng một lần"
+  },
+  "pasteCodes": {
+    "message": "Dán cả khối vào đây, từng mã sẽ được tự tách"
+  },
+  "copyAndMark": {
+    "message": "Sao chép và đánh dấu đã dùng"
+  },
+  "takeMarkOff": {
+    "message": "Đã dùng. Bấm để bỏ dấu"
+  },
+  "crossed": {
+    "message": "Đã sao chép và gạch mã này"
+  },
+  "notCrossed": {
+    "message": "Đã bỏ gạch"
+  },
+  "duplicates": {
+    "message": "Mục trùng"
+  },
+  "tidyUp": {
+    "message": "Dọn mục trùng"
+  },
+  "noTwice": {
+    "message": "Không còn mục trùng"
+  },
+  "groupOf": {
+    "message": "Nhóm $1 trong $2"
+  },
+  "copiesAgree": {
+    "message": "Các bản khớp nhau."
+  },
+  "copiesDiffer": {
+    "message": "Các bản khác nhau."
+  },
+  "mainCopy": {
+    "message": "Bản chính"
+  },
+  "canUseIt": {
+    "message": "Agent dùng được:"
+  },
+  "showPasswords": {
+    "message": "Xem mật khẩu"
+  },
+  "hidePasswords": {
+    "message": "Ẩn mật khẩu"
+  },
+  "later": {
+    "message": "Để sau"
+  },
+  "tidyHint": {
+    "message": "Gộp: bản đang chọn nhận thêm mọi thứ của bản kia, giá trị khác nhau thành ô ẩn. Chỉ giữ bản này: xóa các bản kia."
+  },
+  "keepApart": {
+    "message": "Để riêng"
+  },
+  "keepOnly": {
+    "message": "Chỉ giữ bản này"
+  },
+  "merge": {
+    "message": "Gộp"
+  },
+  "merged": {
+    "message": "Đã gộp"
+  },
+  "keptOne": {
+    "message": "Đã giữ một bản, xóa các bản kia"
+  },
+  "undo": {
+    "message": "Hoàn tác"
+  },
+  "undone": {
+    "message": "Đã hoàn tác"
+  },
+  "otherCopy": {
+    "message": "$1 (bản trùng)"
+  },
+  "securitySheet": {
+    "message": "Bảo mật"
+  },
+  "staysOpen": {
+    "message": "Luôn mở"
+  },
+  "looksForLeaks": {
+    "message": "Đang tìm mật khẩu lộ"
+  },
+  "masterHint": {
+    "message": "Khi đổi, các thiết bị khác sẽ bị đăng xuất."
+  },
+  "changeMaster": {
+    "message": "Đổi mật khẩu chính"
+  },
+  "changeMasterHint": {
+    "message": "Các thiết bị khác sẽ bị đăng xuất. Mã khôi phục không đổi."
+  },
+  "nowMaster": {
+    "message": "Mật khẩu hiện tại"
+  },
+  "findLeaks": {
+    "message": "Tìm mật khẩu đã lộ"
+  },
+  "leaksHint": {
+    "message": "Hỏi Have I Been Pwned mỗi tuần. Chỉ gửi 5 ký tự đầu của mã băm, không gửi mật khẩu."
+  },
+  "looking": {
+    "message": "Đang tìm…"
+  },
+  "noLeaks": {
+    "message": "Không có mật khẩu nào bị lộ"
+  },
+  "leaksFound": {
+    "message": "Số mật khẩu đã lộ: $1"
+  },
+  "leaksLater": {
+    "message": "Chưa hỏi được hết. Sẽ tự thử lại sau."
+  },
+  "devices": {
+    "message": "Thiết bị đã đăng nhập"
+  },
+  "thisDevice": {
+    "message": "Thiết bị này"
   }
 }

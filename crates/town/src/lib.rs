@@ -12,6 +12,7 @@ mod logo;
 mod material;
 mod noel;
 mod pen;
+pub mod plan;
 mod section;
 
 pub use house::{House, Size, ROOM};

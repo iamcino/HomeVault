@@ -5,7 +5,6 @@ mod agent;
 mod edit;
 pub mod exchange;
 mod http;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod leaks;
 pub mod manage;
 pub mod newer;
@@ -13,6 +12,7 @@ mod person;
 pub mod second;
 pub mod site;
 pub mod streets;
+pub mod tidy;
 mod transport;
 pub mod twice;
 

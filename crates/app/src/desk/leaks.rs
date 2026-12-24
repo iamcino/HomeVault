@@ -2,7 +2,7 @@
 //! turns it on.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, TryRecvError},
@@ -11,18 +11,14 @@ use std::{
     thread,
 };
 
-use vault_client::leaks;
+use vault_client::leaks::{self, Known};
 use vault_core::leaks::Print;
 
 use super::*;
 
-/// The list grows, so each password is looked at again after a week.
-const LASTS: u64 = 7 * 86_400;
 const AGAIN: Duration = Duration::from_secs(10 * 60);
 const FILE: &str = "leaks";
 
-/// By its print: how often a password was seen, and when that was asked.
-type Known = BTreeMap<String, (u64, u64)>;
 type Answer = vault_client::Result<Vec<(Print, u64)>>;
 
 #[derive(Default)]
@@ -79,12 +75,7 @@ impl Leaks {
     /// How often the password of an item was seen. None when it is not known
     /// to be there.
     pub fn times(&self, entry: &Entry) -> Option<u64> {
-        if self.known.is_empty() {
-            return None;
-        }
-        let print = Print::of(Field::Password.of(&entry.item)?);
-        let (times, _) = self.known.get(print.as_str())?;
-        Some(*times).filter(|times| *times > 0)
+        self.known.times(entry)
     }
 
     fn start(&mut self, service: String, prints: BTreeSet<Print>) {
@@ -136,10 +127,7 @@ impl Desk {
             loop {
                 match job.answers.try_recv() {
                     Ok(Ok(some)) => {
-                        let some = some.into_iter();
-                        let some =
-                            some.map(|(print, times)| (print.as_str().into(), (times, now())));
-                        leaks.known.extend(some);
+                        leaks.known.learn(some, now());
                         new = true;
                     }
                     Ok(Err(_)) => leaks.failed = Some(Instant::now() + AGAIN),
@@ -154,17 +142,7 @@ impl Desk {
         if leaks.failed.is_some_and(|until| until > Instant::now()) {
             return false;
         }
-        let passwords = open.entries.iter();
-        let passwords = passwords.filter_map(|entry| Field::Password.of(&entry.item));
-        let mut prints: BTreeSet<_> = passwords.map(Print::of).collect();
-        // Those that nobody has any more.
-        leaks
-            .known
-            .retain(|known, _| prints.iter().any(|print| print.as_str() == known));
-        prints.retain(|print| {
-            let known = leaks.known.get(print.as_str());
-            known.is_none_or(|(_, asked)| asked + LASTS < now())
-        });
+        let prints = leaks.known.due(&open.entries, now());
         if prints.is_empty() {
             return false;
         }
@@ -176,10 +154,7 @@ impl Desk {
 
 impl Open {
     pub(super) fn leaks_view(&self, on: bool) -> LeaksView {
-        let checked = |entry: &&Entry| {
-            let password = Field::Password.of(&entry.item);
-            password.is_some_and(|one| self.leaks.known.contains_key(Print::of(one).as_str()))
-        };
+        let checked = |entry: &&Entry| self.leaks.known.is_checked(entry);
         let leaked = |entry: &&Entry| self.leaks.times(entry).is_some();
         LeaksView {
             on,

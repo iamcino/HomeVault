@@ -293,6 +293,28 @@ const fromOwnWindows = {
     await needOpen();
     return server.changeSecond(password, change);
   },
+  uses: async () => {
+    await needOpen();
+    return { uses: await server.uses() };
+  },
+  "check-leaks": async ({ on }) => {
+    await needOpen();
+    return server.setLeaks(on);
+  },
+  "change-password": async ({ old, password }) => {
+    await needOpen();
+    await server.changePassword(old, password);
+    return {};
+  },
+  devices: async () => {
+    await needOpen();
+    return server.devices();
+  },
+  "log-out-device": async ({ id }) => {
+    await needOpen();
+    await server.logOutDevice(id);
+    return {};
+  },
   export: async ({ password, table }) => {
     await needOpen();
     return { file: await server.exported(password, table) };
