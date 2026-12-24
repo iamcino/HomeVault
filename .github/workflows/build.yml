@@ -7,12 +7,14 @@ on:
     branches: [main]
     paths: ["crates/**", "extension/**", "skills/**", "packaging/**", "Cargo.*", ".github/workflows/build.yml"]
   workflow_dispatch:
+  # The release is made of the same files.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +26,7 @@ jobs:
         include:
           # The oldest system there is, so that the programs also run on others.
           - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
           - { os: windows-latest, name: windows-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -35,28 +38,42 @@ jobs:
       - name: Install what the window needs
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
-      - run: cargo build --release --locked --bin hv --bin vault-server --bin home-vault
+      - run: cargo build --release --locked --bin hv --bin vault-server --bin home-vault --bin home-vault-setup --bin pack-setup
         env:
           # Who the app is when it signs in. Without them it hides the service.
           HOME_VAULT_GOOGLE_ID: ${{ secrets.HOME_VAULT_GOOGLE_ID }}
           HOME_VAULT_GOOGLE_SECRET: ${{ secrets.HOME_VAULT_GOOGLE_SECRET }}
           HOME_VAULT_MICROSOFT_ID: ${{ secrets.HOME_VAULT_MICROSOFT_ID }}
-      - name: Make the Windows package
+      - name: Pack for Windows
         if: runner.os == 'Windows'
-        run: packaging/windows/pack.ps1
+        run: |
+          packaging/windows/pack.ps1
+          packaging/windows/setup.ps1
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          Compress-Archive target/release/vault-server.exe, LICENSE "target/package/home-vault-server-$version-windows-x64.zip"
+      - name: Pack for Linux
+        if: runner.os == 'Linux'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p target/package
+          pack() {
+            name="home-vault$1-$version-${{ matrix.name }}"
+            mkdir "$name"
+            cp LICENSE "${@:2}" "$name"
+            tar -czf "target/package/$name.tar.gz" "$name"
+          }
+          pack "" target/release/home-vault target/release/hv
+          pack "-server" target/release/vault-server
       - uses: actions/upload-artifact@v4
         with:
           name: home-vault-${{ matrix.name }}
           path: |
-            target/release/hv
-            target/release/hv.exe
-            target/release/home-vault
-            target/release/home-vault.exe
-            target/package/home-vault.msix
-            target/release/vault-server
-            target/release/vault-server.exe
-            LICENSE
+            target/package/*.exe
+            target/package/*.msix
+            target/package/*.zip
+            target/package/*.tar.gz
           retention-days: 14
+          if-no-files-found: error
 
   extension:
     if: ${{ !github.event.repository.private }}
@@ -71,10 +88,13 @@ jobs:
           version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
           cargo install wasm-bindgen-cli --version "$version" --locked
       - run: python3 extension/pack.py
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          (cd extension/dist/chromium && zip -qr "../home-vault-extension-$version-chromium.zip" .)
+          mv extension/dist/home-vault-gecko.zip "extension/dist/home-vault-extension-$version-firefox.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: home-vault-extension
-          path: |
-            extension/dist/chromium
-            extension/dist/home-vault-gecko.zip
+          path: extension/dist/*.zip
           retention-days: 14
+          if-no-files-found: error

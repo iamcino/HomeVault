@@ -46,6 +46,12 @@ jobs:
           reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense /t REG_DWORD /d 1 /f
           cargo build --locked --bin hv --bin home-vault
           packaging/windows/test.ps1
+      - name: Test the installer
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --locked --bin home-vault-setup --bin pack-setup
+          packaging/windows/setup.ps1 -Programs target/debug
+          packaging/windows/test-setup.ps1
       - name: Test the login in a browser
         if: runner.os == 'Linux'
         run: |

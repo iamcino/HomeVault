@@ -8,6 +8,8 @@ The owner is you: you keep the vault, set the master password and decide which a
 
 ## 1. Start
 
+On Windows, get `HomeVault-Setup` from the [releases](https://github.com/iamcino/HomeVault/releases) and run it. It needs no administrator. It is not signed yet, so Windows may warn.
+
 ### Choose where the vault is
 
 The first time, the app asks "Where is your vault?".
@@ -84,7 +86,11 @@ On a login page, press the house in the field. When a site shows a QR code to tu
 
 When the vault is on this computer, a broken computer means a lost vault. Use Settings > "Backup" > "Save to a file" and keep the file somewhere else. It opens only with the master password.
 
-With a server, back up its `data` folder.
+With a server, whoever runs it uses `vault-server backup FILE`. That copies the whole database to a new file, also while the server runs.
+
+### New versions
+
+When there is a new version, a line appears next to the town. It opens the page to download it. Run the new installer: your vault and settings stay. After an update, start the AIs that use Home Vault again.
 
 ### Sync without a server
 
@@ -175,6 +181,7 @@ API results and 2FA codes go into the agent's conversation, so its provider may 
 | Forgot the master password, vault on this computer | Use the recovery code on the unlock screen |
 | Forgot the master password, with a server | "Forgot the password": you need the code sent by mail and the recovery code. If the server sends no mail, whoever runs it uses `vault-server reset NAME` |
 | Lost the phone with the authenticator | Use one of the 10 backup codes. If none is left, whoever runs the server uses `vault-server no-second-step NAME` |
+| You want to remove the app | Disconnect the AIs on the Agents page first, then remove it in the settings of Windows. The vault stays on the computer |
 | Lost a computer, with a server | On another device, set a new master password with "Forgot the password". That logs out every old device. If the vault was open, also change the passwords of important accounts |
 | Lost a computer, vault on it | Open the vault from a backup file or from Drive on the new computer. If the vault was open, change the passwords of important accounts |
 | An agent does something odd | Take its items back, look at `hv log`, then change the passwords it could use |

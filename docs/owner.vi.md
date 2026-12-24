@@ -8,6 +8,8 @@ Owner là bạn: người giữ kho, đặt mật khẩu chính và quyết đ�
 
 ## 1. Bắt đầu
 
+Trên Windows, tải `HomeVault-Setup` ở [Releases](https://github.com/iamcino/HomeVault/releases) rồi chạy. Không cần quyền quản trị. Bộ cài chưa có chữ ký số nên Windows có thể cảnh báo.
+
 ### Chọn nơi để kho
 
 Lần đầu mở, app hỏi "Kho của bạn nằm ở đâu?".
@@ -84,7 +86,11 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 
 Nếu kho nằm trên máy này, hỏng máy là mất kho. Vào Cài đặt > "Sao lưu" > "Lưu vào tệp" và cất tệp ở nơi khác. Tệp chỉ mở được bằng mật khẩu chính.
 
-Nếu dùng máy chủ, hãy sao lưu thư mục `data` của máy chủ.
+Nếu dùng máy chủ, người giữ máy chủ chạy `vault-server backup TỆP`. Lệnh này chép cả cơ sở dữ liệu ra một tệp mới, kể cả khi máy chủ đang chạy.
+
+### Bản mới
+
+Khi có bản mới, app hiện một dòng cạnh khu phố. Bấm vào để mở trang tải, rồi chạy bộ cài mới. Kho và cài đặt giữ nguyên. Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
 
 ### Đồng bộ không cần máy chủ
 
@@ -175,6 +181,7 @@ Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà
 | Quên mật khẩu chính, kho trên máy | Dùng mã khôi phục ở màn hình mở khóa |
 | Quên mật khẩu chính, có máy chủ | "Quên mật khẩu": cần mã gửi qua email và mã khôi phục. Máy chủ không gửi mail thì người giữ máy chủ chạy `vault-server reset TÊN` |
 | Mất điện thoại có app xác thực | Dùng một trong 10 mã dự phòng. Hết mã thì người giữ máy chủ chạy `vault-server no-second-step TÊN` |
+| Muốn gỡ app | Ngắt kết nối các AI ở trang Agent trước, rồi gỡ trong Cài đặt của Windows. Kho vẫn ở lại trên máy |
 | Mất máy tính, có máy chủ | Trên thiết bị khác, đặt lại mật khẩu chính bằng "Quên mật khẩu". Việc này đăng xuất mọi thiết bị cũ. Nếu lúc mất kho đang mở, đổi cả mật khẩu các tài khoản quan trọng |
 | Mất máy tính, kho trên máy | Mở kho từ tệp sao lưu hoặc từ Drive trên máy mới. Nếu lúc mất kho đang mở, đổi mật khẩu các tài khoản quan trọng |
 | Agent làm việc lạ | Thu hồi, xem `hv log`, rồi đổi mật khẩu các mục nó được dùng |
