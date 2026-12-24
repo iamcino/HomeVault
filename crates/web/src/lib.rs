@@ -5,6 +5,7 @@
 use serde::Serialize;
 use vault_api::Changes;
 use vault_client::{manage, site::Call, Entry, Error, Result, Session, Vault};
+use vault_core::code::Code;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -39,6 +40,7 @@ struct Trouble {
 fn trouble(error: Error) -> JsError {
     let kind = match &error {
         Error::WrongPassword => "password",
+        Error::WrongCode => "code",
         Error::Network(_) => "network",
         Error::Refused { status: 401, .. } => "logged_out",
         _ => "other",
@@ -115,6 +117,32 @@ impl Keeper {
     ) -> std::result::Result<(), JsError> {
         let session = Session::login(server, name, password, device).map_err(trouble)?;
         self.open(session, password).map_err(trouble)
+    }
+
+    /// Has a reset code mailed to the person, if the account has an address.
+    pub fn ask_reset(&self, server: &str, name: &str) -> std::result::Result<(), JsError> {
+        Session::ask_reset(server, name).map_err(trouble)
+    }
+
+    /// Sets a new master password. Gives the new recovery code. The vault is
+    /// open afterwards, unless logging in failed.
+    pub fn recover(
+        &mut self,
+        server: &str,
+        reset: &str,
+        recovery: &str,
+        password: &str,
+        device: &str,
+    ) -> std::result::Result<String, JsError> {
+        let code = Code::parse(recovery).map_err(|_| trouble(Error::WrongCode))?;
+        let (session, code) =
+            Session::recover(server, reset, &code, password, device).map_err(trouble)?;
+        // All devices are logged out now, so what was here is of no use.
+        self.open = None;
+        self.session = None;
+        // The code has to be seen whatever happens here.
+        let _ = session.and_then(|session| self.open(session, password));
+        Ok(code.to_text().to_string())
     }
 
     /// What to keep between starts. It opens nothing by itself.

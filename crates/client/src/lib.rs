@@ -24,6 +24,8 @@ pub enum Error {
     Invalid(String),
     #[error("the master password is wrong")]
     WrongPassword,
+    #[error("the reset code or the recovery code is wrong")]
+    WrongCode,
     /// The server took the request and said no.
     #[error("{message}")]
     Refused { status: u16, message: String },

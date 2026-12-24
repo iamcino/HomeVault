@@ -33,6 +33,7 @@ class Test:
         self.context = context
         self.site = site
         self.pictures = pictures
+        self.master = common.MASTER
 
     def picture(self, page, name):
         if self.pictures:
@@ -82,6 +83,7 @@ class Test:
         page.get_by_label("Master password again").fill(common.MASTER)
         page.get_by_role("button", name="Create account").click()
         expect(page.locator(".code")).to_have_text(re.compile(r"^[A-Z2-7-]{30,}$"), timeout=20000)
+        self.recovery = page.locator(".code").inner_text()
         self.picture(page, "recovery")
         page.get_by_role("button", name="I have stored it").click()
         expect(page.get_by_text("Home Vault is ready")).to_be_visible()
@@ -324,6 +326,41 @@ class Test:
         expect(page.locator(".pick").first).to_be_visible(timeout=20000)
         page.close()
 
+    def forgotten_password(self):
+        page = self.own("vault.html")
+        page.get_by_role("button", name="Mail address").click()
+        page.get_by_label("Mail address").fill("ann@example.com")
+        self.picture(page, "vault-mail")
+        page.get_by_role("button", name="Send a code").click()
+        page.get_by_label("Code from the mail").fill(common.code_from(self.letters, "address"))
+        page.get_by_role("button", name="Confirm").click()
+        expect(page.get_by_role("status")).to_have_text("Saved")
+        expect(page.get_by_label("Mail address")).to_have_value("ann@example.com")
+        page.get_by_role("button", name="Lock", exact=True).click()
+        with self.context.expect_page() as found:
+            page.get_by_role("button", name="Forgot the password").click()
+        page.close()
+        page = found.value
+        expect(page.get_by_label("Account name")).to_have_value("ann")
+        self.picture(page, "reset-ask")
+        page.get_by_role("button", name="Mail me a code").click()
+        page.get_by_label("Reset code").fill(common.code_from(self.letters, "reset code"))
+        page.get_by_label("Recovery code").fill("ABCD")
+        self.master = "another long password"
+        page.get_by_label("New master password").fill(self.master)
+        page.get_by_label("Master password again").fill(self.master)
+        page.get_by_role("button", name="Change password").click()
+        expect(page.get_by_role("alert")).to_have_text("The reset code or the recovery code is wrong")
+        page.get_by_label("Recovery code").fill(self.recovery)
+        self.picture(page, "reset")
+        page.get_by_role("button", name="Change password").click()
+        expect(page.locator(".code")).to_have_text(re.compile(r"^[A-Z2-7-]{30,}$"), timeout=20000)
+        assert page.locator(".code").inner_text() != self.recovery
+        page.get_by_role("button", name="I have stored it").click()
+        expect(page.get_by_text("Home Vault is ready")).to_be_visible()
+        page.close()
+        assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
+
     def scan(self, popup):
         """The picture of the tab comes from here, because only a press on the
         button in the toolbar lets the extension take one."""
@@ -347,7 +384,7 @@ class Test:
         page.set_viewport_size({"width": 360, "height": 420})
         expect(page.get_by_label("Master password")).to_be_visible()
         self.picture(page, "popup-locked")
-        page.get_by_label("Master password").fill(common.MASTER)
+        page.get_by_label("Master password").fill(self.master)
         page.keyboard.press("Enter")
         expect(page.get_by_text("Nothing for this site yet")).to_be_visible(timeout=20000)
         self.picture(page, "popup-empty")
@@ -373,7 +410,8 @@ def main():
     scheme = os.environ.get("HOME_VAULT_SCHEME", "light")
     lang = os.environ.get("HOME_VAULT_LANG", "en-US")
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
-        running, server, invite = common.serve_vault(folder)
+        mail = common.serve_mail()
+        running, server, invite = common.serve_vault(folder, mail)
         context = playwright.chromium.launch_persistent_context(
             f"{folder}/profile",
             channel="chromium",
@@ -386,6 +424,7 @@ def main():
             if not context.service_workers:
                 context.wait_for_event("serviceworker")
             test = Test(context, common.serve_site(), pictures)
+            test.letters = mail.letters
             test.set_up(server, invite)
             for step in (
                 test.same_keys_as_the_app,
@@ -397,6 +436,7 @@ def main():
                 test.passkeys,
                 test.other_sites_get_nothing,
                 test.vault_page,
+                test.forgotten_password,
                 test.stays_unlocked,
                 test.popup,
             ):

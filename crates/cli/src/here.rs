@@ -105,9 +105,12 @@ pub fn recover(home: &Home, code: &str, password: &str) -> Result<(Session, Code
     let code = Code::parse(code).map_err(|_| WRONG)?;
     let reset = vault(home)?.store().reset_code(&name, now() as i64)?;
     let device = device_name();
-    match Session::recover(&address(home)?, &name, &reset, &code, password, &device) {
-        Err(error) if error.is_logged_out() => Err(WRONG.into()),
-        other => Ok(other?),
+    match Session::recover(&address(home)?, &reset, &code, password, &device) {
+        Err(ClientError::WrongCode) => Err(WRONG.into()),
+        other => {
+            let (session, code) = other?;
+            Ok((session?, code))
+        }
     }
 }
 

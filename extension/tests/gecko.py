@@ -179,7 +179,7 @@ def main():
     options.set_preference("intl.locale.requested", "en-US")
     options.set_preference("extensions.background.idle.timeout", 1000)
     with tempfile.TemporaryDirectory() as folder:
-        running, server, invite = common.serve_vault(folder)
+        running, server, invite = common.serve_vault(folder, common.serve_mail())
         driver = webdriver.Firefox(options=options)
         print(driver.capabilities["browserVersion"])
         try:

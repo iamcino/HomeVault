@@ -73,6 +73,7 @@
       make("header", {}, logo(), make("h1", { textContent: "Home Vault" })),
       tab("items", "key", text("passwords")),
       tab("agents", "person", text("agents")),
+      tab("mail", "mail", text("mail")),
       make("div", { className: "who" }, make("b", { textContent: now.account.name }), make("span", { textContent: now.account.server }), lock),
     );
   }
@@ -81,7 +82,7 @@
     now.page = page;
     now.chosen = null;
     frame();
-    return page === "items" ? items() : agents();
+    return { items, agents, mail }[page]();
   }
 
   // --- items ----------------------------------------------------------------------
@@ -352,6 +353,53 @@
       make("div", { className: "group" }, line(command), line(value)),
       make("div", { className: "end" }, button("wide main", text("doneButton"), () => go("agents"))),
     );
+  }
+
+  // --- mail -------------------------------------------------------------------------
+
+  async function mail() {
+    const found = await manage({ call: "mail" });
+    if (!found || now.page !== "mail") return;
+    const parts = [make("h1", { textContent: text("mail") }), make("p", { textContent: text(found.on ? "mailHint" : "noMail") })];
+    if (found.on) {
+      const email = make("input", { type: "email", required: true, value: found.email ?? "", autocomplete: "email" });
+      parts.push(
+        one(text("mail"), email, text("sendCode"), async () => {
+          if (await manage({ call: "set_mail", email: email.value })) mailCode(email.value);
+        }),
+      );
+    }
+    main.className = "single";
+    main.replaceChildren(...parts);
+  }
+
+  /** The address counts once the code sent there comes back. */
+  function mailCode(email) {
+    const code = make("input", { type: "text", required: true, autocomplete: "one-time-code", spellcheck: false });
+    main.replaceChildren(
+      make("h1", { textContent: text("mail") }),
+      make("p", { textContent: text("mailSent", email) }),
+      one(text("mailedCode"), code, text("confirm"), async () => {
+        if (!(await manage({ call: "confirm_mail", code: code.value }))) return;
+        await mail();
+        say(text("saved"));
+      }),
+    );
+    code.focus();
+  }
+
+  /** A form with one field. */
+  function one(label, input, action, submit) {
+    const go = make("button", { type: "submit", className: "wide main", textContent: action });
+    const made = make("form", { className: "fields" }, make("label", { className: "field" }, label, input), make("div", { className: "end" }, go));
+    made.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (go.disabled) return;
+      go.disabled = true;
+      await submit();
+      go.disabled = false;
+    });
+    return made;
   }
 
   // --- start ------------------------------------------------------------------------

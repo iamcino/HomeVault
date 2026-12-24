@@ -40,6 +40,8 @@ const TOTP: &str = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=5";
 struct World {
     folder: PathBuf,
     server: String,
+    app: Option<Arc<App>>,
+    recovery: String,
     runtime: Option<tokio::runtime::Runtime>,
 }
 
@@ -61,24 +63,29 @@ impl World {
             mail: Outbox::off(),
             behind_proxy: false,
         });
+        let served = Arc::clone(&app);
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
             .unwrap();
         let server = format!("http://{}", listener.local_addr().unwrap());
         runtime.spawn(async move {
-            let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
+            let service = router(served).into_make_service_with_connect_info::<SocketAddr>();
             axum::serve(listener, service).await
         });
         let id = Uuid::new_v4().simple().to_string();
-        let world = Self {
+        let mut world = Self {
             folder: std::env::temp_dir().join(format!("hv-{}", &id[..8])),
             server,
+            app: Some(app),
+            recovery: String::new(),
             runtime: Some(runtime),
         };
         let mut register = vec!["register", "--name", "cino", "--invite", &invite];
         register.extend(["--server", &world.server]);
-        assert!(world.owner(&register, &[]).contains("recovery code"));
+        let out = world.owner(&register, &[]);
+        assert!(out.contains("recovery code"));
+        world.recovery = out.lines().last().unwrap().trim().into();
         let github = ["add", "GitHub", "--username", "cino", "--totp"];
         world.owner(&github, &[SECRET, TOTP]);
         world.owner(&["add", "My shop"], &["other-secret"]);
@@ -1452,6 +1459,8 @@ fn a_vault_without_a_server() {
     let folder = std::env::temp_dir().join(format!("hv-{}", &id[..8]));
     let mut world = World {
         server: String::new(),
+        app: None,
+        recovery: String::new(),
         runtime: None,
         folder,
     };
@@ -1551,4 +1560,33 @@ fn a_vault_without_a_server() {
     // The old code went with the old password.
     let again = run(&["recover"], &format!("{code}\n{new}"));
     assert!(stderr(&again).contains("the recovery code is wrong"));
+}
+
+#[test]
+fn a_forgotten_password_on_a_server_takes_both_codes() {
+    let world = World::new();
+    let recover = ["recover", "--server", &world.server];
+    let app = world.app.as_ref().unwrap();
+    let reset = app.store.reset_code("cino", now()).unwrap();
+    let new = "another long password";
+    // `try_owner` types the password first, which is asked for later here.
+    let run = |args: &[&str], answers: &[&str]| {
+        let mut child = world.hv(args);
+        let child = child.arg("--password-stdin").stdin(Stdio::piped());
+        let child = child.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = child.spawn().unwrap();
+        let input = answers.join("\n") + "\n";
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait_with_output().unwrap()
+    };
+    let named = [&recover[..], &["--name", "cino"]].concat();
+    let out = run(&named, &[]);
+    assert!(stderr(&out).contains("not set up to send mail"));
+    let out = run(&recover, &["not the code", &world.recovery, new]);
+    assert!(stderr(&out).contains("the reset code or the recovery code is wrong"));
+    let out = run(&recover, &[&reset, &world.recovery, new]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(!stdout(&out).contains(&world.recovery));
+    let list = run(&["list"], &[new]);
+    assert!(stdout(&list).contains("GitHub"), "{}", stderr(&list));
 }

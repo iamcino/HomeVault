@@ -58,9 +58,49 @@
         if (result.state !== "open") return trouble(result);
         done();
       },
-      links: [link(text("newAccount"), register), link(text("noServer"), pair)],
+      links: [link(text("forgot"), forgot), link(text("newAccount"), register), link(text("noServer"), pair)],
     });
 
+  /** Two codes set a new master password. This is about the first one. */
+  const forgot = () =>
+    form({
+      title: text("resetTitle"),
+      hint: text("resetHint"),
+      fields: { server, name },
+      action: text("mailCode"),
+      submit: async (values) => {
+        const result = await ask({ type: "ask-reset", values });
+        if (result.failed !== undefined || result.kind) return trouble(result);
+        reset();
+      },
+      links: [link(text("haveCode"), reset), link(text("back"), () => (location.hash ? location.replace("vault.html") : login()))],
+    });
+
+  const reset = () =>
+    form({
+      title: text("resetTitle"),
+      hint: text("resetCodes"),
+      fields: {
+        server,
+        reset: [text("resetCode"), { type: "text", autocomplete: "one-time-code" }],
+        code: [text("recovery"), { type: "text", autocomplete: "off" }],
+        password: [text("newMaster"), fresh],
+        again: [text("repeat"), fresh],
+      },
+      action: text("changePassword"),
+      check: checkNew,
+      submit: async ({ again, ...values }) => {
+        const result = await ask({ type: "recover", values });
+        if (!result.recovery) return trouble(result);
+        recovery(result.recovery);
+      },
+      links: [link(text("back"), forgot)],
+    });
+
+  const checkNew = ({ password, again }) => {
+    if ([...password].length < 12) return text("tooShort");
+    return password === again ? "" : text("notSame");
+  };
   const fresh = { type: "password", autocomplete: "new-password" };
   const register = () =>
     form({
@@ -74,10 +114,7 @@
         again: [text("repeat"), fresh],
       },
       action: text("createAccount"),
-      check: ({ password, again }) => {
-        if ([...password].length < 12) return text("tooShort");
-        return password === again ? "" : text("notSame");
-      },
+      check: checkNew,
       submit: async ({ again, ...values }) => {
         const result = await ask({ type: "register", values });
         if (!result.recovery) return trouble(result);
@@ -92,7 +129,7 @@
       await navigator.clipboard.writeText(code);
       copy.textContent = text("copiedShort");
     };
-    const go = make("button", { type: "button", className: "wide main", textContent: text("stored"), onclick: done });
+    const go = make("button", { type: "button", className: "wide main", textContent: text("stored"), onclick: start });
     view.replaceChildren(
       header(text("recovery"), text("recoveryHint")),
       make("output", { className: "code", textContent: code }),
@@ -120,5 +157,12 @@
     );
   }
 
-  ask({ type: "status" }).then(({ state }) => (state === "unpaired" ? login() : done()));
+  async function start() {
+    const { state, by } = await ask({ type: "status" });
+    if (state === "unpaired") return login();
+    if (state !== "locked" || by !== "server" || location.hash !== "#forgot") return done();
+    Object.assign(known, await ask({ type: "account" }));
+    forgot();
+  }
+  start();
 })();

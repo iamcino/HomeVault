@@ -227,8 +227,8 @@ fn a_new_master_password_reaches_the_other_device() {
     let reset = one.local.store().reset_code("cino", now_real()).unwrap();
     let address = one.session.server.clone();
     let new = "a new long password";
-    let (session, _) = Session::recover(&address, "cino", &reset, &code, new, "one").unwrap();
-    one.vault = session.unlock(new).unwrap();
+    let (session, _) = Session::recover(&address, &reset, &code, new, "one").unwrap();
+    one.vault = session.unwrap().unlock(new).unwrap();
     assert!(one.sync(&mut cloud).unwrap().password.is_none());
     let person = two.sync(&mut cloud).unwrap().password.unwrap();
     two.session.set_password(person.kdf, person.vault_key);

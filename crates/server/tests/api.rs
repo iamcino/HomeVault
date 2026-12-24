@@ -486,6 +486,7 @@ async fn a_lost_password_takes_the_mail_and_the_recovery_code() {
         )
         .unwrap();
     assert_eq!(vault.as_slice(), person.vault.as_bytes());
+    assert_eq!(found.name, "cino");
 
     let finish = ResetFinish {
         open,
@@ -529,6 +530,9 @@ async fn an_address_counts_once_its_code_comes_back() {
         .ok("POST", "/api/email/confirm", &a.token, &code)
         .await;
     assert!(server.app.store.start_reset("a", 0).unwrap().is_some());
+    let mail: MailSettings = server.ok("GET", "/api/email", &a.token, ()).await;
+    let email = Some("a@example.com".into());
+    assert_eq!(mail, MailSettings { on: true, email });
 }
 
 // --- items ----------------------------------------------------------------

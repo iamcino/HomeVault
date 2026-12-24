@@ -49,7 +49,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/reset/start", post(start_reset))
         .route("/api/reset/open", post(open_reset))
         .route("/api/reset/finish", post(finish_reset))
-        .route("/api/email", post(start_email))
+        .route("/api/email", get(email).post(start_email))
         .route("/api/email/confirm", post(confirm_email))
         .route("/api/invites", post(invite))
         .route("/api/devices", get(devices))
@@ -255,6 +255,13 @@ async fn finish_reset(State(app): Shared, Json(reset): Json<ResetFinish>) -> Res
     let account = run(&app, move |s| s.finish_reset(&reset, now())).await?;
     notify(&app, account, Letter::PasswordChanged).await;
     Ok(DONE)
+}
+
+async fn email(State(app): Shared, Auth(caller): Auth) -> Answer<MailSettings> {
+    let caller = caller.person()?;
+    let on = app.mail.is_on();
+    let email = run(&app, move |s| s.email(caller.account)).await?;
+    Ok(Json(MailSettings { on, email }))
 }
 
 async fn start_email(
