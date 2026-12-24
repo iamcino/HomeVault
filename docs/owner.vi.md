@@ -1,0 +1,182 @@
+# Hướng dẫn cho owner
+
+[English](owner.md) · [Hướng dẫn cho agent](agent.vi.md) · [README](../README.md)
+
+Owner là bạn: người giữ kho, đặt mật khẩu chính và quyết định agent nào được dùng gì. Mọi việc trong phần 1 đến 6 làm được bằng app, không cần gõ lệnh.
+
+> Home Vault đang ở giai đoạn đầu và chưa có ai ngoài dự án kiểm tra bảo mật. Hãy thử với tài khoản không quan trọng trước.
+
+## 1. Bắt đầu
+
+### Chọn nơi để kho
+
+Lần đầu mở, app hỏi "Kho của bạn nằm ở đâu?".
+
+| Bạn muốn | Chọn |
+| --- | --- |
+| Dùng một máy, không cần cài gì thêm | "Dùng trên máy này" |
+| Nhiều máy, không có máy chủ | "Dùng trên máy này", rồi bật đồng bộ qua Google Drive hoặc OneDrive |
+| Nhiều thiết bị, và bạn có máy chủ riêng | "Dùng máy chủ của tôi" |
+| Có máy chủ, chỉ cần trình duyệt | Extension, không cần app |
+
+Cách chạy máy chủ nằm ở [README](../README.md#chạy-máy-chủ).
+
+### Hai thứ phải giữ
+
+- **Mật khẩu chính:** ít nhất 12 ký tự. Hãy chọn một câu dài mà chỉ bạn nghĩ ra. Không ai lấy lại giúp được, kể cả người giữ máy chủ.
+- **Mã khôi phục:** chỉ hiện một lần khi tạo kho. Ghi ra giấy và cất ngoài máy tính. Đây là cách duy nhất để vào lại khi quên mật khẩu chính.
+
+Mất cả hai là mất kho.
+
+### Chuyển mật khẩu từ app khác
+
+1. Ở app cũ hoặc trình duyệt cũ, xuất mật khẩu ra tệp CSV. Với Bitwarden, chọn JSON không mã hóa.
+2. Trong Home Vault, mở Cài đặt > "Nhập và xuất" > "Chọn tệp".
+3. Xem số mục rồi đồng ý. Mục đã có thì được bỏ qua.
+4. Xóa tệp vừa xuất, vì ai mở cũng đọc được.
+
+Passkey chưa nhập được. Hãy tạo lại ở từng trang web.
+
+## 2. Dùng hằng ngày
+
+Mỗi mục là một ngôi nhà trong khu phố. Gõ vào ô tìm để tới thẳng mục cần, hoặc bấm vào nhà.
+
+| Phím | Việc |
+| --- | --- |
+| `Ctrl+F` | Tìm |
+| `Ctrl+N` | Thêm mục |
+| `Ctrl+U` | Sao chép tên đăng nhập của mục đang mở |
+| `Ctrl+T` | Sao chép mã 2FA của mục đang mở |
+| `Ctrl+L` | Khóa kho |
+| `Esc` | Quay lại |
+
+Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa sau 15 phút không dùng, đổi được trong Cài đặt > "Bảo mật".
+
+### Trong một mục có gì
+
+- **Mật khẩu, tên đăng nhập, mã 2FA:** mỗi thứ có nút xem, sao chép và sửa riêng.
+- **Link:** trang web của mục. Extension chỉ điền ở những trang này, và agent chỉ gửi mật khẩu tới những địa chỉ này. Mỗi dòng một link.
+- **Ghi chú:** agent được chia sẻ mục này đọc được ghi chú. Đừng để bí mật ở đây.
+- **Ô ẩn:** nơi để mã PIN hay câu trả lời bí mật. Agent không đọc được.
+- **Mã khôi phục 2FA:** dán cả khối mà trang web đưa, app tự tách từng mã. "Sao chép và đánh dấu đã dùng" gạch mã đó đi để bạn biết còn bao nhiêu. Agent không đọc được.
+
+### Chia phố
+
+Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. Chọn phố khi sửa một mục, và xem từng phố ở menu bên trái.
+
+### Điền trên trình duyệt
+
+Cài extension theo [README](../README.md#dùng-extension), rồi chọn một trong hai:
+
+- **Có máy chủ:** đăng nhập thẳng trong extension.
+- **Không có máy chủ:** trong app mở Cài đặt > "Trình duyệt" > "Ghép trình duyệt", rồi dán mã vào extension. App phải đang mở.
+
+Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
+
+## 3. Giữ kho gọn và an toàn
+
+- **Dọn mục trùng:** dòng "Mục trùng" hiện cạnh khu phố khi có. Với mỗi nhóm bạn có thể gộp, chỉ giữ một bản, để riêng, hoặc để sau. Có thể hoàn tác cho tới khi đóng phần này.
+- **Tìm mật khẩu đã lộ:** Cài đặt > "Bảo mật". Mặc định tắt. App chỉ gửi 5 ký tự đầu của mã băm tới Have I Been Pwned, không gửi mật khẩu.
+- **Cửa hé mở** nghĩa là mật khẩu của nhà đó yếu hoặc đã lộ. Vào nhà, đổi mật khẩu ở trang web rồi lưu bản mới.
+- **Xác thực hai bước:** dành cho tài khoản trên máy chủ. Thiết bị mới phải có thêm mã 6 số, passkey hoặc mã qua email. Đừng chỉ lưu mã này trong chính Home Vault, vì bạn cần nó để vào kho.
+
+### Sao lưu
+
+Nếu kho nằm trên máy này, hỏng máy là mất kho. Vào Cài đặt > "Sao lưu" > "Lưu vào tệp" và cất tệp ở nơi khác. Tệp chỉ mở được bằng mật khẩu chính.
+
+Nếu dùng máy chủ, hãy sao lưu thư mục `data` của máy chủ.
+
+### Đồng bộ không cần máy chủ
+
+Cài đặt > "Đồng bộ giữa các máy" > "Kết nối". Trên máy mới, chọn "Lấy kho từ Google Drive" hoặc "Lấy kho từ OneDrive" ở màn hình đầu. Google và Microsoft không đọc được nội dung kho. Agent không đồng bộ, mỗi máy có agent riêng.
+
+## 4. Kết nối AI
+
+1. Mở trang Agent. App tự tìm Claude Code, Claude Desktop, Google Antigravity, Codex và OpenCode trên máy.
+2. Bấm "Kết nối" ở AI bạn muốn và nhập mật khẩu chính.
+3. Mở lại AI đó.
+4. Mở một mục trong kho và chọn AI được dùng mục đó thế nào.
+
+Mỗi AI có tên, tài khoản và khóa riêng. Nó chỉ thấy những mục bạn chia sẻ. Với agent khác trên máy này, bấm "Thêm agent", rồi đặt giá trị app đưa ra vào biến `HV_AGENT` của riêng agent đó. AI chạy trên cloud hoặc trên máy khác thì xem phần 7.
+
+### Chọn mức cho từng mục
+
+| Mức | Ý nghĩa | Hợp với |
+| --- | --- | --- |
+| "Không" | Agent không biết mục này có tồn tại | Ngân hàng, email chính |
+| "Hỏi trước" | Mỗi lần dùng, bạn phải đồng ý | Tài khoản công việc, nơi thay đổi được dữ liệu |
+| "Tự động" | Dùng ngay, không hỏi | Khóa API chỉ đọc, tài khoản thử nghiệm |
+| "Đăng nhập web trên máy của agent" | Mật khẩu được gửi tới máy của agent | Chỉ khi thật cần, không dùng cho ngân hàng hay email chính |
+
+Nên bắt đầu bằng "Hỏi trước". Agent càng ít mục thì càng ít rủi ro, và nó cũng dễ chọn đúng tài khoản hơn.
+
+## 5. Trả lời khi agent hỏi
+
+App hiện tên agent, mục nó cần, việc sẽ làm và lý do nó đưa ra. Bạn chọn thời gian: một lần, 30 phút, 8 giờ, 7 ngày, tự nhập, hoặc tới khi thu hồi. Sau đó nhập mật khẩu chính để cho phép.
+
+Mật khẩu chính luôn được hỏi, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn.
+
+Hãy từ chối khi:
+
+- bạn không giao việc nào cần tới mục đó,
+- lý do mơ hồ, hoặc không khớp với việc sẽ làm,
+- yêu cầu làm thay đổi dữ liệu mà bạn chỉ nhờ xem.
+
+Yêu cầu làm thay đổi dữ liệu vẫn được hỏi riêng. Nếu bạn cho loại này lâu hơn một lần, mọi thay đổi với mục đó đều được phép trong thời gian ấy.
+
+## 6. Thu hồi
+
+- **Một mục của một agent:** mở trang của agent, bấm "Thu hồi" ở mục đó.
+- **Quyền đang có hạn:** xem trong "Đang được phép trên máy này" trên trang Agent.
+- **Cả agent:** "Ngắt kết nối" với AI do app kết nối, hoặc xóa agent.
+
+Thu hồi có hiệu lực trong 15 giây. Nó không lấy lại được thứ agent đã đọc. Nếu nghi ngờ, hãy đổi mật khẩu ở chính trang web đó.
+
+## 7. Agent ở nơi khác
+
+Phần này dùng `hv`, vì máy chạy cổng thường không có màn hình.
+
+### Máy khác của bạn, chung máy chủ
+
+Lấy mã cài trong trang kho của extension ("Thêm agent"), hoặc bằng `hv agent add TÊN --elsewhere`. Rồi trên máy kia:
+
+```sh
+hv agent join --server https://vault.example.com
+```
+
+### Agent trên cloud, như Muse
+
+```sh
+hv agent add muse           # in ra token của riêng agent này
+hv share GitHub muse        # mục cần có sẵn link API, như https://api.github.com
+hv gateway                  # để chạy trên máy luôn bật
+tailscale serve --bg 8771   # địa chỉ HTTPS chỉ mạng Tailscale của bạn thấy
+hv approve --watch          # trả lời yêu cầu
+```
+
+1. Ở nền tảng của agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp`. Nhập token ở trang bảo mật của nền tảng, đừng dán vào khung chat.
+2. Đưa cho agent nội dung của `hv guide --gateway`, bằng lời của bạn. Ví dụ: "Mình có cài Home Vault để chia sẻ vài tài khoản với bạn. Bạn đọc hướng dẫn này, thấy chỗ nào không ổn thì nói mình nhé." Một số agent từ chối nếu chỉ nhận được một loạt mệnh lệnh.
+3. Để khỏi duyệt nhiều lần, nhờ agent gửi một kế hoạch cho cả công việc. Bạn duyệt một lần, từ một lần dùng cho tới khi thu hồi.
+
+`hv plans` cho biết những gì đang được phép. `hv plans --stop muse` dừng lại. `hv log` cho biết agent đã dùng gì trên máy này. `hv agent stop` ngắt mọi agent cùng lúc.
+
+Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà cung cấp agent có thể lưu lại.
+
+## 8. Giới hạn cần biết
+
+- Home Vault giữ mật khẩu khỏi khung chat và nhật ký. Nó không cản được một agent cố tình lấy bí mật của mục đã được chia sẻ. Chỉ chia sẻ những gì bạn chấp nhận cho agent đó biết.
+- Agent chạy cùng tài khoản hệ điều hành với bạn có thể đọc khóa của chính nó và bỏ qua bước hỏi, kể cả với mục để "Hỏi trước".
+- Máy đã nhiễm mã độc thì không trình quản lý mật khẩu nào bảo vệ được kho khi nó đang mở.
+
+## 9. Khi có chuyện
+
+| Chuyện gì | Làm gì |
+| --- | --- |
+| Quên mật khẩu chính, kho trên máy | Dùng mã khôi phục ở màn hình mở khóa |
+| Quên mật khẩu chính, có máy chủ | "Quên mật khẩu": cần mã gửi qua email và mã khôi phục. Máy chủ không gửi mail thì người giữ máy chủ chạy `vault-server reset TÊN` |
+| Mất điện thoại có app xác thực | Dùng một trong 10 mã dự phòng. Hết mã thì người giữ máy chủ chạy `vault-server no-second-step TÊN` |
+| Mất máy tính, có máy chủ | Trên thiết bị khác, đặt lại mật khẩu chính bằng "Quên mật khẩu". Việc này đăng xuất mọi thiết bị cũ. Nếu lúc mất kho đang mở, đổi cả mật khẩu các tài khoản quan trọng |
+| Mất máy tính, kho trên máy | Mở kho từ tệp sao lưu hoặc từ Drive trên máy mới. Nếu lúc mất kho đang mở, đổi mật khẩu các tài khoản quan trọng |
+| Agent làm việc lạ | Thu hồi, xem `hv log`, rồi đổi mật khẩu các mục nó được dùng |
+| Extension không điền | Xem link của mục có đúng trang đó không, và app có đang mở không nếu extension ghép với app |
+| Agent báo không thấy mục | Chia sẻ mục đó, hoặc xem bạn có chia sẻ nhầm cho agent khác không |

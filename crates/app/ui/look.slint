@@ -10,7 +10,7 @@ component Choice {
     in property <int> kind;
     property <bool> on: Material.kind == root.kind;
     property <length> art: 60px;
-    property <string> name: root.kind == 4 ? Lang.t("Noel", "Christmas") : Material.names[root.kind];
+    property <string> name: root.kind == 4 ? Material.season-name : Material.names[root.kind];
     function pick() {
         Material.kind = root.kind;
         Material.touched(4);

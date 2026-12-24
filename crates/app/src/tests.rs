@@ -45,7 +45,10 @@ use vault_sync::{Provider, Service};
 
 use crate::{
     browser::{Asked, Question, Sealed},
-    desk::{Cmd, Computer, Desk, Listed, Offered, PasskeyQuestion, Place, Refusal, Verified, Wish},
+    desk::{
+        Cmd, Computer, Desk, Files, Listed, Offered, PasskeyQuestion, Place, Refusal, Verified,
+        Wish,
+    },
     show::{self, *},
 };
 
@@ -140,10 +143,10 @@ impl Computer for Copied {
     fn leaks(&self) -> String {
         self.0.leaks.borrow().clone()
     }
-    fn file_to_save(&mut self, _: &str) -> Option<PathBuf> {
+    fn file_to_save(&mut self, _: Files, _: &str) -> Option<PathBuf> {
         self.0.file.borrow().clone()
     }
-    fn file_to_open(&mut self) -> Option<PathBuf> {
+    fn file_to_open(&mut self, _: Files) -> Option<PathBuf> {
         self.0.file.borrow().clone()
     }
     fn tell_browsers(&self, _: &Home) -> Result<()> {
@@ -1786,4 +1789,188 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     app.sheet("Security");
     app.click(off);
     assert!(!kept.exists());
+}
+
+#[test]
+fn passwords_move_in_from_another_app_and_out_again() {
+    let mut app = App::new();
+    app.register();
+    let file = app.folder.join("Chrome Passwords.csv");
+    app.computer.file.replace(Some(file.clone()));
+    std::fs::write(&file, "hello").unwrap();
+    app.click("Import from a browser or another app");
+    assert!(app.state().get_error().contains("no passwords"));
+
+    app.add("GitHub", "cino", "s3cret", "");
+    let table = "folder,name,login_uri,login_username,login_password,login_totp,notes\n\
+        Work,GitHub,https://github.com,cino,s3cret,,\n\
+        Work,GitLab,https://gitlab.com,cino,\"a,b\",,mine\n\
+        Home/TV,Netflix,https://netflix.com,cino,x1,JBSWY3DPEHPK3PXP,\n\
+        ,The door,,,,,482913\n";
+    std::fs::write(&file, table).unwrap();
+    app.click("Settings");
+    app.sheet("Import and export");
+    app.shot("exchange-settings");
+    app.click("Choose a file");
+    let coming = app.state().get_coming();
+    assert_eq!((coming.new, coming.known, coming.folders), (3, 1, 2));
+    app.shot("exchange-ask");
+    // Nothing is there before the person says so.
+    assert_eq!(app.state().get_total(), 1);
+    app.click("Cancel");
+    assert_eq!(app.state().get_coming().step, Coming::Nothing);
+    app.click("Choose a file");
+    app.click("Import");
+    app.shot("exchange-running");
+    wait(&mut app, |app| {
+        app.state().get_coming().step == Coming::Done
+    });
+    app.shot("exchange-done");
+    assert_eq!(app.state().get_total(), 4);
+    let streets = app.ui.global::<Town>().get_streets();
+    let names: Vec<_> = streets.iter().map(|one| one.name.en).collect();
+    assert!(names.iter().any(|one| one == "Work"), "{names:?}");
+    assert!(names.iter().any(|one| one == "Home/TV"), "{names:?}");
+    app.click("Delete the file");
+    assert!(!file.exists());
+
+    for name in ["out.json", "out.csv"] {
+        let out = app.folder.join(name);
+        app.computer.file.replace(Some(out.clone()));
+        app.click("Export to a file");
+        app.write("Master password", "not the password");
+        app.click("Choose where");
+        assert!(app.state().get_error().contains("master password is wrong"));
+        assert!(!out.exists());
+        app.write("Master password", PASSWORD);
+        app.shot("exchange-export");
+        app.click("Choose where");
+        assert_eq!(app.state().get_error(), "");
+        assert!(!app.state().get_exporting());
+        // All of it is known here.
+        app.click("Choose a file");
+        let coming = app.state().get_coming();
+        assert_eq!((coming.new, coming.known), (0, 4), "{name}");
+        app.click("Close");
+    }
+}
+
+#[test]
+fn the_same_login_twice_becomes_one() {
+    let mut app = App::new();
+    app.register();
+    // The names differ, because each one also makes the address.
+    let table = "name,url,username,password,note\n\
+        GitHub,https://github.com,cino,one,\n\
+        github.com,https://www.github.com/login,Cino,one,mine\n\
+        Shop,https://shop.vn,cino,new,\n\
+        shop.vn,https://shop.vn/x,cino,old,\n\
+        GitLab,https://gitlab.com,cino,two,\n\
+        gitlab.com,https://gitlab.com/login,cino,two,\n\
+        Mail,https://mail.vn,cino,three,\n\
+        mail.vn,https://mail.vn/x,cino,four,\n";
+    let file = app.folder.join("Chrome.csv");
+    std::fs::write(&file, table).unwrap();
+    app.computer.file.replace(Some(file));
+    app.click("Import from a browser or another app");
+    app.click("Import");
+    wait(&mut app, |app| {
+        app.state().get_coming().step == Coming::Done
+    });
+    app.click("Keep the file");
+    assert_eq!(app.state().get_total(), 8);
+    app.shot("twice-town");
+
+    // An agent that may use one copy may use what becomes of it.
+    app.desk.handle(Cmd::AddAgent("claude".into()));
+    let find = |app: &App, name: &str| {
+        let items: Vec<_> = app.state().get_items().iter().collect();
+        let found = items.into_iter().find(|one| one.name == name);
+        found.map(|one| one.id)
+    };
+    let shop = find(&app, "shop.vn").unwrap();
+    app.state().invoke_select(shop);
+    app.settle();
+    let agent = app.state().get_shares().iter().next().unwrap().agent;
+    app.state().invoke_share(agent, Sharing::Ask, false);
+    app.settle();
+
+    app.click("Tidy up duplicates");
+    let twice = app.state().get_twice();
+    assert_eq!((twice.groups, twice.plain), (4, 2));
+    app.click("Merge all 2");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_total(), 6);
+    app.click("Undo");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_total(), 8);
+    app.click("Merge all 2");
+    assert_eq!(app.state().get_twice().groups, 2);
+
+    while app
+        .state()
+        .get_copies()
+        .iter()
+        .all(|one| one.name != "Shop")
+    {
+        app.click("Later");
+    }
+    app.shot("twice-differ");
+    app.is_not_read_out("new");
+    app.click("Show passwords");
+    let seen = app.state().get_copies();
+    assert!(seen.iter().all(|one| !one.password.is_empty()));
+    app.click("Shop, cino");
+    app.click("Merge");
+    assert_eq!(app.state().get_error(), "");
+    assert!(app
+        .state()
+        .get_copies()
+        .iter()
+        .all(|one| one.password.is_empty()));
+    let shop = find(&app, "Shop").unwrap();
+    assert_eq!(find(&app, "shop.vn"), None);
+    let given = |app: &mut App, id: &slint::SharedString| {
+        app.state().invoke_select(id.clone());
+        app.settle();
+        let shares = app.state().get_shares();
+        shares.iter().any(|one| one.how == Sharing::Ask)
+    };
+    assert!(given(&mut app, &shop));
+    let fields: Vec<_> = app.state().get_fields().iter().collect();
+    assert!(fields
+        .iter()
+        .any(|one| one.label.en == "Password (other copy)"));
+
+    // All of it can be taken back, also what the agent may use.
+    app.click("Undo");
+    assert_eq!(app.state().get_error(), "");
+    assert!(!given(&mut app, &shop));
+    let again = find(&app, "shop.vn").unwrap();
+    assert!(given(&mut app, &again));
+
+    while app
+        .state()
+        .get_copies()
+        .iter()
+        .all(|one| one.name != "Shop")
+    {
+        app.click("Later");
+    }
+    app.click("Keep apart");
+    app.click("Mail, cino");
+    app.click("Keep only this");
+    assert_eq!(app.state().get_twice().groups, 0);
+    assert_eq!((find(&app, "mail.vn"), app.state().get_total()), (None, 5));
+    app.shot("twice-done");
+    app.click("Close duplicates");
+
+    // Those that the person wants apart are not shown again.
+    app.click("Lock the vault");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert_eq!(
+        (app.state().get_total(), app.state().get_twice().groups),
+        (5, 0)
+    );
 }

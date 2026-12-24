@@ -4,7 +4,7 @@
 import {
     Theme, Lang, FocusRing, InputModality, Motion, Material, MaterialButton,
 } from "@cino-ui";
-import { State, Town, StreetRow, GuestRow, LentRow } from "state.slint";
+import { State, Tidy, Town, StreetRow, GuestRow, LentRow } from "state.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, Touch } from "touch.slint";
 import { Word, Typed } from "words.slint";
@@ -152,6 +152,14 @@ component Streets inherits VerticalLayout {
         has-icon: true;
         icon: Glyphs.shield;
         clicked => { root.leave(); State.go("leaked", ""); root.went(); }
+    }
+    if State.twice.groups > 0: Way {
+        text: Lang.t("Mục trùng", "Duplicates");
+        label: Lang.t("Dọn mục trùng", "Tidy up duplicates");
+        count: State.twice.groups;
+        has-icon: true;
+        icon: Glyphs.copy;
+        clicked => { root.leave(); State.error = ""; State.tidy(Tidy.open, ""); root.went(); }
     }
     if root.doing != 1: Way { text: Lang.t("Thêm phố", "Add a street"); has-icon: true; icon: Glyphs.add; ink: Material.words; clicked => { root.name = ""; root.doing = 1; } }
     if root.doing == 1: Naming { text <=> root.name; saved => { State.add-street(root.name); root.leave(); } left => { root.leave(); } }

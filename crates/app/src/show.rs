@@ -4,7 +4,7 @@ use std::{
     cell::Cell,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -27,9 +27,25 @@ pub static BACKGROUND: AtomicBool = AtomicBool::new(false);
 /// In the order that the form offers them.
 const RULES: [Rule; 5] = [Rule::Site, Rule::Host, Rule::Path, Rule::Exact, Rule::Never];
 
+/// Shows the window. Its first picture is painted while it is still hidden,
+/// and Windows may throw that one away on some graphics cards. Then there
+/// would be a window with nothing in it, so it is painted again.
+pub fn appear(ui: &AppWindow) -> Result<(), slint::PlatformError> {
+    ui.show()?;
+    for wait in [50, 250, 1000] {
+        let window = ui.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(wait), move || {
+            if let Some(ui) = window.upgrade() {
+                ui.window().request_redraw();
+            }
+        });
+    }
+    Ok(())
+}
+
 fn front(ui: &AppWindow) {
     // Trouble with the screen shows itself.
-    let _ = ui.show();
+    let _ = appear(ui);
     cino_ui::window::bring_to_front(ui.window());
 }
 
@@ -108,6 +124,27 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_confirm_mail, |code| Cmd::ConfirmMail(code.into()));
     on!(on_backup, || Cmd::Backup);
     on!(on_restore, || Cmd::Restore);
+    on!(on_read_file, || Cmd::ReadFile);
+    on!(on_bring, || Cmd::Bring);
+    on!(on_leave_file, |delete| Cmd::LeaveFile { delete });
+    on!(on_export, |password| Cmd::Export(password.into()));
+    let (window, tidy) = (ui.as_weak(), send.clone());
+    state.on_tidy(move |what, keep| {
+        let Some(ui) = window.upgrade() else { return };
+        let english = ui.global::<Lang>().get_english();
+        let keep = keep.into();
+        tidy(Cmd::Tidy(match what {
+            Tidy::Open => desk::Tidy::Open,
+            Tidy::Close => desk::Tidy::Close,
+            Tidy::Reveal => desk::Tidy::Reveal,
+            Tidy::Merge => desk::Tidy::Merge { keep, english },
+            Tidy::MergeAll => desk::Tidy::MergeAll { english },
+            Tidy::Keep => desk::Tidy::Keep(keep),
+            Tidy::Apart => desk::Tidy::Apart,
+            Tidy::Later => desk::Tidy::Later,
+            Tidy::Undo => desk::Tidy::Undo,
+        }))
+    });
     on!(on_connect_cloud, |id| Cmd::ConnectCloud(id.into()));
     on!(on_disconnect_cloud, || Cmd::DisconnectCloud);
     on!(on_sync_now, || Cmd::SyncNow);
@@ -328,6 +365,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_error("".into());
                 state.set_form_open(false);
                 state.set_mail_open(false);
+                state.set_exporting(false);
                 state.set_changing(StepChange::None);
                 state.set_totp_secret("".into());
                 state.set_totp_qr(Image::default());
@@ -451,6 +489,46 @@ fn show(state: &State, town: &Town, view: View) {
         busy: view.leaks.busy,
         failed: view.leaks.failed,
     });
+    let coming = view.coming;
+    state.set_coming(ComingRow {
+        step: match coming.step {
+            desk::Step::Nothing => Coming::Nothing,
+            desk::Step::Asking => Coming::Asking,
+            desk::Step::Running => Coming::Running,
+            desk::Step::Done => Coming::Done,
+        },
+        file: coming.file.into(),
+        new: coming.new as i32,
+        known: coming.known as i32,
+        folders: coming.folders as i32,
+        passkeys: coming.passkeys as i32,
+        done: coming.done as i32,
+    });
+    let twice = view.twice;
+    state.set_twice(TwiceRow {
+        open: twice.open,
+        groups: twice.groups as i32,
+        plain: twice.plain as i32,
+        at: twice.at as i32,
+        same: twice.same,
+        seen: twice.seen,
+        agents: twice.agents.into(),
+        can_undo: twice.can_undo,
+    });
+    set(
+        &state.get_copies(),
+        |new| state.set_copies(new),
+        rows(twice.copies, |one| CopyRow {
+            id: one.id.into(),
+            name: one.name.into(),
+            about: one.about.into(),
+            sites: one.sites.into(),
+            password: one.password.into(),
+            has_password: one.has_password,
+            more: words(one.more),
+            agents: one.agents.into(),
+        }),
+    );
     state.set_total(view.total as i32);
     set(
         &state.get_items(),

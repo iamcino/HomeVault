@@ -480,6 +480,13 @@
         { className: "sheets" },
         sheet("accountPage", "user", now.account.name, row(now.account.name, now.account.server), mail),
         sheet("twoStep", "shield", text(isOn ? "isOn" : "isOff"), make("p", { textContent: text("twoStepHint") }), ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
+        sheet(
+          "exchange",
+          "backup",
+          "CSV, JSON",
+          row(text("importTitle"), text("importHint"), press("chooseFile", null, importFile)),
+          row(text("exportTitle"), text("exportHint"), press("exportTo", null, exportFile)),
+        ),
         sheet("appearance", "look", "", materials()),
       ),
     );
@@ -497,6 +504,63 @@
       if (made.open) now.sheet = name;
     });
     return made;
+  }
+
+  // --- other apps -----------------------------------------------------------------------
+
+  function importFile() {
+    const pick = make("input", { type: "file", accept: ".csv,.json,.txt" });
+    pick.addEventListener("change", async () => {
+      const [chosen] = pick.files;
+      if (!chosen) return;
+      const file = await chosen.text();
+      const found = await manage({ call: "look", file });
+      if (!found) return;
+      const left = [
+        found.known && text("importKnown", `${found.known}`),
+        found.passkeys && text("importPasskeys", `${found.passkeys}`),
+      ].filter(Boolean);
+      step({
+        title: found.new ? text("importAsk", `${found.new}`) : text("importNothing"),
+        hint: [chosen.name, ...left].join(". "),
+        action: found.new ? text("importDo") : text("doneButton"),
+        parts: [],
+        submit: async () => {
+          for (let rest = found.new; rest > 0; ) {
+            const done = await manage({ call: "bring", file });
+            // Whatever the reason, going on would not end.
+            if (!done || done.left >= rest) return;
+            rest = done.left;
+            say(`${found.new - rest} / ${found.new}`);
+          }
+          await go("items");
+          if (found.new) say(text("importDone", `${found.new}`));
+        },
+      });
+    });
+    pick.click();
+  }
+
+  function exportFile() {
+    const [row, password] = field(text("master"), { type: "password", autocomplete: "current-password" });
+    const kind = make("select", { ariaLabel: text("fileKind") });
+    kind.append(make("option", { value: "json", textContent: text("kindJson") }), make("option", { value: "csv", textContent: text("kindCsv") }));
+    step({
+      title: text("exportTitle"),
+      hint: text("exportWarning"),
+      action: text("exportTo"),
+      parts: [make("label", { className: "field" }, text("fileKind"), kind), row],
+      submit: async () => {
+        const table = kind.value === "csv";
+        const made = await tell({ type: "export", password: password.value, table });
+        if (!made) return;
+        const url = URL.createObjectURL(new Blob([made.file], { type: table ? "text/csv" : "application/json" }));
+        make("a", { href: url, download: `Home Vault.${kind.value}` }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        await go("account");
+        say(text("exportDone"));
+      },
+    });
   }
 
   const field = (label, properties) => {

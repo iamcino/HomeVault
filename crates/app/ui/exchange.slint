@@ -1,0 +1,92 @@
+// Passwords from another app, and for one.
+
+import { Theme, Lang, DialogHeader, DialogFooter, NoticeStrip, NoticeKind, MaterialButton, Material, Motion, Curves } from "@cino-ui";
+import { State, Coming } from "state.slint";
+import { SecretField, Labelled, Sheet, Veil } from "parts.slint";
+
+component Line inherits Text {
+    font-size: Theme.fs-body;
+    color: Material.ink2;
+    wrap: word-wrap;
+}
+
+export component Import inherits Veil {
+    property <bool> asking: State.coming.step == Coming.asking;
+    property <bool> running: State.coming.step == Coming.running;
+    property <bool> done: State.coming.step == Coming.done;
+    Sheet {
+        content-width: min(440px, root.width - 32px);
+        DialogHeader {
+            title: root.done ? Lang.t("Đã nhập " + State.coming.done + " mục", State.coming.done + " items imported")
+                : root.running ? Lang.t("Đang nhập", "Importing")
+                : State.coming.new == 0 ? Lang.t("Mọi mục đã có trong kho", "Everything is in the vault already")
+                : Lang.t("Nhập " + State.coming.new + " mục?", "Import " + State.coming.new + " items?");
+            subtitle: root.done ? Lang.t("Tệp " + State.coming.file + " vẫn chứa mật khẩu mà ai cũng đọc được.", "The file " + State.coming.file + " still has passwords that anyone can read.")
+                : State.coming.file;
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if root.asking && State.coming.known > 0 && State.coming.new > 0: Line { text: Lang.t("Bỏ qua " + State.coming.known + " mục đã có.", "Already here and left out: " + State.coming.known + "."); }
+        if root.asking && State.coming.folders > 0: Line { text: Lang.t(State.coming.folders + " thư mục sẽ thành phố.", "Folders that become streets: " + State.coming.folders + "."); }
+        if root.asking && State.coming.passkeys > 0: Line { text: Lang.t("Tệp có " + State.coming.passkeys + " passkey chưa nhập được. Hãy tạo lại ở trang web đó.", "Passkeys that cannot be imported yet: " + State.coming.passkeys + ". Make them again on their sites."); }
+        if root.done && State.twice.groups > 0: Line { text: Lang.t("Có " + State.twice.groups + " nhóm trùng nhau. Xem ở Mục trùng, cạnh khu phố.", "Groups of duplicates: " + State.twice.groups + ". Find them under Duplicates, beside the town."); }
+        if root.running: VerticalLayout {
+            spacing: Theme.sp-2;
+            Line {
+                text: State.coming.done + " / " + State.coming.new;
+                accessible-role: progress-indicator;
+                accessible-label: Lang.t("Đã nhập", "Imported");
+                accessible-value: self.text;
+            }
+            track := Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Material.ink.with-alpha(0.14);
+                Rectangle {
+                    x: 0;
+                    width: State.coming.new == 0 ? 0px : track.width * State.coming.done / State.coming.new;
+                    animate width { duration: Motion.slow; easing: Curves.decelerate; }
+                    border-radius: 3px;
+                    background: Material.fill;
+                }
+            }
+        }
+        DialogFooter {
+            if root.done: MaterialButton { text: Lang.t("Giữ tệp", "Keep the file"); clicked => { State.error = ""; State.leave-file(false); } }
+            if root.done: MaterialButton { text: Lang.t("Xóa tệp", "Delete the file"); primary: true; clicked => { State.leave-file(true); } }
+            if !root.done: MaterialButton {
+                text: root.running ? Lang.t("Dừng", "Stop") : State.coming.new == 0 ? Lang.t("Đóng", "Close") : Lang.t("Hủy", "Cancel");
+                clicked => { State.error = ""; State.leave-file(false); }
+            }
+            if root.asking && State.coming.new > 0: MaterialButton { text: Lang.t("Nhập", "Import"); primary: true; clicked => { State.error = ""; State.bring(); } }
+        }
+    }
+}
+
+export component Export inherits Veil {
+    property <string> password;
+    init => { field.focus-input(); }
+    function go-on() {
+        if (!State.busy && root.password != "") {
+            State.busy = true;
+            State.error = "";
+            State.export(root.password);
+        }
+    }
+    Sheet {
+        content-width: min(440px, root.width - 32px);
+        DialogHeader {
+            title: Lang.t("Xuất mật khẩu", "Export passwords");
+            subtitle: Lang.t("Ai mở tệp cũng đọc được mọi mật khẩu trong đó.", "Whoever opens the file can read every password in it.");
+        }
+        Line { text: Lang.t("JSON giữ mọi thứ trừ passkey, và Bitwarden đọc được. CSV dành cho trình duyệt, không có recovery codes và trường ẩn.", "JSON keeps everything but passkeys, and Bitwarden can read it. CSV is for browsers, without recovery codes and hidden fields."); }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        Labelled {
+            label: Lang.t("Mật khẩu chính", "Master password");
+            field := SecretField { label: Lang.t("Mật khẩu chính", "Master password"); text <=> root.password; accepted => { root.go-on(); } }
+        }
+        DialogFooter {
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.exporting = false; } }
+            MaterialButton { text: Lang.t("Chọn nơi lưu", "Choose where"); primary: true; enabled: root.password != "" && !State.busy; clicked => { root.go-on(); } }
+        }
+    }
+}

@@ -2,7 +2,7 @@
 // that most questions need no click. One lies open at a time.
 
 import { Theme, Lang, Page, Row, Motion, Curves, FocusRing, InputModality, Material, MaterialSurface, MaterialRule, MaterialButton } from "@cino-ui";
-import { State, Offered, StepChange, LeaksRow } from "state.slint";
+import { State, Tidy, Offered, StepChange, LeaksRow } from "state.slint";
 import { Rule } from "parts.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, Pick } from "touch.slint";
@@ -292,6 +292,31 @@ export component Settings {
                 title: Lang.t("Khóa ngay", "Lock now");
                 subtitle: "Ctrl+L";
                 MaterialButton { text: Lang.t("Khóa", "Lock"); clicked => { State.lock(); } }
+            }
+        }
+        Leaf {
+            name: "exchange";
+            opened <=> root.opened;
+            icon: Glyphs.backup;
+            title: Lang.t("Nhập và xuất", "Import and export");
+            now: "CSV, JSON";
+            Row {
+                title: Lang.t("Nhập mật khẩu", "Import passwords");
+                subtitle: Lang.t("Từ tệp CSV của Chrome, Edge, Firefox, Safari, KeePass, 1Password..., hoặc tệp JSON của Bitwarden.", "From a CSV file of Chrome, Edge, Firefox, Safari, KeePass, 1Password and more, or a JSON file of Bitwarden.");
+                MaterialButton { text: Lang.t("Chọn tệp", "Choose a file"); clicked => { State.error = ""; State.read-file(); } }
+            }
+            Rule { }
+            Row {
+                title: Lang.t("Xuất mật khẩu", "Export passwords");
+                subtitle: Lang.t("Để chuyển sang app khác. Tệp không được mã hóa.", "For moving to another app. The file is not encrypted.");
+                MaterialButton { text: Lang.t("Xuất ra tệp", "Export to a file"); clicked => { State.error = ""; State.exporting = true; } }
+            }
+            Rule { }
+            Row {
+                title: Lang.t("Mục trùng", "Duplicates");
+                subtitle: State.twice.groups == 0 ? Lang.t("Không có mục nào trùng nhau.", "No item is there twice.")
+                    : Lang.t("Có " + State.twice.groups + " nhóm trùng. Gộp lại, giữ một bản hoặc để riêng.", "Groups of duplicates: " + State.twice.groups + ". Merge them, keep one or keep them apart.");
+                if State.twice.groups > 0: MaterialButton { text: Lang.t("Dọn mục trùng", "Tidy up"); clicked => { State.error = ""; State.tidy(Tidy.open, ""); } }
             }
         }
         Leaf {

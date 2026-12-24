@@ -3,8 +3,8 @@ import {
     Dialog, Material, MaterialGround, MaterialSurface, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Toast, LinkText,
 } from "@cino-ui";
-import { State, Town, Stage, Draft, Offered, AgentRow, StepChange } from "state.slint";
-import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty } from "parts.slint";
+import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy } from "state.slint";
+import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil } from "parts.slint";
 import { Settings } from "settings.slint";
 import { Glyphs } from "glyphs.slint";
 import { GlyphButton, Choose, Pick } from "touch.slint";
@@ -16,21 +16,12 @@ import { Side } from "side.slint";
 import { Paints } from "words.slint";
 import { Look } from "look.slint";
 import { Agents } from "agents.slint";
+import { Import, Export } from "exchange.slint";
+import { Twice } from "twice.slint";
 import { Palette } from "std-widgets.slint";
 
 export { Theme, Lang, AppearanceEvents, Motion, Material } from "@cino-ui";
 export { State, Town }
-
-component Veil {
-    // The window gives the size, so that it can decide what fits.
-    preferred-width: 100%;
-    preferred-height: 100%;
-    min-width: 0px;
-    min-height: 0px;
-    TouchArea { }
-    Rectangle { background: Theme.scrim; }
-    @children
-}
 
 component Form inherits Veil {
     init => { name.focus-input(); }
@@ -435,7 +426,7 @@ export component AppWindow inherits Window {
     property <length> bar: 80px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
-        && State.changing == StepChange.none && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.pairing == "";
+        && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.pairing == "";
     function go(page: int) {
         if (root.page != page) { State.error = ""; }
         if (page != 0) { root.leave(); }
@@ -466,6 +457,7 @@ export component AppWindow inherits Window {
     function do(action: string) {
         if (action == "add") { State.edit(true); }
         if (action == "password") { State.new-password(); }
+        if (action == "twice") { State.error = ""; State.tidy(Tidy.open, ""); }
         if (action == "agents") { root.go(1); }
         if (action == "settings") { root.go(2); }
         if (action == "lock") { State.lock(); }
@@ -481,7 +473,7 @@ export component AppWindow inherits Window {
     }
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
-    changed open => { root.page = 0; root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; root.menu = false; root.looks = false; State.inside = false; State.form-open = false; State.mail-open = false; }
+    changed open => { root.page = 0; root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; root.menu = false; root.looks = false; State.inside = false; State.form-open = false; State.mail-open = false; State.exporting = false; }
 
     keys := FocusScope {
         key-pressed(event) => {
@@ -590,7 +582,9 @@ export component AppWindow inherits Window {
                     title: Lang.t("Khu phố còn trống", "The town is still empty");
                     body: Lang.t("Mỗi tài khoản là một ngôi nhà. Xây nhà đầu tiên, rồi chỉ cần gõ vài chữ là tới.", "Every login is a house. Build the first one, and a few letters take you there.");
                     action: Lang.t("Thêm mục đầu tiên", "Add the first item");
+                    other: Lang.t("Nhập từ trình duyệt hoặc app khác", "Import from a browser or another app");
                     activated => { State.edit(true); }
+                    other-activated => { State.error = ""; State.read-file(); }
                 }
             }
             if root.page == 0 && State.inside && State.has-detail: Inside {
@@ -663,7 +657,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.mail-open && State.changing == StepChange.none && !State.has-passkey && State.error != "": NoticeStrip {
+    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.mail-open && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.error != "": NoticeStrip {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - Theme.sp-4;
         width: min(440px, parent.width - 32px);
@@ -676,6 +670,9 @@ export component AppWindow inherits Window {
     if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
     if State.mail-open: MailAddress { }
     if State.changing != StepChange.none: StepDialog { }
+    if State.exporting: Export { }
+    if State.coming.step != Coming.nothing: Import { }
+    if State.twice.open && State.coming.step == Coming.nothing: Twice { }
     if root.pairing: PairBrowser { closed => { root.pairing = false; } }
     if root.has-code: Once {
         title: Lang.t("Dán mã này vào extension", "Paste this code into the extension");

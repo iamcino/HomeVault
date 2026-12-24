@@ -675,5 +675,68 @@
   },
   "isOff": {
     "message": "Off"
+  },
+  "exchange": {
+    "message": "Import and export"
+  },
+  "importTitle": {
+    "message": "Import passwords"
+  },
+  "importHint": {
+    "message": "From a CSV file of Chrome, Edge, Firefox, Safari, KeePass, 1Password and more, or a JSON file of Bitwarden"
+  },
+  "chooseFile": {
+    "message": "Choose a file"
+  },
+  "importAsk": {
+    "message": "Import $1 items?"
+  },
+  "importNothing": {
+    "message": "Everything is in the vault already"
+  },
+  "importKnown": {
+    "message": "Already here and left out: $1"
+  },
+  "importPasskeys": {
+    "message": "Passkeys that cannot be imported yet: $1"
+  },
+  "importDo": {
+    "message": "Import"
+  },
+  "importDone": {
+    "message": "$1 items imported. Delete the file now, anyone can read it"
+  },
+  "exportTitle": {
+    "message": "Export passwords"
+  },
+  "exportHint": {
+    "message": "For moving to another app. The file is not encrypted"
+  },
+  "exportTo": {
+    "message": "Export to a file"
+  },
+  "exportWarning": {
+    "message": "Whoever opens the file can read every password in it. Passkeys are not in it."
+  },
+  "exportDone": {
+    "message": "Exported. Delete the file after use"
+  },
+  "fileKind": {
+    "message": "Kind of file"
+  },
+  "kindJson": {
+    "message": "JSON, with everything"
+  },
+  "kindCsv": {
+    "message": "CSV, for browsers"
+  },
+  "noPasswords": {
+    "message": "No passwords can be read from this file"
+  },
+  "closedFile": {
+    "message": "This file is encrypted. Export it again as JSON without encryption"
+  },
+  "tooLarge": {
+    "message": "The file is too large"
   }
 }

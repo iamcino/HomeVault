@@ -6,19 +6,24 @@ use std::{collections::HashMap, path::Path, time::Duration};
 use clap::{Args, Subcommand};
 use uuid::Uuid;
 use vault_api::{Proof, Use};
-use vault_client::{second::LoginStep, Agent, Entry, Lasts, Session, Vault};
+use vault_client::{
+    exchange::{self, Format},
+    second::LoginStep,
+    streets, Agent, Entry, Lasts, Session, Vault,
+};
 use vault_core::{
     code::Code,
     generator,
     item::{Item, Kind, Login as LoginItem},
     totp,
 };
+use zeroize::Zeroizing;
 
 use crate::{
     approve::{self, Reply},
     connect::{self, App, Folders},
     device_name, here,
-    home::{shown, Home, SavedPlan},
+    home::{shown, write_private, Home, SavedPlan},
     now,
     prompt::{duration, plain, Prompt},
     reference::{names, pick, Field, Reference},
@@ -214,6 +219,53 @@ impl Owner {
         println!("The vault is back. Open it with: hv login --here");
         if let Some(kept) = kept {
             println!("The one that was here before is in {}.", shown(&kept));
+        }
+        Ok(())
+    }
+
+    pub fn import(&mut self, from: &Path) -> Result<()> {
+        let mut found = exchange::read(&std::fs::read(from).map(Zeroizing::new)?)?;
+        let vault = self.vault()?;
+        let sealed = vault.sealed_items()?;
+        let known = found.leave_known(&vault.read(&sealed)?);
+        if known > 0 {
+            println!("Already here and left out: {known}.");
+        }
+        if found.passkeys > 0 {
+            println!("Passkeys that cannot be imported yet: {}.", found.passkeys);
+        }
+        found.build_streets(&vault, streets::of(&vault, &sealed)?)?;
+        let count = found.items.len();
+        for (at, one) in found.items.into_iter().enumerate() {
+            let added = vault.add(one.item);
+            added.map_err(|error| format!("stopped after {at} of {count}: {error}"))?;
+        }
+        println!("Imported {count}.");
+        println!("Delete {} now, anyone can read it.", from.display());
+        Ok(())
+    }
+
+    pub fn export(&mut self, to: &Path) -> Result<()> {
+        let ending = to.extension().unwrap_or_default().to_ascii_lowercase();
+        let format = match ending.to_str() {
+            Some("json") => Format::Json,
+            Some("csv") => Format::Csv,
+            _ => return Err("end the name of the file with .json or .csv".into()),
+        };
+        if to.exists() {
+            return Err("this file exists already".into());
+        }
+        let vault = self.vault()?;
+        let sealed = vault.sealed_items()?;
+        let (entries, streets) = (vault.read(&sealed)?, streets::of(&vault, &sealed)?);
+        let (file, left) = exchange::write(format, &entries, &streets)?;
+        write_private(to, &file)?;
+        println!(
+            "Exported {}. Anyone can read the file.",
+            entries.len() - left
+        );
+        if left > 0 {
+            println!("CSV has no place for cards. Left out: {left}.");
         }
         Ok(())
     }

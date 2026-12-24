@@ -5,10 +5,11 @@
 use serde::Serialize;
 use vault_api::Changes;
 use vault_client::{
+    exchange::{self, Format},
     manage,
     second::{passkey_site, HalfLogin, LoginStep, TotpSetup},
     site::Call,
-    Entry, Error, Result, Session, Vault,
+    streets, Entry, Error, Result, Session, Vault,
 };
 use vault_core::code::Code;
 use wasm_bindgen::prelude::*;
@@ -301,6 +302,21 @@ impl Keeper {
             copy: None,
         };
         text(&answer).map_err(trouble)
+    }
+
+    /// The whole vault in a file for other apps, which everyone can read.
+    pub fn export(&mut self, password: &str, table: bool) -> std::result::Result<String, JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        session.unlock(password).map_err(trouble)?;
+        let open = self.opened().map_err(trouble)?;
+        let format = match table {
+            true => Format::Csv,
+            false => Format::Json,
+        };
+        let sealed = open.vault.sealed_items().map_err(trouble)?;
+        let streets = streets::of(&open.vault, &sealed).map_err(trouble)?;
+        let (file, _) = exchange::write(format, &open.entries, &streets).map_err(trouble)?;
+        String::from_utf8(file.to_vec()).map_err(|_| trouble(Error::Answer))
     }
 
     /// Also when the server is out of reach: then only this device forgets.

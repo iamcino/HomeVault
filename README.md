@@ -9,6 +9,13 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
   <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.webp">
 </picture>
 
+**Hướng dẫn sử dụng**
+
+| | Tiếng Việt | English |
+| --- | --- | --- |
+| Cho owner: giữ kho, chia sẻ và duyệt | [owner.vi.md](docs/owner.vi.md) | [owner.md](docs/owner.md) |
+| Cho agent: tìm, dùng và xin duyệt | [agent.vi.md](docs/agent.vi.md) | [agent.md](docs/agent.md) |
+
 | Thư mục | Nội dung |
 | --- | --- |
 | `crates/core` | Khóa, mã hóa và chia sẻ từng mục, tạo mật khẩu, mã 2FA |
@@ -75,6 +82,28 @@ Khi bật cách đầu tiên, bạn nhận 10 mã dự phòng, mỗi mã dùng m
 `hv login` hỏi mã của app xác thực, mã qua email hoặc mã dự phòng, và chưa dùng được passkey.
 
 Bước thứ hai chặn người biết mật khẩu chính đăng nhập từ máy khác. Nó không mã hóa kho, và ai chiếm được máy chủ thì bỏ qua được nó, nên mật khẩu chính vẫn phải mạnh.
+
+### Chuyển từ app khác sang
+
+Cài đặt > "Nhập và xuất" > "Chọn tệp". Home Vault đọc được:
+
+- **CSV** của Chrome, Edge, Brave, Firefox, Safari, 1Password, LastPass, KeePass, KeePassXC, Dashlane, Proton Pass và app khác có cột tên, địa chỉ, mật khẩu.
+- **JSON** của Bitwarden, xuất ở dạng không mã hóa.
+
+Mục đã có trong kho thì bỏ qua. Thư mục cũ thành phố. Cột lạ được giữ lại thành trường ẩn. Passkey chưa nhập được, hãy tạo lại ở trang web đó. Nhập xong, app hỏi có xóa tệp không, vì ai cũng đọc được tệp này.
+
+"Xuất ra tệp" ghi cả kho ra JSON hoặc CSV để chuyển đi app khác, và hỏi lại mật khẩu chính trước. Trang kho trong extension và `hv import`, `hv export` cũng làm được như vậy.
+
+### Dọn mục trùng
+
+Khi có mục trùng, dòng "Mục trùng" hiện cạnh khu phố. Trùng là cùng trang web và cùng tên đăng nhập, cùng số thẻ, hoặc cùng ghi chú. App hiện từng nhóm và để bạn chọn:
+
+- **Gộp:** bản bạn chọn là bản chính và nhận thêm mọi thứ của bản kia. Mật khẩu khác nhau thì cái cũ thành trường ẩn. Agent đang dùng một bản thì dùng được mục đã gộp.
+- **Chỉ giữ bản này:** xóa các bản kia.
+- **Để riêng:** không phải trùng, app không nhắc lại trên máy này.
+- **Để sau:** xem nhóm kế tiếp.
+
+Những nhóm khớp nhau hoàn toàn thì gộp một lần được. Bước vừa làm hoàn tác được cho tới khi đóng phần này.
 
 ### Tìm mật khẩu đã lộ
 
@@ -239,7 +268,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

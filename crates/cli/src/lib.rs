@@ -74,6 +74,12 @@ enum Command {
     Backup { file: PathBuf },
     /// Put the vault from such a file on this computer
     Restore { file: PathBuf },
+    /// Add the passwords from a CSV or JSON file of a browser or another
+    /// password manager
+    Import { file: PathBuf },
+    /// Write everything into a file for other apps, .json or .csv. The file is
+    /// not encrypted
+    Export { file: PathBuf },
     /// Add an item to the vault
     Add(owner::Add),
     /// List the items in the vault
@@ -163,6 +169,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Recover(args) => owner.recover(args),
         Command::Backup { file } => owner.backup(&file),
         Command::Restore { file } => owner.restore(&file),
+        Command::Import { file } => owner.import(&file),
+        Command::Export { file } => owner.export(&file),
         Command::Add(args) => owner.add(args),
         Command::List { query } => owner.list(query.as_deref().unwrap_or_default()),
         Command::Get { reference } => owner.get(&reference),

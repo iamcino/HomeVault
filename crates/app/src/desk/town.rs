@@ -61,9 +61,13 @@ impl Uses {
         (1.0 + 2.0 * f64::from(times + 1).log2()).min(10.0) as u8
     }
 
+    /// When, or 0.
+    pub fn last(&self, item: Uuid) -> u64 {
+        self.0.get(&item).map_or(0, |used| used.last)
+    }
+
     fn is_lately(&self, item: Uuid) -> bool {
-        let last = self.0.get(&item).map_or(0, |used| used.last);
-        last + LATELY > now()
+        self.last(item) + LATELY > now()
     }
 }
 

@@ -2,11 +2,13 @@
 //! happens here, away from the window.
 
 mod cloud;
+mod exchange;
 mod hello;
 mod leaks;
 mod passkeys;
 mod second;
 mod town;
+mod twice;
 
 use std::{
     collections::HashMap,
@@ -50,12 +52,14 @@ use crate::{
 use second::Second;
 
 pub use cloud::CloudRow;
+pub use exchange::{ComingView, Step};
 pub use leaks::LeaksView;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
 pub use second::{SecondRows, SecondView};
 pub use town::{Place as Where, Town};
+pub use twice::{Tidy, TwiceView};
 
 type Result<T> = vault_cli::Result<T>;
 
@@ -138,6 +142,18 @@ pub enum Cmd {
     Backup,
     /// Takes it from such a file.
     Restore,
+    /// Looks into a file of another app.
+    ReadFile,
+    /// Adds what was found there.
+    Bring,
+    LeaveFile {
+        delete: bool,
+    },
+    /// Writes a file for other apps. Everyone can read it, so it needs the
+    /// master password.
+    Export(String),
+    /// About items that are there more than once.
+    Tidy(Tidy),
     /// Keeps it the same as on other computers, through this storage.
     ConnectCloud(String),
     DisconnectCloud,
@@ -257,6 +273,14 @@ pub enum Cmd {
     Browser(Question),
 }
 
+/// Which files a window for choosing one shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Files {
+    Backup,
+    /// Of other apps.
+    Passwords,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sharing {
     No,
@@ -337,6 +361,8 @@ pub struct View {
     pub in_browser: bool,
     pub lock_after: u32,
     pub leaks: LeaksView,
+    pub coming: ComingView,
+    pub twice: TwiceView,
     /// Where the vault can be kept in sync.
     pub clouds: Vec<CloudRow>,
     /// The browser is open for signing in there.
@@ -535,8 +561,8 @@ pub trait Computer {
         provider.service()
     }
     /// Asks where to save a file. None when the person changed their mind.
-    fn file_to_save(&mut self, name: &str) -> Option<PathBuf>;
-    fn file_to_open(&mut self) -> Option<PathBuf>;
+    fn file_to_save(&mut self, files: Files, name: &str) -> Option<PathBuf>;
+    fn file_to_open(&mut self, files: Files) -> Option<PathBuf>;
 
     /// Whether Windows Hello is set up here.
     fn can_hello(&self) -> bool {
@@ -602,6 +628,8 @@ struct Open {
     streets: Vec<Street>,
     uses: town::Uses,
     leaks: leaks::Leaks,
+    coming: Option<exchange::Coming>,
+    twice: twice::Twice,
     place: Where,
     agents: Vec<Agent>,
     shares: Vec<GivenShare>,
@@ -785,14 +813,17 @@ impl Desk {
                 return Ok(self.passkey_unlocked());
             }
             Cmd::Backup => {
-                let Some(file) = self.computer.file_to_save("Home Vault.homevault") else {
+                let Some(file) = self
+                    .computer
+                    .file_to_save(Files::Backup, "Home Vault.homevault")
+                else {
                     return Ok(Vec::new());
                 };
                 here::backup(&self.home, &file)?;
                 return Ok(vec![Update::Done(text("Đã sao lưu", "Backup saved"))]);
             }
             Cmd::Restore => {
-                let Some(file) = self.computer.file_to_open() else {
+                let Some(file) = self.computer.file_to_open(Files::Backup) else {
                     return Ok(Vec::new());
                 };
                 let done = match here::restore(&self.home, &file)? {
@@ -804,6 +835,11 @@ impl Desk {
                 };
                 return Ok(vec![Update::Done(done)]);
             }
+            Cmd::ReadFile => self.read_file()?,
+            Cmd::Bring => self.bring()?,
+            Cmd::LeaveFile { delete } => return self.leave_file(delete),
+            Cmd::Export(password) => return self.export(&password),
+            Cmd::Tidy(what) => return self.tidy(what),
             Cmd::Unlock(password) => {
                 let session = self.session.clone().ok_or("this device is not logged in")?;
                 self.open(session, &password)?;
@@ -837,6 +873,7 @@ impl Desk {
                 Browsers::forget_all(&self.home);
                 town::Uses::forget(&self.home);
                 leaks::Leaks::forget(&self.home);
+                twice::Twice::forget(&self.home);
                 // The next person is asked again.
                 self.settings.check_leaks = false;
                 self.save_settings()?;
@@ -1246,11 +1283,14 @@ impl Desk {
             true => leaks::Leaks::load(&self.home, &vault),
             false => leaks::Leaks::default(),
         };
+        let twice = twice::Twice::load(&self.home, &vault);
         let mut open = Open {
             vault,
             streets: Vec::new(),
             uses,
             leaks,
+            coming: None,
+            twice,
             place: Where::Everywhere,
             entries: Vec::new(),
             agents: Vec::new(),
@@ -1351,7 +1391,8 @@ impl Desk {
                 return vec![self.view()];
             }
         }
-        let done = self.tick_second().or_else(|| self.tick_cloud());
+        let done = self.tick_second().or_else(|| self.tick_coming());
+        let done = done.or_else(|| self.tick_cloud());
         if let Some(updates) = done {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
@@ -1421,6 +1462,8 @@ impl Desk {
             view.mail = open.mail.clone();
             open.show(&self.home, &self.apps, &mut view);
             view.leaks = open.leaks_view(self.settings.check_leaks);
+            view.coming = open.coming_view();
+            view.twice = open.twice_view();
             let browsers = open.browsers.paired.iter();
             view.browsers = browsers
                 .map(|one| BrowserRow {
@@ -1490,6 +1533,7 @@ fn actions(query: &str) -> Vec<(&'static str, Text)> {
             "password",
             text("Tạo mật khẩu và sao chép", "Make a password and copy it"),
         ),
+        ("twice", text("Dọn mục trùng", "Tidy up duplicates")),
         ("agents", text("Mở Agent", "Open Agents")),
         ("settings", text("Mở Cài đặt", "Open Settings")),
         ("lock", text("Khóa kho", "Lock the vault")),
@@ -1513,6 +1557,7 @@ impl Open {
         self.agents = self.vault.agents()?;
         self.shares = self.vault.shares()?;
         self.entries = entries;
+        self.twice.look(&self.entries);
         self.fetched = Instant::now();
         // What was looked at may be gone.
         let is_there = match self.place {
@@ -2105,6 +2150,18 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "Đã đăng xuất ở đây, nhưng máy chủ chưa nhận được",
         ),
         ("the vault is locked", "Kho đang khóa"),
+        (
+            "there are no passwords in this file",
+            "Không đọc được mật khẩu nào trong tệp này",
+        ),
+        (
+            "this file is encrypted",
+            "Tệp này đã mã hóa. Hãy xuất lại dạng JSON không mã hóa",
+        ),
+        ("the file is too large", "Tệp quá lớn"),
+        ("the file cannot be read", "Không đọc được tệp"),
+        ("the file cannot be saved", "Không lưu được tệp"),
+        ("the file cannot be deleted", "Không xóa được tệp"),
         (
             "the cloud storage cannot be reached",
             "Không kết nối được, sẽ tự thử lại",
