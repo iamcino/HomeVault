@@ -2,6 +2,7 @@
 //! opening vaults with the keys that never leave the device.
 
 mod agent;
+pub mod asks;
 mod edit;
 pub mod exchange;
 mod http;

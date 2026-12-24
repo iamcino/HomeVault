@@ -261,6 +261,7 @@ export async function unlock(password) {
 
 export async function lock() {
   await chrome.storage.session.remove(["key", "used"]);
+  await chrome.action.setBadgeText({ text: "" });
   await store.remove("stay");
   await run("lock");
 }
@@ -271,6 +272,7 @@ export async function change(wanted) {
 }
 
 async function forgetHere() {
+  await chrome.action.setBadgeText({ text: "" });
   await chrome.storage.session.remove(["key", "used"]);
   await store.clear();
   await run("lock");
@@ -290,6 +292,19 @@ export async function manage(call) {
   if (changed) await refresh();
   if (call.call === "value" && call.uses) await used(call.id).catch(() => {});
   return answer;
+}
+
+/** What agents wait for. Looking by itself does not keep the vault open. */
+export async function asks() {
+  const { asks } = JSON.parse(await run("manage", JSON.stringify({ call: "asks" }))).answer;
+  await chrome.action.setBadgeText({ text: asks.length ? `${asks.length}` : "" });
+  return { asks };
+}
+
+export async function answer(password, id, reply) {
+  if (await run("answer", password, id, JSON.stringify(reply))) await refresh();
+  await chrome.storage.session.set({ used: Date.now() });
+  await asks().catch(() => {});
 }
 
 export async function changePassword(old, password) {

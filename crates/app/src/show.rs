@@ -128,6 +128,9 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         }
     });
     on!(on_log_out_device, |id| Cmd::LogOutDevice(id.into()));
+    on!(on_add_phone, || Cmd::AddPhone);
+    on!(on_leave_phone, || Cmd::LeavePhone);
+    on!(on_remove_phone, |id| Cmd::RemovePhone(id.into()));
     on!(on_set_mail, |email| Cmd::SetMail(email.into()));
     on!(on_confirm_mail, |code| Cmd::ConfirmMail(code.into()));
     on!(on_backup, || Cmd::Backup);
@@ -369,6 +372,11 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_totp_secret(groups.join(" ").into());
                 state.set_totp_qr(picture(&qr));
             }
+            Update::Phone(qr) => {
+                state.set_error("".into());
+                state.set_has_phone_code(!qr.is_empty());
+                state.set_phone_qr(picture(&qr));
+            }
             Update::BackupCodes(codes) => state.set_backup_codes(codes.join("\n").into()),
             Update::Mailed => state.set_mailed(true),
             Update::Front => {
@@ -499,15 +507,22 @@ fn show(state: &State, town: &Town, view: View) {
             }),
         );
     }
+    let device = |one: desk::DeviceRow| DeviceRow {
+        id: one.id.into(),
+        name: one.name.into(),
+        about: words(one.about),
+        current: one.current,
+    };
     set(
         &state.get_devices(),
         |new| state.set_devices(new),
-        rows(view.devices, |one| DeviceRow {
-            id: one.id.into(),
-            name: one.name.into(),
-            about: words(one.about),
-            current: one.current,
-        }),
+        rows(view.devices, device),
+    );
+    state.set_can_phone(view.phones.is_some());
+    set(
+        &state.get_phones(),
+        |new| state.set_phones(new),
+        rows(view.phones.unwrap_or_default(), device),
     );
     state.set_knows_mail(view.mail.is_some());
     let mail = view.mail.unwrap_or_default();

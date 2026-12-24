@@ -619,6 +619,8 @@
   const own = globalThis.homeVaultOwn({ manage, say, copy, small, button, copies, refresh });
   const twice = globalThis.homeVaultTwice({ main, manage, say, button, small, called, labelOf, back: () => go("items") });
 
+  const door = globalThis.homeVaultAsks({ tell, manage, say, button, called, step });
+
   // --- agents ----------------------------------------------------------------------
 
   async function agents() {
@@ -673,7 +675,8 @@
   async function account() {
     const [found, steps] = [await manage({ call: "mail" }), await tell({ type: "second" })];
     const [settings, known] = [await tell({ type: "settings" }), await tell({ type: "devices" })];
-    if (!found || !steps || !settings || !known || now.page !== "account") return;
+    const phones = await manage({ call: "phones" });
+    if (!found || !steps || !settings || !known || !phones || now.page !== "account") return;
     const { second, site } = steps;
     const row = (title, hint, ...buttons) =>
       make("div", { className: "field" }, make("div", {}, make("span", { className: "value", textContent: title }), make("span", { textContent: hint })), ...buttons);
@@ -719,6 +722,19 @@
       out.setAttribute("aria-label", `${text("logout")} ${name}`);
       return row(name, current ? text("thisDevice") : ago(last_seen), current ? null : out);
     });
+    const paired = phones.phones.map(({ id, name, last_seen }) => {
+      const out = sure("wide danger", text("delete"), async () => {
+        if (await manage({ call: "remove_phone", id })) await account();
+      });
+      out.setAttribute("aria-label", `${text("delete")} ${name}`);
+      return row(name, ago(last_seen), out);
+    });
+    const pair = row(text("pairPhone"), text(phones.work ? "pairPhoneHint" : "phoneNeeds"), phones.work
+      ? press("add", text("pairPhone"), () => door.pair(qrCode, async (name) => {
+          await go("account");
+          if (name) say(text("phonePaired", name));
+        }))
+      : null);
     main.className = "single";
     main.replaceChildren(
       make("h1", { textContent: text("accountPage") }),
@@ -728,6 +744,7 @@
         sheet("accountPage", "user", now.account.name, row(now.account.name, now.account.server), mail),
         sheet("securitySheet", "lock", text(settings.stay ? "staysOpen" : settings.checkLeaks ? "looksForLeaks" : ""), master, stay, leaks),
         sheet("devices", "screen", `${devices.length}`, ...devices),
+        sheet("phones", "phone", paired.length ? `${paired.length}` : "", ...paired, pair),
         sheet("twoStep", "shield", text(isOn ? "isOn" : "isOff"), make("p", { textContent: text("twoStepHint") }), ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
         sheet(
           "exchange",
@@ -856,10 +873,11 @@
     return [make("label", { className: "field" }, label, input), input];
   };
 
-  /** A page with one form. It goes back to the account when it is done. */
+  /** A page with one form, or only something to look at. It goes back to the
+      account when it is done. */
   function step({ title, hint, parts, action, submit }) {
     const go_ = make("button", { type: "submit", className: "wide main", textContent: action });
-    const made = make("form", { className: "fields" }, ...parts, make("div", { className: "end" }, button("wide", text("cancel"), () => go("account")), go_));
+    const made = make("form", { className: "fields" }, ...parts, make("div", { className: "end" }, button("wide", text("cancel"), () => go("account")), action ? go_ : null));
     made.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (go_.disabled) return;
@@ -892,16 +910,21 @@
     });
   }
 
-  async function addTotp() {
-    const setup = await tell({ type: "new-totp" });
-    if (!setup) return;
-    const side = setup.qr.length + 8;
+  function qrCode(rows) {
+    const side = rows.length + 8;
     const picture = make("canvas", { width: side, height: side, className: "qr", role: "img", label: text("qrCode") });
     const pen = picture.getContext("2d");
     pen.fillStyle = "#fff";
     pen.fillRect(0, 0, side, side);
     pen.fillStyle = "#000";
-    setup.qr.forEach((row, y) => row.forEach((dark, x) => dark && pen.fillRect(x + 4, y + 4, 1, 1)));
+    rows.forEach((row, y) => row.forEach((dark, x) => dark && pen.fillRect(x + 4, y + 4, 1, 1)));
+    return picture;
+  }
+
+  async function addTotp() {
+    const setup = await tell({ type: "new-totp" });
+    if (!setup) return;
+    const picture = qrCode(setup.qr);
     const [row, code] = field(text("sixDigits"), { inputMode: "numeric", autocomplete: "one-time-code" });
     const secret = make("code", { className: "secret", ariaHidden: "true", textContent: setup.secret.match(/.{1,4}/g).join(" ") });
     confirm({
@@ -985,6 +1008,7 @@
       // Nothing of the vault stays on the page.
       Object.assign(now, { page: "items", place: {}, chosen: null, items: [], streets: [], same: [], twice: [], agents: [], uses: {}, query: "" });
       town.clear();
+      door.clear();
       menu.replaceChildren();
       search.value = "";
       list.replaceChildren();
@@ -996,7 +1020,8 @@
     if (state !== "open") return alone(empty("close", "Home Vault", trouble(found), button("wide", text("back"), start)));
     document.body.classList.remove("alone");
     now.account = await ask({ type: "account" });
-    view.replaceChildren(nav, main, status);
+    view.replaceChildren(nav, door.place, main, status);
+    door.look();
     await go(now.page);
     if (now.page === "items") search.focus();
   }
@@ -1006,6 +1031,7 @@
     if (state !== "open") return;
     const found = await ask({ type: "status" });
     if (found.state !== "open") start();
+    else if (!document.hidden) door.look();
   }, 5000);
   start();
 })();

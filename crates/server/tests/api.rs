@@ -995,7 +995,8 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     let db = rusqlite::Connection::open(&old).unwrap();
     db.execute_batch(
         "ALTER TABLE shares DROP COLUMN browser; DROP TABLE second; DROP TABLE passkeys;
-         DROP TABLE backup_codes; DROP TABLE logins; PRAGMA user_version = 1;",
+         DROP TABLE backup_codes; DROP TABLE logins; DROP TABLE ask_phones;
+         DROP TABLE asks; DROP TABLE phone_agents; DROP TABLE phones; PRAGMA user_version = 1;",
     )
     .unwrap();
     drop(db);
@@ -1006,4 +1007,147 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     // Windows does not delete files that are open.
     drop((copy, server, updated));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_is_answered_from_a_phone_or_by_the_owner() {
+    let server = server();
+    let ann = register(&server, "ann").await;
+    let bob = register(&server, "bob").await;
+    let claude = add_agent(&server, &ann, "claude").await;
+    let other = add_agent(&server, &bob, "other").await;
+
+    let (id, code) = (Uuid::new_v4(), Code::generate().unwrap());
+    let proof = || Blob(code.proof(Purpose::Phone).to_vec());
+    let word = |text: &str| Blob(text.as_bytes().to_vec());
+    let give = |agent: Uuid| PhoneAgent {
+        agent,
+        sealed: word("key"),
+    };
+    let new = |agents| NewPhone {
+        id,
+        proof: proof(),
+        owner_copy: word("code"),
+        agents,
+    };
+    // Nobody lets a phone answer for the agent of someone else.
+    let foreign = new(vec![give(other.account)]);
+    let status = server
+        .status("POST", "/api/phones", &ann.token, foreign)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let _: () = server
+        .ok(
+            "POST",
+            "/api/phones",
+            &ann.token,
+            new(vec![give(claude.account)]),
+        )
+        .await;
+    let known: Vec<ForPhone> = server
+        .ok("GET", "/api/asks/phones", &claude.token, ())
+        .await;
+    assert!(known.is_empty(), "nobody scanned the code yet");
+
+    let pair = PairPhone {
+        proof: proof(),
+        name: "Pixel".into(),
+    };
+    let phone: Token = server.ok("POST", "/api/phone/pair", "", &pair).await;
+    let status = server.status("POST", "/api/phone/pair", "", &pair).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a code works once");
+    let known: Vec<ForPhone> = server
+        .ok("GET", "/api/asks/phones", &claude.token, ())
+        .await;
+    assert_eq!(known.len(), 1);
+
+    let ask = |id: Uuid, phone: Uuid| NewAsk {
+        id,
+        wait: 60,
+        sealed: word("question"),
+        phones: vec![ForPhone {
+            phone,
+            sealed: word("in short"),
+        }],
+    };
+    let first = Uuid::new_v4();
+    let path = format!("/api/asks/{first}");
+    let on_phone = format!("/api/phone/asks/{first}");
+    let _: () = server
+        .ok("POST", "/api/asks", &claude.token, ask(first, id))
+        .await;
+    let none: Option<AskAnswer> = server.ok("GET", &path, &claude.token, ()).await;
+    assert_eq!(none, None);
+    let open: Vec<OpenAsk> = server.ok("GET", "/api/phone/asks", &phone.token, ()).await;
+    assert_eq!((open[0].id, open[0].agent), (first, claude.account));
+    assert_eq!(open[0].sealed, word("in short"));
+    let open: Vec<OpenAsk> = server.ok("GET", "/api/asks", &ann.token, ()).await;
+    assert_eq!(open[0].sealed, word("question"));
+
+    // Not for anyone else, and a phone's token is good for nothing else.
+    let open: Vec<OpenAsk> = server.ok("GET", "/api/asks", &bob.token, ()).await;
+    assert!(open.is_empty());
+    for (method, path, token) in [
+        ("POST", path.as_str(), &bob.token),
+        ("GET", &path, &other.token),
+        ("GET", "/api/asks", &claude.token),
+        ("GET", "/api/items", &phone.token),
+        ("GET", "/api/asks", &phone.token),
+        ("GET", "/api/phone/asks", &ann.token),
+    ] {
+        let status = server.status(method, path, token, word("yes")).await;
+        assert!(status.is_client_error(), "{method} {path}: {status}");
+    }
+
+    let _: () = server
+        .ok("POST", &on_phone, &phone.token, word("yes"))
+        .await;
+    let status = server.status("POST", &path, &ann.token, word("no")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the first answer counts");
+    let answer: Option<AskAnswer> = server.ok("GET", &path, &claude.token, ()).await;
+    let expected = AskAnswer {
+        phone: Some(id),
+        sealed: word("yes"),
+    };
+    assert_eq!(answer, Some(expected));
+    let _: () = server.ok("DELETE", &path, &claude.token, ()).await;
+    let status = server.status("GET", &path, &claude.token, ()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A phone only hears what is meant for it.
+    let second = Uuid::new_v4();
+    let _: () = server
+        .ok("POST", "/api/asks", &other.token, ask(second, id))
+        .await;
+    let open: Vec<OpenAsk> = server.ok("GET", "/api/phone/asks", &phone.token, ()).await;
+    assert!(open.is_empty());
+
+    let state: PhoneState = server.ok("GET", "/api/phone", &phone.token, ()).await;
+    assert!(!state.push && state.push_key.len() == 87);
+    let push = |endpoint: &str| Push {
+        endpoint: Some(endpoint.into()),
+    };
+    let inside = push("https://192.168.1.1/admin");
+    let status = server
+        .status("PUT", "/api/phone/push", &phone.token, inside)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let maker = push("https://web.push.apple.com/abc");
+    let _: () = server
+        .ok("PUT", "/api/phone/push", &phone.token, maker)
+        .await;
+    let again: PhoneState = server.ok("GET", "/api/phone", &phone.token, ()).await;
+    assert_eq!((again.push, again.push_key), (true, state.push_key));
+
+    let phones: Vec<Phone> = server.ok("GET", "/api/phones", &ann.token, ()).await;
+    assert_eq!(phones[0].name, "Pixel");
+    assert_eq!(phones[0].agents, [claude.account]);
+    let path = format!("/api/phones/{id}");
+    let status = server.status("DELETE", &path, &bob.token, ()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let _: () = server.ok("DELETE", &path, &ann.token, ()).await;
+    let status = server
+        .status("GET", "/api/phone/asks", &phone.token, ())
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

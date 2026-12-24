@@ -3,7 +3,6 @@
 
 use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
 use http::{Method, Uri};
-use qrcodegen::{QrCode, QrCodeEcc};
 use serde::{Deserialize, Serialize};
 use vault_api::*;
 use vault_core::keys::{self, KdfSettings};
@@ -97,11 +96,7 @@ impl TotpSetup {
 
     /// The QR code, row by row. True is dark.
     pub fn qr(&self) -> Result<Vec<Vec<bool>>> {
-        let code = QrCode::encode_text(&self.address, QrCodeEcc::Medium);
-        let code = code.map_err(|_| Error::Answer)?;
-        let side = 0..code.size();
-        let row = |y| side.clone().map(|x| code.get_module(x, y)).collect();
-        Ok(side.clone().map(row).collect())
+        crate::asks::qr(&self.address)
     }
 }
 

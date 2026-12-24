@@ -269,6 +269,38 @@ component StepDialog inherits Veil {
     }
 }
 
+// The phone's camera opens the server's page for phones.
+component PairPhone inherits Veil {
+    Sheet {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: Lang.t("Quét bằng camera của điện thoại", "Scan with your phone's camera");
+            subtitle: Lang.t("Điện thoại phải mở được địa chỉ máy chủ của bạn. Mã dùng một lần, trong 15 phút.", "The phone has to reach your server. The code works once, for 15 minutes.");
+        }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 240px;
+                height: 240px;
+                background: white;
+                border-radius: 8px;
+                clip: true;
+                Image {
+                    width: 240px;
+                    height: 240px;
+                    source: State.phone-qr;
+                    image-rendering: pixelated;
+                    accessible-role: image;
+                    accessible-label: Lang.t("Mã QR cho điện thoại", "QR code for the phone");
+                }
+            }
+        }
+        DialogFooter {
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.has-phone-code = false; State.leave-phone(); } }
+        }
+    }
+}
+
 // For someone who knows the old one. Who forgot it needs the recovery code.
 component NewPassword inherits Veil {
     property <string> old;
@@ -473,7 +505,7 @@ export component AppWindow inherits Window {
     property <length> bar: 80px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
-        && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.pairing == "";
+        && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.pairing == "" && !State.has-phone-code;
     function go(page: int) {
         if (root.page != page) { State.error = ""; }
         if (page != 0) { root.leave(); }
@@ -733,6 +765,7 @@ export component AppWindow inherits Window {
     if State.mail-open: MailAddress { }
     if State.changing == StepChange.new-password: NewPassword { }
     if State.changing != StepChange.none && State.changing != StepChange.new-password: StepDialog { }
+    if State.has-phone-code: PairPhone { }
     if State.exporting: Export { }
     if State.coming.step != Coming.nothing: Import { }
     if State.twice.open && State.coming.step == Coming.nothing: Twice { }

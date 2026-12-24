@@ -14,6 +14,7 @@ pub mod leaks;
 pub mod link;
 pub mod own;
 pub mod passkey;
+pub mod phone;
 pub mod recovery;
 pub mod seal;
 pub mod share;

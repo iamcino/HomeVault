@@ -5,7 +5,7 @@
 use std::{error::Error, fs, path::Path};
 
 use tiny_skia::{IntRect, IntSize, Pixmap};
-use vault_town::{logo, Kind};
+use vault_town::{logo, House, Kind};
 
 /// A small one has no tile, only the house.
 fn icon(size: u32, dark: bool) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -54,6 +54,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (name, dark) in [("light", false), ("dark", true)] {
         let name = format!("assets/logo/home-vault-{name}.png");
         fs::write(root.join(name), icon(512, dark)?)?;
+    }
+    // The page for phones: a house that waits, and one where someone knocks.
+    let phone = root.join("crates/server/src/phone");
+    fs::write(phone.join("icon.png"), icon(512, false)?)?;
+    for (shade, dark) in [("light", false), ("dark", true)] {
+        for (name, lit) in [("quiet", false), ("asked", true)] {
+            let house = House {
+                style: 3,
+                seed: 7,
+                grown: 1,
+                lit,
+                ajar: false,
+            };
+            let picture = house.paint(Kind::Porcelain, dark, 3.0);
+            let size = IntSize::from_wh(picture.width, picture.height).ok_or("no size")?;
+            let map = Pixmap::from_vec(picture.pixels.concat(), size).ok_or("no picture")?;
+            fs::write(phone.join(format!("{name}-{shade}.png")), map.encode_png()?)?;
+        }
     }
     Ok(())
 }

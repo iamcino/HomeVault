@@ -14,8 +14,8 @@ use std::{
 
 use interprocess::local_socket::{prelude::*, Stream};
 use uuid::Uuid;
-use vault_api::{Blob, SharedItem, Use};
-use vault_client::{AgentLogin, Decision, Request};
+use vault_api::{Blob, ForPhone, SharedItem, Use};
+use vault_client::{asks::Question, plain, AgentLogin, Decision, Error::Refused, Request};
 use vault_core::{
     code::{Code, Purpose},
     item::{Item, Kind, Rule},
@@ -42,6 +42,8 @@ const IDLE: u64 = 60 * 60;
 const CODE_MARGIN: u64 = 5;
 /// Time for a browser to get from the password to the one-time code.
 const LOGIN_TAKES: u64 = 5 * 60;
+/// How often the server is asked for an answer from elsewhere.
+const ELSEWHERE_EVERY: Duration = Duration::from_secs(2);
 const LONGEST_CODE_WAIT: u64 = 180;
 
 struct Broker {
@@ -116,6 +118,7 @@ impl Held {
 
 struct Pending {
     agent: Arc<Agent>,
+    about: Request,
     sealed: Blob,
     decision: Option<Decision>,
 }
@@ -153,7 +156,7 @@ pub fn run(home: Home, idle_exit: bool) -> Result<()> {
 }
 
 impl Broker {
-    fn serve(&self, stream: Stream) -> Result<()> {
+    fn serve(self: &Arc<Self>, stream: Stream) -> Result<()> {
         let mut stream = BufReader::new(stream);
         while let Some(call) = wire::receive::<Call>(&mut stream)? {
             if call.version != env!("CARGO_PKG_VERSION") {
@@ -169,7 +172,7 @@ impl Broker {
         Ok(())
     }
 
-    fn answer(&self, ask: Ask, on_asking: impl FnMut() -> Result<()>) -> Result<Answer> {
+    fn answer(self: &Arc<Self>, ask: Ask, on_asking: impl FnMut() -> Result<()>) -> Result<Answer> {
         match ask {
             Ask::Forget { ticket } => {
                 let id = Code::parse(&ticket)?.proof(Purpose::AgentTicket);
@@ -284,28 +287,91 @@ impl Broker {
                 ))
             }
             Ask::Decide { request, sealed } => {
-                let mut waiting = lock(&self.waiting);
-                let one = waiting
-                    .get_mut(&request)
-                    .ok_or("the agent is no longer waiting")?;
-                // Fails unless the owner's key made it, for this request.
-                let decision = one.agent.login.decision(request, &sealed)?;
-                if one.decision.is_some() {
-                    return Err("it was answered already".into());
-                }
-                // Before the owner hears that it worked.
-                if let Some(plan) = decision.plan.clone().filter(|_| decision.allow) {
-                    one.agent.keep_plan(SavedPlan {
-                        request,
-                        sealed,
-                        plan,
-                    })?;
-                }
-                one.decision = Some(decision);
-                self.answered.notify_all();
+                self.decide(request, sealed, None)?;
                 Ok(Answer::Done)
             }
         }
+    }
+
+    fn decide(&self, request: Uuid, sealed: Blob, phone: Option<Uuid>) -> Result<()> {
+        let mut waiting = lock(&self.waiting);
+        let one = waiting.get_mut(&request).ok_or(wire::NOT_WAITING)?;
+        // Fails unless the owner's key or phone made it, for this request.
+        let decision = self.read_decision(&one.agent.login, request, &sealed, phone)?;
+        if one.decision.is_some() {
+            return Err("it was answered already".into());
+        }
+        if phone.is_some() && !may_say(&decision, &one.about) {
+            return Err("a phone allowed more than was asked for".into());
+        }
+        // Before the owner hears that it worked.
+        if let Some(plan) = decision.plan.clone().filter(|_| decision.allow) {
+            one.agent.keep_plan(SavedPlan {
+                request,
+                sealed,
+                plan,
+                phone,
+            })?;
+        }
+        one.decision = Some(decision);
+        self.answered.notify_all();
+        Ok(())
+    }
+
+    fn read_decision(
+        &self,
+        login: &AgentLogin,
+        request: Uuid,
+        sealed: &Blob,
+        phone: Option<Uuid>,
+    ) -> Result<Decision> {
+        let Some(phone) = phone else {
+            return Ok(login.decision(request, sealed)?);
+        };
+        let phones = self.home.phones(login.account);
+        let phone = phones.iter().find(|one| one.phone == phone);
+        let phone = phone.ok_or("the owner took this phone away")?;
+        Ok(login.phone_decision(phone, request, sealed)?)
+    }
+
+    /// Lets the owner answer through the server as well, until someone does.
+    fn ask_elsewhere(&self, agent: &Agent, id: Uuid, sealed: Blob, request: &Request, wait: u64) {
+        let login = &agent.login;
+        let end = Instant::now() + Duration::from_secs(wait);
+        // Without the server, only this computer can answer.
+        let Ok(phones) = agent.look_for_phones() else {
+            return;
+        };
+        let question = agent.question(request);
+        if login
+            .ask_elsewhere(id, sealed, &question, &phones, wait)
+            .is_err()
+        {
+            return;
+        }
+        loop {
+            let waiting = lock(&self.waiting);
+            let (waiting, _) = self
+                .answered
+                .wait_timeout_while(waiting, ELSEWHERE_EVERY, |waiting| is_open(waiting, id))
+                .unwrap_or_else(PoisonError::into_inner);
+            if !is_open(&waiting, id) || Instant::now() > end {
+                break;
+            }
+            drop(waiting);
+            match login.answer_from_elsewhere(id) {
+                Ok(Some(answer)) => {
+                    // One that does not count changes nothing: the owner can
+                    // still answer on this computer.
+                    let _ = self.decide(id, answer.sealed, answer.phone);
+                    break;
+                }
+                Err(Refused { .. }) => return,
+                Ok(None) | Err(_) => {}
+            }
+        }
+        // It runs out by itself when this fails.
+        let _ = login.end_ask(id);
     }
 
     fn agent(&self, ticket: &str) -> Result<Arc<Agent>> {
@@ -335,7 +401,8 @@ impl Broker {
     fn saved_plans(&self, login: &AgentLogin) -> Vec<SavedPlan> {
         let saved = self.home.plans(login.account);
         let checked = saved.into_iter().filter_map(|mut one| {
-            let decision = login.decision(one.request, &one.sealed).ok()?;
+            let decision = self.read_decision(login, one.request, &one.sealed, one.phone);
+            let decision = decision.ok()?;
             let mut plan = decision.plan.filter(|_| decision.allow)?;
             plan.items.retain(|item| one.plan.items.contains(item));
             one.plan = plan;
@@ -345,7 +412,7 @@ impl Broker {
     }
 
     fn fill(
-        &self,
+        self: &Arc<Self>,
         agent: &Arc<Agent>,
         references: &[Reference],
         mut request: Request,
@@ -423,7 +490,7 @@ impl Broker {
 
     /// The owner's side saves it, because an agent cannot change an item.
     fn new_passkey(
-        &self,
+        self: &Arc<Self>,
         about: PasskeyUse,
         passkey: Passkey,
         exclude: &[String],
@@ -456,7 +523,7 @@ impl Broker {
     }
 
     fn sign_passkey(
-        &self,
+        self: &Arc<Self>,
         about: PasskeyUse,
         client_data: &str,
         allow: &[String],
@@ -509,7 +576,7 @@ impl Broker {
     }
 
     fn wait_for_owner(
-        &self,
+        self: &Arc<Self>,
         agent: &Arc<Agent>,
         request: &Request,
         wait: u64,
@@ -528,11 +595,16 @@ impl Broker {
             id,
             Pending {
                 agent: agent.clone(),
-                sealed,
+                about: request.clone(),
+                sealed: sealed.clone(),
                 decision: None,
             },
         );
         drop(waiting);
+        if agent.login.has_elsewhere() {
+            let (broker, agent, request) = (self.clone(), agent.clone(), request.clone());
+            thread::spawn(move || broker.ask_elsewhere(&agent, id, sealed, &request, wait));
+        }
         // If the agent is gone already, the wait below just runs out.
         let _ = on_asking();
         let end = Instant::now() + Duration::from_secs(wait);
@@ -591,6 +663,18 @@ impl Broker {
     }
 }
 
+fn is_open(waiting: &HashMap<Uuid, Pending>, id: Uuid) -> bool {
+    waiting.get(&id).is_some_and(|one| one.decision.is_none())
+}
+
+/// A phone answers what it was asked and nothing beyond that.
+fn may_say(decision: &Decision, asked: &Request) -> bool {
+    let plan = decision.plan.as_ref().is_none_or(|plan| {
+        plan.items.iter().all(|item| asked.items.contains(item)) && (asked.change || !plan.changes)
+    });
+    !decision.allow || (plan && asked.passkey.is_none())
+}
+
 /// Takes items out of plans, and says whether there were any.
 fn narrow(plans: &mut Vec<SavedPlan>, goes_on: impl Fn(&Uuid) -> bool) -> bool {
     let count = |plans: &[SavedPlan]| plans.iter().map(|one| one.plan.items.len()).sum::<usize>();
@@ -634,6 +718,7 @@ impl Agent {
                     if let Some(items) = shared.items {
                         self.take(&mut state, items)?;
                     }
+                    self.check_phones(&mut state)?;
                 }
                 Err(error) if error.is_logged_out() => {
                     *state = State::default();
@@ -648,6 +733,47 @@ impl Agent {
             return Err("the server cannot be reached. Try again in a moment".into());
         }
         Ok(())
+    }
+
+    fn look_for_phones(&self) -> Result<Vec<ForPhone>> {
+        let phones = self.login.phones()?;
+        let account = self.login.account;
+        if phones != self.home.phones(account) {
+            self.home.save_phones(account, &phones)?;
+        }
+        Ok(phones)
+    }
+
+    /// What a phone allowed ends when the owner takes the phone away.
+    fn check_phones(&self, state: &mut State) -> Result<()> {
+        if state.plans.iter().all(|one| one.phone.is_none()) {
+            return Ok(());
+        }
+        let Ok(phones) = self.look_for_phones() else {
+            return Ok(());
+        };
+        let before = state.plans.len();
+        let known = |id: Uuid| phones.iter().any(|phone| phone.phone == id);
+        state.plans.retain(|one| one.phone.is_none_or(known));
+        match state.plans.len() == before {
+            true => Ok(()),
+            false => self.home.save_plans(self.login.account, &state.plans),
+        }
+    }
+
+    fn question(&self, request: &Request) -> Question {
+        let state = lock(&self.state);
+        let name = |id: &Uuid| state.items.get(id).map(|held| plain(&held.name));
+        Question {
+            agent: self.login.name().into(),
+            items: request.items.clone(),
+            names: request.items.iter().filter_map(name).collect(),
+            purpose: plain(&request.purpose),
+            command: plain(&request.command),
+            change: request.change,
+            plan: request.plan,
+            passkey: request.passkey.is_some(),
+        }
     }
 
     fn take(&self, state: &mut State, items: Vec<SharedItem>) -> Result<()> {

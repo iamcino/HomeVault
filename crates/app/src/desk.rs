@@ -8,6 +8,7 @@ mod leaks;
 mod logos;
 mod newer;
 mod passkeys;
+mod phones;
 mod second;
 mod stay;
 mod town;
@@ -29,7 +30,6 @@ use vault_agents::{
     home::{shown, Home},
     now,
     text::plain,
-    wire::{self, Answer, Ask},
 };
 use vault_api::{Change, Device, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_client::{
@@ -149,6 +149,11 @@ pub enum Cmd {
     },
     /// Logs out another device of the account.
     LogOutDevice(String),
+    /// Makes a code that lets a phone answer agents.
+    AddPhone,
+    /// Nobody scanned it.
+    LeavePhone,
+    RemovePhone(String),
     /// Has a code sent to a new mail address of the account.
     SetMail(String),
     /// The code from that mail.
@@ -345,6 +350,8 @@ pub enum Update {
         secret: String,
         qr: Vec<Vec<bool>>,
     },
+    /// The code for a phone. Empty when it was used.
+    Phone(Vec<Vec<bool>>),
     /// Shown once, like the recovery code.
     BackupCodes(Vec<String>),
     /// A mail with a code is on its way.
@@ -387,6 +394,8 @@ pub struct View {
     /// Not known when the vault is only on this computer.
     pub mail: Option<MailSettings>,
     pub devices: Vec<DeviceRow>,
+    /// The phones that may answer agents. None where no phone can.
+    pub phones: Option<Vec<DeviceRow>>,
     /// Two-step login, as the server has it.
     pub second: Option<SecondRows>,
     /// A login waits for its second step, which can be done in these ways.
@@ -738,6 +747,8 @@ struct Open {
     waiting: Vec<(Uuid, Uuid, Request)>,
     /// Requests known so far, also those that could not be read.
     seen: Vec<Uuid>,
+    look: approve::Look,
+    phones: phones::Phones,
     query: String,
     chosen: Option<Uuid>,
     revealed: Vec<String>,
@@ -937,6 +948,25 @@ impl Desk {
                 let devices = devices(session);
                 self.opened()?.devices = devices;
                 let done = text("Đã đăng xuất thiết bị đó", "That device is logged out");
+                return Ok(vec![self.view(), Update::Said(done)]);
+            }
+            Cmd::AddPhone => {
+                let open = self.opened()?;
+                let qr = open.phones.add(&open.vault, &open.agents)?;
+                return Ok(vec![Update::Phone(qr)]);
+            }
+            Cmd::LeavePhone => {
+                let open = self.opened()?;
+                open.phones.leave(&open.vault);
+                return Ok(Vec::new());
+            }
+            Cmd::RemovePhone(id) => {
+                let open = self.opened()?;
+                open.phones.remove(&open.vault, id.parse()?)?;
+                let done = text(
+                    "Điện thoại đó không trả lời được nữa",
+                    "That phone can answer no more",
+                );
                 return Ok(vec![self.view(), Update::Said(done)]);
             }
             Cmd::SetMail(email) => {
@@ -1495,6 +1525,8 @@ impl Desk {
             shares: Vec::new(),
             waiting: Vec::new(),
             seen: Vec::new(),
+            look: approve::Look::default(),
+            phones: phones::Phones::default(),
             query: String::new(),
             chosen: None,
             revealed: Vec::new(),
@@ -1505,6 +1537,7 @@ impl Desk {
             devices,
         };
         open.fetch()?;
+        open.phones = phones::Phones::load(&open.vault, &open.agents);
         open.look_for_requests(&self.home)?;
         self.open = Some(open);
         self.load_cloud();
@@ -1566,6 +1599,12 @@ impl Desk {
         })])
     }
 
+    /// What the QR code for a phone says.
+    #[cfg(test)]
+    pub fn phone_address(&self) -> Option<&str> {
+        self.open.as_ref()?.phones.address()
+    }
+
     fn tick(&mut self) -> Vec<Update> {
         if let Some((value, _)) = self.copied.take_if(|(_, at)| at.elapsed() > CLIPBOARD) {
             self.computer.clear(value.as_str());
@@ -1605,6 +1644,10 @@ impl Desk {
         let Some(open) = &mut self.open else {
             return Vec::new();
         };
+        if let Some(name) = open.phones.tick(&open.vault, &open.agents) {
+            let done = Text(format!("Đã ghép {name}"), format!("{name} is paired"));
+            return vec![self.view(), Update::Phone(Vec::new()), Update::Said(done)];
+        }
         // Trouble with either is no reason to disturb anyone: it is tried again.
         let mut changed = open.look_for_requests(&self.home).unwrap_or_default();
         if open.fetched.elapsed() > FRESH {
@@ -1613,6 +1656,8 @@ impl Desk {
         }
         if let (true, Some(session)) = (changed, &self.session) {
             open.devices = devices(session);
+            // Agents that are new get their keys for the phones.
+            open.phones.look(&open.vault, &open.agents);
         }
         if changed || news {
             self.list_passkeys();
@@ -1677,6 +1722,7 @@ impl Desk {
             view.cabinet = self.settings.cabinet.unwrap_or(many);
             view.mail = open.mail.clone();
             view.devices = open.devices.iter().map(device_row).collect();
+            view.phones = open.phones.rows();
             open.show(&self.home, &self.apps, &mut view);
             view.newer = self.newer_view();
             view.leaks = open.leaks_view(self.settings.check_leaks);
@@ -1881,10 +1927,7 @@ impl Open {
 
     /// Says whether anything changed.
     fn look_for_requests(&mut self, home: &Home) -> Result<bool> {
-        let waiting = match wire::ask_running(home, Ask::Waiting)? {
-            Some(Answer::Waiting(waiting)) => waiting,
-            _ => Vec::new(),
-        };
+        let waiting = self.look.waiting(home, &self.vault)?;
         let mut seen: Vec<_> = waiting.iter().map(|one| one.request).collect();
         seen.sort();
         if seen == self.seen {
@@ -1913,6 +1956,11 @@ impl Open {
                     self.waiting.push((one.request, one.agent, request));
                 }
             }
+        }
+        let mut wanted = self.waiting.iter().flat_map(|(.., request)| &request.items);
+        if wanted.any(|id| self.entries.iter().all(|entry| entry.id != *id)) {
+            // Shared a moment ago, on another device.
+            self.fetch()?;
         }
         Ok(true)
     }

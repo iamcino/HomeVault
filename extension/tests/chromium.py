@@ -2,7 +2,7 @@
 """The extension in a real Chromium, against a real server and no desktop app.
 
     python3 extension/pack.py
-    cargo build -p vault-server
+    cargo build -p vault-server -p vault-cli
     python3 extension/tests/chromium.py [folder for pictures]
 
 Needs Playwright for Python with its Chromium.
@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -351,6 +352,99 @@ class Test:
         password.fill(common.MASTER)
         page.keyboard.press("Enter")
         expect(page.locator(HERE_NOW).first).to_be_visible(timeout=20000)
+        page.close()
+
+    def agents_that_wait(self):
+        """An agent runs on some machine. The page answers it, and pairs a
+        phone that can."""
+        home = tempfile.TemporaryDirectory()
+        env = {**os.environ, "HOME_VAULT_HOME": home.name}
+
+        def hv(*args, **more):
+            return subprocess.Popen([common.HV, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env | more, stdin=subprocess.PIPE)
+
+        def owner(*args, more=""):
+            running = hv(*args, "--password-stdin")
+            out, why = running.communicate(f"{common.MASTER}\n{more}\n", timeout=60)
+            assert running.returncode == 0, why
+            return out
+
+        owner("login", "--name", "ann", "--server", self.server)
+        owner("add", "Bank", "--username", "ann", more="s3cret")
+        ticket = re.search(r"HV_AGENT=(\S+)", owner("agent", "add", "claude-code")).group(1)
+        owner("share", "Bank", "claude-code")
+        use = lambda: hv("run", "--purpose", "Pay the rent", "--env", "X=hv://Bank/password", "--", "sh", "-c", "echo got $X", HV_AGENT=ticket)
+
+        page = self.own("vault.html")
+        page.set_viewport_size({"width": 1100, "height": 720})
+        expect(page.locator(HERE_NOW).first).to_be_visible()
+        asked = use()
+        card = page.locator(".door form")
+        expect(card).to_contain_text("Claude Code wants to use Bank")
+        expect(card).to_contain_text("Pay the rent")
+        self.picture(page, "door")
+        self.looks(page, "door")
+        badge = "chrome.action.getBadgeText({})"
+        assert page.evaluate(badge) == "1"
+        card.get_by_role("button", name="Refuse").click()
+        expect(page.get_by_role("status")).to_have_text("Claude Code was refused")
+        assert "the owner said no" in asked.communicate(timeout=30)[1]
+        expect(card).to_have_count(0)
+
+        asked = use()
+        card.get_by_label("Allow for").select_option("Another time")
+        card.get_by_role("button", name="Allow").click()
+        expect(page.get_by_role("status")).to_have_text("Type a number")
+        card.get_by_label("How long").fill("3")
+        card.get_by_label("Unit").select_option("hours")
+        self.picture(page, "door-time")
+        # A program that can press buttons here is not enough.
+        card.get_by_role("button", name="Allow").click()
+        expect(page.get_by_role("status")).to_have_text("Master password to allow it")
+        password = card.get_by_label("Master password to allow it")
+        password.fill("not this one")
+        card.get_by_role("button", name="Allow").click()
+        expect(page.get_by_role("status")).to_have_text("The master password is wrong", timeout=20000)
+        assert asked.poll() is None
+        password.fill(common.MASTER)
+        card.get_by_role("button", name="Allow").click()
+        assert "got" in asked.communicate(timeout=30)[0]
+        assert "got" in use().communicate(timeout=30)[0], "it asked again"
+        assert page.evaluate(badge) == ""
+
+        page.get_by_role("button", name="Account", exact=True).click()
+        page.locator("summary", has_text="Phones").click()
+        page.get_by_role("button", name="Answer agents from a phone").click()
+        code = page.get_by_role("img", name="QR code")
+        expect(code).to_be_visible()
+        self.picture(page, "door-phone")
+        link = code.evaluate("""async (canvas) => {
+            const { default: start, read_qr } = await import(chrome.runtime.getURL("wasm/vault.js"));
+            await start();
+            const big = Object.assign(document.createElement("canvas"), { width: canvas.width * 6, height: canvas.height * 6 });
+            const pen = big.getContext("2d");
+            pen.imageSmoothingEnabled = false;
+            pen.drawImage(canvas, 0, 0, big.width, big.height);
+            const { data } = pen.getImageData(0, 0, big.width, big.height);
+            return read_qr(Uint8Array.from({ length: data.length / 4 }, (_, at) => data[at * 4]), big.width)[0];
+        }""")
+        assert link.startswith(f"{self.server}/phone#"), link
+        phone = self.context.new_page()
+        phone.goto(link)
+        phone.get_by_label("Name of this phone").fill("Pixel")
+        phone.get_by_role("button", name="Pair this phone").click()
+        expect(phone.get_by_role("heading", name="Nobody is waiting")).to_be_visible()
+        expect(page.get_by_role("status")).to_have_text("Pixel is paired")
+        page.get_by_role("button", name="Delete Pixel").click()
+        page.get_by_role("button", name="Delete Pixel").click()
+        expect(page.get_by_role("button", name="Delete Pixel")).to_have_count(0)
+        phone.close()
+
+        owner("agent", "remove", "claude-code")
+        owner("rm", "Bank")
+        hv("broker", "--stop").wait()
+        owner("logout")
+        home.cleanup()
         page.close()
 
     def streets(self, page):
@@ -795,6 +889,7 @@ def main():
                 test.passkeys,
                 test.other_sites_get_nothing,
                 test.vault_page,
+                test.agents_that_wait,
                 test.keyboard,
                 test.materials,
                 test.forgotten_password,

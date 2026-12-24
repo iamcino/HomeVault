@@ -116,7 +116,7 @@ You cannot see an item's hidden fields or its 2FA recovery codes. If a site asks
 | What you see | What helps |
 | --- | --- |
 | The item is not in the list | Ask the owner to share it with you, and give them your name |
-| `pending` for a long time | Tell the owner what is waiting. They answer in the Home Vault app, or with `hv approve` |
+| `pending` for a long time | Tell the owner what is waiting. They answer in the Home Vault app, in its browser extension, on a paired phone, or with `hv approve` |
 | `denied`, or `the owner said no` | Stop and ask what they would like instead. Do not ask again by yourself |
 | `expired`, or no answer in time | Tell the owner, and try again when they are back |
 | A timeout or a lost connection | Check the result first: `status` with the same id. The work may have been done |

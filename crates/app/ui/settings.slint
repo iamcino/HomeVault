@@ -182,6 +182,31 @@ export component Settings {
                 }
             }
         }
+        if State.can-phone: Leaf {
+            name: "phones";
+            opened <=> root.opened;
+            icon: Glyphs.phone;
+            title: Lang.t("Trả lời agent từ điện thoại", "Answer agents from your phone");
+            now: State.phones.length > 0 ? State.phones.length : Lang.t("Chưa có", "None");
+            Row {
+                title: Lang.t("Thêm điện thoại", "Add a phone");
+                subtitle: Lang.t("Điện thoại chỉ đồng ý hoặc từ chối, không giữ mật khẩu nào.", "The phone only says yes or no. It holds no password.");
+                MaterialButton { text: Lang.t("Hiện mã QR", "Show QR code"); enabled: !State.busy; clicked => { State.busy = true; State.add-phone(); } }
+            }
+            for phone in State.phones: VerticalLayout {
+                Rule { }
+                Row {
+                    title: phone.name;
+                    subtitle: Lang.t(phone.about.vi, phone.about.en);
+                    MaterialButton {
+                        text: Lang.t("Gỡ", "Remove");
+                        accessible-label: self.text + " " + phone.name;
+                        enabled: !State.busy;
+                        clicked => { State.busy = true; State.remove-phone(phone.id); }
+                    }
+                }
+            }
+        }
         if State.here && State.clouds.length > 0: Leaf {
             name: "sync";
             opened <=> root.opened;

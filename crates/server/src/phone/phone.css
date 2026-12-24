@@ -1,0 +1,68 @@
+/* Porcelain: white glaze over cobalt, with the light from the upper left. */
+:root {
+  color-scheme: light dark;
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ground: linear-gradient(160deg, #f7faff, #e6edf9) #e6edf9;
+  --card: #fdfeff;
+  --ink: #0d1b3d;
+  --ink2: #4d5d80;
+  --line: #d5dff1;
+  --fill: #1650b8;
+  --on-fill: #fff;
+  --well: #eaf0fa;
+  --shine: #fff;
+  --shade: rgb(22 60 140 / 16%);
+  --care: #a3271c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: linear-gradient(160deg, #111d40, #070d20) #070d20;
+    --card: #162349;
+    --ink: #eaf0ff;
+    --ink2: #a6b4d6;
+    --line: #2a3a68;
+    --fill: #3563c9;
+    --well: #0c1531;
+    --shine: rgb(255 255 255 / 16%);
+    --shade: rgb(0 0 0 / 50%);
+    --care: #ffa79c;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--ground) fixed; min-height: 100%; }
+body { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+main { max-width: 460px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom)); }
+[hidden] { display: none !important; }
+.house { display: block; height: 148px; margin: 8px auto 0; }
+h1 { margin: 4px 0 6px; font-size: 24px; font-weight: 600; text-align: center; text-wrap: balance; }
+h2 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
+p { margin: 0; color: var(--ink2); }
+main > p { text-align: center; text-wrap: pretty; }
+.card { display: grid; gap: 12px; margin: 16px 0 0; padding: 18px; border-radius: 18px; background: var(--card); box-shadow: inset 1px 1px 0 var(--shine), 0 1px 2px var(--shade), 0 8px 24px -10px var(--shade); }
+ol.card { padding-left: 38px; }
+.who { margin-bottom: -8px; }
+.who b { font-weight: 600; color: var(--ink); }
+.care { color: var(--care); }
+code { display: block; padding: 9px 12px; border-radius: 10px; background: var(--well); font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+label { display: grid; gap: 6px; font-weight: 500; }
+input, select { width: 100%; min-height: 46px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--well); color: inherit; font: inherit; }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { padding: 0 0 8px; font-weight: 500; }
+.times { display: flex; flex-wrap: wrap; gap: 8px; }
+.times label { position: relative; display: block; padding: 9px 14px; border-radius: 12px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+.times input { position: absolute; inset: 0; min-height: 0; margin: 0; opacity: 0; }
+.times label:has(:checked) { background: var(--fill); color: var(--on-fill); box-shadow: inset 1px 1px 0 var(--shine); }
+.times label:has(:focus-visible) { outline: 2px solid var(--fill); outline-offset: 2px; }
+.other { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+.left { flex: 1; font-size: 14px; color: var(--ink2); }
+button { min-height: 46px; padding: 10px 20px; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: inset 1px 1px 0 var(--shine), inset 0 0 0 1px var(--line), 0 2px 5px -1px var(--shade); font: inherit; font-weight: 500; transition: translate 60ms; }
+button:active { translate: 0 1px; }
+button:disabled { opacity: .55; }
+button.main { background: var(--fill); color: var(--on-fill); box-shadow: inset 1px 1px 0 rgb(255 255 255 / 35%), 0 2px 6px -1px var(--shade); }
+button.link { display: block; margin: 20px auto 0; background: none; box-shadow: none; color: var(--ink2); font-weight: 400; }
+main > button { display: block; margin: 16px auto 0; }
+:focus-visible { outline: 2px solid var(--fill); outline-offset: 2px; }
+#said { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); translate: -50%; max-width: calc(100% - 32px); padding: 11px 18px; border-radius: 14px; background: var(--ink); color: var(--card); }
+#said:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }

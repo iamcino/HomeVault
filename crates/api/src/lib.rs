@@ -441,3 +441,88 @@ pub struct LogEntry {
     pub action: String,
     pub subject: Option<Uuid>,
 }
+
+/// A question of an agent that waits for its owner. It lies here so that the
+/// owner can answer from wherever they are, and goes away with the answer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewAsk {
+    pub id: Uuid,
+    /// How long the agent waits, in seconds.
+    pub wait: u64,
+    /// Sealed for the owner's own devices.
+    pub sealed: Blob,
+    /// The same question in few words, sealed for each phone.
+    pub phones: Vec<ForPhone>,
+}
+
+/// Something for one phone, or the key that an agent shares with that phone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForPhone {
+    pub phone: Uuid,
+    pub sealed: Blob,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OpenAsk {
+    pub id: Uuid,
+    pub agent: Uuid,
+    pub sealed: Blob,
+    pub expires: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskAnswer {
+    /// The phone that sealed it. Without one, the owner did.
+    pub phone: Option<Uuid>,
+    pub sealed: Blob,
+}
+
+/// A phone that may answer agents. It has no part of the vault.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewPhone {
+    pub id: Uuid,
+    pub proof: Blob,
+    /// The phone's code, sealed with the owner's vault key. Agents that come
+    /// later get their key from it.
+    pub owner_copy: Blob,
+    pub agents: Vec<PhoneAgent>,
+}
+
+/// What an agent needs to understand a phone, sealed for that agent.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PhoneAgent {
+    pub agent: Uuid,
+    pub sealed: Blob,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Phone {
+    pub id: Uuid,
+    /// Empty until the phone was paired.
+    pub name: String,
+    pub created: i64,
+    pub last_seen: Option<i64>,
+    pub owner_copy: Blob,
+    /// The agents that have a key for it.
+    pub agents: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PairPhone {
+    pub proof: Blob,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneState {
+    /// What a browser needs to be woken by this server and by no other.
+    pub push_key: String,
+    /// The phone is woken when an agent asks.
+    pub push: bool,
+}
+
+/// Where to wake the phone, or nothing to leave it alone.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Push {
+    pub endpoint: Option<String>,
+}

@@ -293,6 +293,15 @@ const fromOwnWindows = {
     await needOpen();
     return server.changeSecond(password, change);
   },
+  asks: async () => {
+    await needOpen();
+    return server.asks();
+  },
+  answer: async ({ password, id, reply }) => {
+    await needOpen();
+    await server.answer(password, id, reply);
+    return {};
+  },
   uses: async () => {
     await needOpen();
     return { uses: await server.uses() };
@@ -367,10 +376,13 @@ const fromOwnWindows = {
   },
 };
 
-// Locks in time even when nobody asks for anything.
+// Locks in time even when nobody asks for anything, and sees whether an agent
+// is waiting.
 chrome.alarms.create("lock", { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(async () => {
-  if ((await kind()) === "server") await status().catch(() => {});
+  if ((await kind()) !== "server") return;
+  const { state } = await status().catch(() => ({}));
+  if (state === "open") await server.asks().catch(() => {});
 });
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {

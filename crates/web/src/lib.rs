@@ -5,6 +5,7 @@
 use serde::Serialize;
 use vault_api::Changes;
 use vault_client::{
+    asks::Reply,
     exchange::{self, Format},
     leaks,
     manage::{self, Opened},
@@ -295,6 +296,24 @@ impl Keeper {
             copy: None,
         };
         text(&answer).map_err(trouble)
+    }
+
+    /// `reply` is a `vault_client::asks::Reply`. Only a no needs no password.
+    /// Gives whether an item is different now.
+    pub fn answer(
+        &mut self,
+        password: &str,
+        id: &str,
+        reply: &str,
+    ) -> std::result::Result<bool, JsError> {
+        let reply: Reply = read(reply).map_err(trouble)?;
+        if reply != Reply::No {
+            let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+            session.unlock(password).map_err(trouble)?;
+        }
+        let id = id.parse().map_err(|_| trouble(Error::Answer))?;
+        let open = self.opened().map_err(trouble)?;
+        manage::answer(open, id, reply, now()).map_err(trouble)
     }
 
     /// The whole vault in a file for other apps, which everyone can read.

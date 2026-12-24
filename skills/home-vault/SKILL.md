@@ -27,7 +27,7 @@ Items marked `owner approves` need a yes. Always say why:
 hv run --purpose "publish version 1.2" --env NPM_TOKEN=hv://npm/password -- npm publish
 ```
 
-The command waits up to 120 seconds (`--wait SECONDS` changes that), so allow at least that much time before you stop it. Tell the owner to run `hv approve`. If they say no or do not answer, stop and tell them. Do not repeat the request in a loop. Put everything that one command needs into one `hv run`, so they are asked once.
+The command waits up to 120 seconds (`--wait SECONDS` changes that), so allow at least that much time before you stop it. Tell the owner to answer in the Home Vault app, on their phone or with `hv approve`. If they say no or do not answer, stop and tell them. Do not repeat the request in a loop. Put everything that one command needs into one `hv run`, so they are asked once.
 
 ## Logging in on websites
 

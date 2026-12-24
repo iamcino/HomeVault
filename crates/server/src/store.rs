@@ -9,9 +9,9 @@ use uuid::Uuid;
 use vault_api::*;
 use vault_core::{keys::KdfSettings, share::PublicKey};
 
-use crate::{second, Error, Result};
+use crate::{asks, second, Error, Result};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
 CREATE TABLE accounts (
@@ -164,6 +164,7 @@ impl Store {
             0 => {
                 tx.execute_batch(SCHEMA)?;
                 tx.execute_batch(second::TABLES)?;
+                tx.execute_batch(asks::TABLES)?;
                 tx.execute(
                     "INSERT INTO meta VALUES ('secret', ?1)",
                     [random::<32>()?.as_slice()],
@@ -176,7 +177,10 @@ impl Store {
                         "ALTER TABLE shares ADD COLUMN browser INTEGER NOT NULL DEFAULT 0",
                     )?;
                 }
-                tx.execute_batch(second::TABLES)?;
+                if from < 3 {
+                    tx.execute_batch(second::TABLES)?;
+                }
+                tx.execute_batch(asks::TABLES)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -1188,7 +1192,7 @@ fn public_key(r: &Row, column: usize) -> rusqlite::Result<PublicKey> {
     })
 }
 
-fn found(rows: usize) -> Result<()> {
+pub(crate) fn found(rows: usize) -> Result<()> {
     if rows == 0 {
         Err(Error::NotFound)
     } else {
@@ -1239,7 +1243,7 @@ pub(crate) fn login_hash(key: &Blob) -> Result<[u8; 32]> {
     proof_hash(b"login", key)
 }
 
-fn proof_hash(purpose: &[u8], proof: &Blob) -> Result<[u8; 32]> {
+pub(crate) fn proof_hash(purpose: &[u8], proof: &Blob) -> Result<[u8; 32]> {
     if proof.0.len() != 32 {
         return Err(Error::Invalid("a key or proof must have 32 bytes"));
     }

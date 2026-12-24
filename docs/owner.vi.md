@@ -83,7 +83,7 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 
 Nếu dùng máy chủ, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn "Mở kho". Vẫn là khu phố đó, có phố, tủ, mã khôi phục, ô ẩn và mục trùng như trong app. Kéo một ngôi nhà thả vào tên phố ở menu bên trái để chuyển phố.
 
-Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài khoản": đổi mật khẩu chính, thiết bị đã đăng nhập, luôn mở khóa, tìm mật khẩu đã lộ, nhập và xuất. Trên Chrome và Edge, logo lấy từ những gì trình duyệt đã lưu sẵn, nên không trang web nào bị hỏi. Yêu cầu của agent được duyệt trong app hoặc `hv`, không duyệt ở trang này.
+Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài khoản": đổi mật khẩu chính, thiết bị đã đăng nhập, luôn mở khóa, tìm mật khẩu đã lộ, nhập và xuất. Trên Chrome và Edge, logo lấy từ những gì trình duyệt đã lưu sẵn, nên không trang web nào bị hỏi. Khi agent hỏi, yêu cầu hiện ngay trên đầu trang này để bạn trả lời, và biểu tượng Home Vault trên thanh công cụ hiện số yêu cầu đang chờ.
 
 ## 3. Giữ kho gọn và an toàn
 
@@ -140,6 +140,22 @@ Nên bắt đầu bằng "Hỏi trước". Agent càng ít mục thì càng ít 
 App hiện tên agent, mục nó cần, việc sẽ làm và lý do nó đưa ra. Bạn chọn thời gian: một lần, 30 phút, 8 giờ, 7 ngày, tự nhập, hoặc tới khi thu hồi. Sau đó nhập mật khẩu chính để cho phép.
 
 Mật khẩu chính luôn được hỏi, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn.
+
+Nếu dùng máy chủ, bạn trả lời được ở bất kỳ đâu có kho của mình: app, trang "Mở kho" của extension, hoặc `hv approve`. Agent chạy trên máy nào cũng được. Máy chủ chỉ chuyển câu hỏi đã mã hóa và không đọc được.
+
+### Trả lời từ điện thoại
+
+Cần máy chủ có tên miền và HTTPS, và điện thoại mở được địa chỉ đó.
+
+1. Trong app, mở Cài đặt > "Trả lời agent từ điện thoại" > "Hiện mã QR". Trong extension, phần đó nằm ở trang "Tài khoản" > "Điện thoại". Trên máy không có màn hình, dùng `hv phone add`.
+2. Quét mã bằng camera của điện thoại, đặt tên rồi bấm "Ghép điện thoại này". Trên iPhone, thêm trang vào màn hình chính trước, vì iPhone chỉ cho trang ở đó gửi thông báo.
+3. Bấm "Bật thông báo". Từ đó điện thoại báo khi agent cần bạn.
+
+Điện thoại chỉ nói đồng ý hay từ chối. Nó không giữ mật khẩu nào và không mở được kho. Nó cũng không hỏi mật khẩu chính, nên hãy khóa màn hình điện thoại. Mất điện thoại thì gỡ nó ở đúng chỗ đã ghép: những gì điện thoại đó đã cho phép dừng theo. Passkey mới do agent tạo chỉ cho phép được trên máy tính.
+
+Thông báo đi qua dịch vụ của hãng làm trình duyệt (Google, Apple, Mozilla). Họ biết điện thoại vừa được gọi lúc nào, không biết về việc gì. Không bật thông báo thì không có gì đi qua họ, và bạn tự mở trang ra xem.
+
+Trang trên điện thoại do máy chủ của bạn gửi tới. Kẻ chiếm được máy chủ có thể sửa trang đó để trả lời thay bạn, nhưng chỉ với những mục bạn đã chia sẻ cho agent, và không đọc được kho. Nếu máy chủ do người khác giữ thì chỉ trả lời trên máy tính.
 
 Hãy từ chối khi:
 

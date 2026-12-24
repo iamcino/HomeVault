@@ -1647,3 +1647,66 @@ fn a_forgotten_password_on_a_server_takes_both_codes() {
     let list = run(&["list"], &[new]);
     assert!(stdout(&list).contains("GitHub"), "{}", stderr(&list));
 }
+
+/// The agent runs on this machine, and the owner sits at another one.
+#[test]
+fn an_owner_answers_from_another_machine() {
+    let world = World::new();
+    let claude = world.agent("claude");
+    world.owner(&["share", "GitHub", "claude"], &[]);
+    let elsewhere = world.folder.join("elsewhere");
+    let there = |args: &[&str], answers: &str| {
+        let mut child = world.hv(args);
+        let child = child.arg("--password-stdin");
+        let child = child.env("HOME_VAULT_HOME", &elsewhere);
+        let child = child.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = child.stderr(Stdio::piped()).spawn().unwrap();
+        let input = format!("{PASSWORD}\n{answers}\n");
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+        out
+    };
+    there(&["login", "--name", "cino", "--server", &world.server], "");
+    let approve = |answer: &str| loop {
+        let out = there(&["approve"], answer);
+        if !stdout(&out).contains("No agent") {
+            return out;
+        }
+    };
+
+    let wants = print_x("hv://GitHub/password");
+    let ask = || {
+        let mut agent = world.as_agent(&claude, &args(&wants));
+        let agent = agent.stdout(Stdio::piped()).stderr(Stdio::piped());
+        agent.spawn().unwrap()
+    };
+    let agent = ask();
+    let asked = stderr(&approve("no"));
+    assert!(asked.contains("GitHub"), "{asked}");
+    let out = agent.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("the owner said no"),
+        "{}",
+        stderr(&out)
+    );
+
+    let agent = ask();
+    assert!(stdout(&approve("30m")).contains("Allowed"));
+    let out = agent.wait_with_output().unwrap();
+    assert!(stdout(&out).contains("it is"), "{}", stderr(&out));
+    // Neither machine is asked again.
+    let out = ask().wait_with_output().unwrap();
+    assert!(stdout(&out).contains("it is"), "{}", stderr(&out));
+
+    // It is gone there once it was answered here.
+    world.owner(&["plans", "--stop", "claude"], &[]);
+    let agent = ask();
+    world.approve("once");
+    assert!(agent.wait_with_output().unwrap().status.success());
+    let started = Instant::now();
+    while !stdout(&there(&["approve"], "no")).contains("No agent") {
+        assert!(started.elapsed() < Duration::from_secs(20), "still there");
+    }
+}

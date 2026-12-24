@@ -8,7 +8,7 @@ use std::{
 use data_encoding::HEXLOWER;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use vault_api::Blob;
+use vault_api::{Blob, ForPhone};
 use vault_client::{AgentLogin, Plan, Session, LOCAL};
 use vault_core::code::{Code, Purpose};
 
@@ -39,6 +39,9 @@ pub struct SavedPlan {
     pub request: Uuid,
     pub sealed: Blob,
     pub plan: Plan,
+    /// The phone that made it, when it was not the owner's own key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<Uuid>,
 }
 
 /// A path as people know it. Windows puts `\\?\` in front of paths that it has
@@ -148,6 +151,19 @@ impl Home {
         create_private_dir(&self.path("plans"))?;
         let path = self.path("plans").join(agent.to_string());
         write_private(&path, &serde_json::to_vec(plans)?)
+    }
+
+    /// The phones that the owner lets answer this agent. Their keys are sealed.
+    pub fn phones(&self, agent: Uuid) -> Vec<ForPhone> {
+        let file = fs::read(self.path("phones").join(agent.to_string()));
+        let phones = file.map(|bytes| serde_json::from_slice(&bytes).unwrap_or_default());
+        phones.unwrap_or_default()
+    }
+
+    pub fn save_phones(&self, agent: Uuid, phones: &[ForPhone]) -> Result<()> {
+        create_private_dir(&self.path("phones"))?;
+        let path = self.path("phones").join(agent.to_string());
+        write_private(&path, &serde_json::to_vec(phones)?)
     }
 
     pub fn log_uses(&self, uses: &[UseRecord]) -> Result<()> {

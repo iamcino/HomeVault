@@ -19,6 +19,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SERVER = os.environ.get("HOME_VAULT_SERVER", ROOT / "target" / "debug" / "vault-server")
+HV = os.environ.get("HOME_VAULT_HV", ROOT / "target" / "debug" / "hv")
 MASTER = "correct horse battery"
 
 

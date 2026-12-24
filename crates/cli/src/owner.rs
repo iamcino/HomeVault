@@ -1,7 +1,11 @@
 //! What the owner uses. Every command that opens the vault asks for the master
 //! password, so an agent on the same machine cannot use them.
 
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use clap::{
     builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
@@ -30,7 +34,7 @@ use vault_agents::{
     now,
     reference::{names, pick, Field, Reference},
     text::{duration, plain},
-    wire::{self, Answer, Ask, Waiting},
+    wire::Waiting,
     Result, TICKET,
 };
 
@@ -135,6 +139,16 @@ pub struct Plans {
     /// Only for this item
     #[arg(long, value_name = "ITEM", requires = "stop")]
     item: Option<String>,
+}
+
+#[derive(Subcommand)]
+pub enum PhoneCommand {
+    /// Show a code that the phone's camera reads
+    Add,
+    /// List the phones that can answer
+    List,
+    /// A phone that is removed answers no more, and what it allowed ends
+    Remove { name: String },
 }
 
 #[derive(Subcommand)]
@@ -412,6 +426,56 @@ impl Owner {
 
     // --- agents -----------------------------------------------------------
 
+    pub fn phone(&mut self, command: PhoneCommand) -> Result<()> {
+        let vault = self.vault()?;
+        let agents = vault.agents()?;
+        let phones = || -> Result<Vec<_>> {
+            let mut phones = vault.phones(&agents)?;
+            phones.retain(|phone| !phone.name.is_empty());
+            Ok(phones)
+        };
+        match command {
+            PhoneCommand::Add => {
+                let link = vault.add_phone(&agents)?;
+                for row in blocks(&link.qr()?) {
+                    println!("{row}");
+                }
+                println!(
+                    "Scan this with the phone, or open there:\n  {}",
+                    link.address
+                );
+                eprintln!("It works once, for 15 minutes. Whoever opens it can answer agents.");
+                let end = Instant::now() + Duration::from_secs(15 * 60);
+                while Instant::now() < end {
+                    std::thread::sleep(Duration::from_secs(2));
+                    if let Some(phone) = phones()?.iter().find(|phone| phone.id == link.id) {
+                        println!("{} is paired.", plain(&phone.name));
+                        return Ok(());
+                    }
+                }
+                Err("the code ran out".into())
+            }
+            PhoneCommand::List => {
+                let phones = phones()?;
+                if phones.is_empty() {
+                    println!("No phone is paired. Add one with: hv phone add");
+                }
+                for phone in phones {
+                    println!("{}", plain(&phone.name));
+                }
+                Ok(())
+            }
+            PhoneCommand::Remove { name } => {
+                let phones = phones()?;
+                let same = |phone: &&vault_api::Phone| phone.name.eq_ignore_ascii_case(&name);
+                let phone = phones.iter().find(same).ok_or("there is no such phone")?;
+                vault.remove_phone(phone.id)?;
+                println!("Removed {}.", plain(&phone.name));
+                Ok(())
+            }
+        }
+    }
+
     pub fn agent(&mut self, command: AgentCommand) -> Result<()> {
         match command {
             AgentCommand::Add { name, elsewhere } => {
@@ -549,11 +613,13 @@ impl Owner {
         if args.watch {
             eprintln!("Waiting for requests. Press Ctrl+C to stop.");
         }
+        let mut look = approve::Look::default();
         loop {
-            let waiting = match wire::ask_running(&self.home, Ask::Waiting)? {
-                Some(Answer::Waiting(waiting)) => waiting,
-                _ => Vec::new(),
-            };
+            let waiting = look.waiting(&self.home, &vault)?;
+            if waiting.is_empty() && !args.watch && !look.knows() {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
             if waiting.is_empty() && !args.watch {
                 println!("No agent is waiting.");
                 return Ok(());
@@ -749,4 +815,26 @@ fn ago(seconds: u64) -> String {
         3600..86400 => format!("{}h ago", seconds / 3600),
         _ => format!("{}d ago", seconds / 86400),
     }
+}
+
+/// A QR code for a terminal, two rows of it in each line. Light parts are
+/// printed, because most terminals are dark.
+fn blocks(qr: &[Vec<bool>]) -> Vec<String> {
+    const EDGE: usize = 2;
+    let side = qr.len() + 2 * EDGE;
+    let light = |x: usize, y: usize| {
+        let row = y.checked_sub(EDGE).and_then(|y| qr.get(y));
+        let dark = row.and_then(|row| row.get(x.checked_sub(EDGE)?));
+        !dark.copied().unwrap_or_default()
+    };
+    let line = |y: usize| {
+        let part = |x| match (light(x, y), y + 1 < side && light(x, y + 1)) {
+            (true, true) => '█',
+            (true, false) => '▀',
+            (false, true) => '▄',
+            (false, false) => ' ',
+        };
+        (0..side).map(part).collect()
+    };
+    (0..side).step_by(2).map(line).collect()
 }

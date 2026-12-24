@@ -116,7 +116,7 @@ Bạn không thấy ô ẩn và mã khôi phục 2FA của mục. Nếu trang we
 | Bạn thấy | Nên làm |
 | --- | --- |
 | Không có mục cần tìm | Nhờ owner chia sẻ, và cho họ biết tên của bạn |
-| `pending` quá lâu | Nói với owner việc gì đang chờ. Họ trả lời trong app Home Vault, hoặc bằng `hv approve` |
+| `pending` quá lâu | Nói với owner việc gì đang chờ. Họ trả lời trong app Home Vault, trong extension, trên điện thoại đã ghép, hoặc bằng `hv approve` |
 | `denied`, hoặc owner nói không | Dừng lại và hỏi họ muốn làm thế nào. Đừng tự xin lại |
 | `expired`, hoặc không ai trả lời kịp | Báo owner, rồi thử lại khi họ quay lại |
 | Quá giờ hoặc mất kết nối | Xem kết quả trước: gọi `status` với cùng id. Có thể việc đã xong |
