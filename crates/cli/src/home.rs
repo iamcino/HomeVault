@@ -41,6 +41,16 @@ pub struct SavedPlan {
     pub plan: Plan,
 }
 
+/// A path as people know it. Windows puts `\\?\` in front of paths that it has
+/// looked up.
+pub fn shown(path: &Path) -> String {
+    let path = path.display().to_string();
+    match path.strip_prefix(r"\\?\") {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => plain.into(),
+        _ => path,
+    }
+}
+
 impl Home {
     pub fn open() -> Result<Self> {
         let path = match std::env::var_os("HOME_VAULT_HOME") {
@@ -191,4 +201,17 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     file.sync_all()?;
     drop(file);
     Ok(fs::rename(new, path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_look_as_people_know_them() {
+        assert_eq!(shown(Path::new(r"\\?\C:\Users\ann")), r"C:\Users\ann");
+        for same in [r"\\?\UNC\nas\vault", r"C:\Users", "/home/ann"] {
+            assert_eq!(shown(Path::new(same)), same);
+        }
+    }
 }

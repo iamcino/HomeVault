@@ -138,9 +138,30 @@ async function opened() {
 
 export async function login({ server, name, password, device }) {
   await run("login", server, name, password, device);
+  return loggedIn();
+}
+
+/** Opens the vault, or gives the ways to do the second step. */
+async function loggedIn() {
+  const half = await run("waiting");
+  if (half) return { state: "second", half: JSON.parse(half) };
   await store.remove("items");
   await opened();
+  return { state: "open" };
 }
+
+export const sendLoginCode = (half) => run("send_login_code", JSON.stringify(half));
+
+export async function finishLogin({ half, password, proof }) {
+  await run("finish_login", JSON.stringify(half), password, JSON.stringify(proof));
+  return loggedIn();
+}
+
+/** Two-step login, for the extension's own page. */
+export const second = async () => JSON.parse(await run("second"));
+export const newTotp = async () => JSON.parse(await run("new_totp"));
+export const changeSecond = async (password, change) =>
+  JSON.parse(await run("change_second", password, JSON.stringify(change)));
 
 export async function register({ server, invite, name, password, device }) {
   const recovery = await run("register", server, invite, name, password, device);
@@ -156,6 +177,11 @@ export const askReset = ({ server, name }) => run("ask_reset", server, name);
 export async function recover({ server, reset, code, password, device }) {
   const recovery = await run("recover", server, reset, code, password, device);
   // From here on the new code must come out, and what was here is of no use.
+  const half = await run("waiting");
+  if (half) {
+    await forgetHere();
+    return { recovery, half: JSON.parse(half) };
+  }
   if (await run("session")) {
     await store.remove("items");
     await opened().catch(() => {});

@@ -1,7 +1,9 @@
 """What the tests in both browsers need: a site to log in to, and a server."""
 
+import base64
 import email
 import email.header
+import hmac
 import http.server
 import os
 import pathlib
@@ -79,7 +81,15 @@ def code_from(letters, about):
         letter = letters.get(timeout=20)
         if about in str(email.header.make_header(email.header.decode_header(letter["Subject"]))):
             body = letter.get_payload(decode=True).decode()
-            return next(line for line in body.splitlines() if re.fullmatch(r"[\w-]{20,}", line))
+            return next(line for line in body.splitlines() if re.fullmatch(r"[\w-]{20,}|\d{6}", line))
+
+
+def totp(secret, steps=0):
+    """The code for now, or for some steps of 30 seconds later."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    mac = hmac.digest(key, (int(time.time()) // 30 + steps).to_bytes(8, "big"), "sha1")
+    at = mac[-1] & 15
+    return f"{(int.from_bytes(mac[at:at + 4], 'big') & 0x7FFFFFFF) % 10**6:06}"
 
 
 def serve_vault(folder, mail):
@@ -87,7 +97,8 @@ def serve_vault(folder, mail):
     env = {**os.environ, "HOME_VAULT_DATA": f"{folder}/data", "HOME_VAULT_ADDR": f"127.0.0.1:{port}"}
     env |= {"HOME_VAULT_SMTP": f"smtp://127.0.0.1:{mail.server_address[1]}", "HOME_VAULT_MAIL_FROM": "vault@example.com", "HOME_VAULT_MAIL_LANG": "en"}
     running = subprocess.Popen([SERVER], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    url = f"http://127.0.0.1:{port}"
+    # Passkeys belong to a name, not to a number.
+    url = f"http://localhost:{port}"
     for _ in range(100):
         try:
             urllib.request.urlopen(f"{url}/api/health")

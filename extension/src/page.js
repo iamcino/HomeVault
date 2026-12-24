@@ -46,6 +46,9 @@
     });
   }
 
+  /** The page of our own server, where a passkey lets people into the vault. */
+  const isOff = () => document.documentElement.dataset.homeVault === "off";
+
   const paired = ask({ type: "paired" }).then((answer) => !!answer?.paired, () => false);
 
   /** Looks like what the browser gives. */
@@ -109,7 +112,7 @@
   async function create(options) {
     const asked = options?.publicKey;
     const goNative = () => native.create.call(this, options);
-    if (!asked || asked.authenticatorSelection?.authenticatorAttachment === "cross-platform") return goNative();
+    if (!asked || isOff() || asked.authenticatorSelection?.authenticatorAttachment === "cross-platform") return goNative();
     // It is about accounts that have no passkey yet, without asking anyone.
     if (options.mediation === "conditional" || !(await paired)) return goNative();
     let message;
@@ -140,7 +143,7 @@
   async function get(options) {
     const asked = options?.publicKey;
     const goNative = (changed = options) => native.get.call(this, changed);
-    if (!asked || !(await paired)) return goNative();
+    if (!asked || isOff() || !(await paired)) return goNative();
     let wanted;
     try {
       wanted = {
@@ -180,7 +183,7 @@
   replace(container, "create", function (options) { return create.call(this, options); });
   replace(container, "get", function (options) { return get.call(this, options); });
   replace(PublicKeyCredential, "isConditionalMediationAvailable", async () =>
-    (await paired) || !!(await nativeConditional?.call(PublicKeyCredential)));
+    (!isOff() && (await paired)) || !!(await nativeConditional?.call(PublicKeyCredential)));
   replace(PublicKeyCredential, "isUserVerifyingPlatformAuthenticatorAvailable", async () =>
-    (await paired) || !!(await nativePlatform?.call(PublicKeyCredential)));
+    (!isOff() && (await paired)) || !!(await nativePlatform?.call(PublicKeyCredential)));
 })();

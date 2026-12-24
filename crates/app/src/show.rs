@@ -5,8 +5,9 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 
+use vault_api::{Change, Proof};
 use vault_client::Address;
 use vault_core::item::Rule;
 
@@ -75,6 +76,22 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
             password: password.into(),
             again: again.into(),
         }
+    });
+    on!(on_send_login_code, || Cmd::SendLoginCode);
+    on!(on_finish_login, |way, code| {
+        let code = code.into();
+        Cmd::FinishLogin(match way {
+            LoginWay::App => Proof::Totp { code },
+            LoginWay::Mail => Proof::Mail { code },
+            LoginWay::Backup => Proof::Backup { code },
+        })
+    });
+    on!(on_login_with_passkey, || Cmd::LoginWithPasskey);
+    on!(on_leave_browser, || Cmd::LeaveBrowser);
+    on!(on_leave_login, || Cmd::LeaveLogin);
+    on!(on_new_totp, || Cmd::NewTotp);
+    on!(on_change_second, |step, text, password| {
+        change_second(step, text.into(), password.into())
     });
     on!(on_set_mail, |email| Cmd::SetMail(email.into()));
     on!(on_confirm_mail, |code| Cmd::ConfirmMail(code.into()));
@@ -219,6 +236,17 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_ticket(ticket.into());
             }
             Update::Pairing(code) => state.set_pairing(code.into()),
+            Update::Totp { secret, qr } => {
+                // In groups, for typing it.
+                let letters: Vec<char> = secret.chars().collect();
+                let groups: Vec<String> = letters
+                    .chunks(4)
+                    .map(|four| four.iter().collect())
+                    .collect();
+                state.set_totp_secret(groups.join(" ").into());
+                state.set_totp_qr(picture(&qr));
+            }
+            Update::BackupCodes(codes) => state.set_backup_codes(codes.join("\n").into()),
             Update::Mailed => state.set_mailed(true),
             Update::Front => {
                 BACKGROUND.store(false, Ordering::Relaxed);
@@ -233,6 +261,9 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_error("".into());
                 state.set_form_open(false);
                 state.set_mail_open(false);
+                state.set_changing(StepChange::None);
+                state.set_totp_secret("".into());
+                state.set_totp_qr(Image::default());
                 // What was typed must not stay behind in the closed form.
                 state.set_draft(Draft::default());
                 state.set_addresses(ModelRc::default());
@@ -242,6 +273,50 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
             Update::Failed(text) => state.set_error(say(text).into()),
         }
     }
+}
+
+fn change_second(step: StepChange, text: String, password: String) -> Cmd {
+    let change = match step {
+        StepChange::AddTotp => {
+            return Cmd::SetTotp {
+                code: text,
+                password,
+            }
+        }
+        StepChange::AddPasskey => {
+            return Cmd::AddPasskey {
+                name: text,
+                password,
+            }
+        }
+        StepChange::RemoveTotp => Change::RemoveTotp,
+        StepChange::AddMail => Change::SetMail { on: true },
+        StepChange::RemoveMail => Change::SetMail { on: false },
+        StepChange::RemovePasskey => Change::RemovePasskey { id: text },
+        StepChange::NewCodes | StepChange::None => Change::NewBackupCodes,
+    };
+    Cmd::ChangeSecond { change, password }
+}
+
+/// A QR code, with the white edge that cameras need.
+fn picture(qr: &[Vec<bool>]) -> Image {
+    const EDGE: usize = 4;
+    let side = qr.len() + 2 * EDGE;
+    let mut pixels = SharedPixelBuffer::<Rgb8Pixel>::new(side as u32, side as u32);
+    let white = Rgb8Pixel::new(255, 255, 255);
+    let dark = |x: usize, y: usize| {
+        let row = y.checked_sub(EDGE).and_then(|y| qr.get(y));
+        row.and_then(|row| row.get(x.checked_sub(EDGE)?)).copied()
+    };
+    for (at, pixel) in pixels.make_mut_slice().iter_mut().enumerate() {
+        let is_dark = dark(at % side, at / side).unwrap_or_default();
+        *pixel = if is_dark {
+            Rgb8Pixel::new(0, 0, 0)
+        } else {
+            white
+        };
+    }
+    Image::from_rgb8(pixels)
 }
 
 fn show(state: &State, view: View) {
@@ -273,6 +348,28 @@ fn show(state: &State, view: View) {
     );
     state.set_server(view.server.into());
     state.set_account(view.account.into());
+    state.set_in_browser(view.in_browser);
+    state.set_second(view.login.is_some());
+    let login = view.login.unwrap_or_default();
+    state.set_login_app(login.totp);
+    state.set_login_mail(login.mail.into());
+    state.set_login_backup(login.backup);
+    state.set_login_passkey(login.passkey);
+    state.set_knows_second(view.second.is_some());
+    if let Some(second) = view.second {
+        state.set_can_passkey(second.can_passkey);
+        state.set_has_totp(second.settings.totp);
+        state.set_has_mail_code(second.settings.mail);
+        state.set_backup_left(second.settings.backup_left as i32);
+        set(
+            &state.get_step_passkeys(),
+            |new| state.set_step_passkeys(new),
+            rows(second.settings.passkeys, |one| BrowserRow {
+                id: one.id.into(),
+                name: one.name.into(),
+            }),
+        );
+    }
     state.set_knows_mail(view.mail.is_some());
     let mail = view.mail.unwrap_or_default();
     state.set_can_mail(mail.on);

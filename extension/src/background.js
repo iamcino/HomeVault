@@ -229,6 +229,11 @@ const fromPages = {
 const prepareList = async (options, url) =>
   (await ask({ call: "passkeys", url, rp_id: options.rpId, allow: options.allow })).items;
 
+async function needOpen() {
+  const { by, state } = await status();
+  if (by !== "server" || state !== "open") throw new Away(state);
+}
+
 const fromOwnWindows = {
   status,
   pair: async ({ code }) => {
@@ -236,9 +241,13 @@ const fromOwnWindows = {
     return { state: "open" };
   },
   login: async ({ values }) => {
-    await server.login({ ...values, device: await deviceName() });
-    return { state: "open" };
+    return server.login({ ...values, device: await deviceName() });
   },
+  "send-login-code": async ({ half }) => {
+    await server.sendLoginCode(half);
+    return {};
+  },
+  "finish-login": (values) => server.finishLogin(values),
   register: async ({ values }) => server.register({ ...values, device: await deviceName() }),
   "ask-reset": async ({ values }) => {
     await server.askReset(values);
@@ -254,9 +263,20 @@ const fromOwnWindows = {
     return {};
   },
   manage: async ({ ask: call }) => {
-    const { by, state } = await status();
-    if (by !== "server" || state !== "open") throw new Away(state);
+    await needOpen();
     return server.manage(call);
+  },
+  second: async () => {
+    await needOpen();
+    return server.second();
+  },
+  "new-totp": async () => {
+    await needOpen();
+    return server.newTotp();
+  },
+  "change-second": async ({ password, change }) => {
+    await needOpen();
+    return server.changeSecond(password, change);
   },
   account: () => server.account(),
   settings: () => server.settings(),

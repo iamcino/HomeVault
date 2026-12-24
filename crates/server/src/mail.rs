@@ -21,6 +21,8 @@ pub enum Letter {
     Invite { code: String },
     Reset { code: String },
     ConfirmEmail { code: String },
+    LoginCode { code: String },
+    SecondChanged,
     NewLogin { device: String, from: IpAddr },
     PasswordChanged,
     RecoveryChanged,
@@ -62,6 +64,22 @@ impl Letter {
             (Letter::ConfirmEmail { code }, false) => (
                 "Confirm your email address for Home Vault",
                 format!("Enter this code in the app within 30 minutes to use this address with Home Vault:\n\n{code}\n\nIf you did not ask for this, ignore this mail."),
+            ),
+            (Letter::LoginCode { code }, true) => (
+                "Mã đăng nhập Home Vault",
+                format!("Nhập mã này để đăng nhập, trong vòng 10 phút:\n\n{code}\n\nNếu không phải bạn, ai đó đã biết mật khẩu chính của bạn. Hãy đổi mật khẩu ngay, và đừng đưa mã này cho bất kỳ ai."),
+            ),
+            (Letter::LoginCode { code }, false) => (
+                "Your Home Vault login code",
+                format!("Enter this code to log in, within 10 minutes:\n\n{code}\n\nIf this was not you, someone knows your master password. Change it now, and give this code to nobody."),
+            ),
+            (Letter::SecondChanged, true) => (
+                "Xác thực hai bước của Home Vault đã đổi",
+                "Cách xác nhận khi đăng nhập thiết bị mới vừa được thay đổi.\n\nNếu không phải bạn, hãy đổi mật khẩu chính ngay và báo cho người giữ máy chủ.".into(),
+            ),
+            (Letter::SecondChanged, false) => (
+                "Two-step login of Home Vault was changed",
+                "How new devices confirm a login was just changed.\n\nIf this was not you, change your master password now and tell whoever runs the server.".into(),
             ),
             (Letter::NewLogin { device, from }, true) => (
                 "Có thiết bị mới đăng nhập Home Vault",

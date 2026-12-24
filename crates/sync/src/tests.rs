@@ -83,7 +83,10 @@ impl Device {
         ));
         let person = remote.open(PASSWORD).unwrap();
         local.store().save_person(&person).unwrap();
-        let session = Session::login(&address, &person.name, PASSWORD, "two").unwrap();
+        let session = Session::login(&address, &person.name, PASSWORD, "two")
+            .unwrap()
+            .done()
+            .unwrap();
         Self::with(folder, local, session)
     }
 
@@ -228,7 +231,7 @@ fn a_new_master_password_reaches_the_other_device() {
     let address = one.session.server.clone();
     let new = "a new long password";
     let (session, _) = Session::recover(&address, &reset, &code, new, "one").unwrap();
-    one.vault = session.unwrap().unlock(new).unwrap();
+    one.vault = session.unwrap().done().unwrap().unlock(new).unwrap();
     assert!(one.sync(&mut cloud).unwrap().password.is_none());
     let person = two.sync(&mut cloud).unwrap().password.unwrap();
     two.session.set_password(person.kdf, person.vault_key);

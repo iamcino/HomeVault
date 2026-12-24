@@ -20,8 +20,8 @@ use axum::{
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
-use vault_api::Use;
-use vault_client::Session;
+use vault_api::{Change, Use};
+use vault_client::{second::TotpSetup, Session};
 use vault_core::{
     item::{Item, Kind, Login},
     totp::Totp,
@@ -1353,7 +1353,10 @@ fn how_fast_it_is_with_many_agents() {
     const AGENTS: usize = 100;
     const ITEMS: usize = 5_000;
     let world = World::new();
-    let session = Session::login(&world.server, "cino", PASSWORD, "test").unwrap();
+    let session = Session::login(&world.server, "cino", PASSWORD, "test")
+        .unwrap()
+        .done()
+        .unwrap();
     let vault = session.unlock(PASSWORD).unwrap();
     let mut tickets = Vec::new();
     for number in 0..AGENTS {
@@ -1560,6 +1563,31 @@ fn a_vault_without_a_server() {
     // The old code went with the old password.
     let again = run(&["recover"], &format!("{code}\n{new}"));
     assert!(stderr(&again).contains("the recovery code is wrong"));
+}
+
+#[test]
+fn a_new_device_asks_for_a_code_too() {
+    let world = World::new();
+    let session = Session::login(&world.server, "cino", PASSWORD, "test");
+    let session = session.unwrap().done().unwrap();
+    let setup = TotpSetup::new("cino").unwrap();
+    // Each code works once, so this one leaves the current one for later.
+    let code = |at: i64| Totp::parse(&setup.secret).unwrap().code(at as u64).0;
+    let change = Change::SetTotp {
+        secret: setup.secret.clone(),
+        code: code(now() - 30),
+    };
+    let backup = session.change_second(PASSWORD, change).unwrap().codes;
+    let args = ["login", "--name", "cino", "--server", &world.server];
+    let login = |code: &str| world.try_owner(&args, &[code]);
+    let out = login("not a code");
+    assert!(stderr(&out).contains("the code is wrong or was used already"));
+    let out = login(&code(now() + 30));
+    assert!(out.status.success(), "{}", stderr(&out));
+    let out = login(&backup[0]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let out = login(&backup[0]);
+    assert!(stderr(&out).contains("the code is wrong or was used already"));
 }
 
 #[test]

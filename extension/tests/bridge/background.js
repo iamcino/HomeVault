@@ -13,6 +13,14 @@ const act = {
     if (field) field.value = value;
     return !!field;
   },
+  tell(document, { message }) {
+    document.defaultView.chrome.runtime.sendMessage(message);
+    return true;
+  },
+  reload(document) {
+    document.defaultView.location.reload();
+    return true;
+  },
   text: (document) => document.body.innerText,
 };
 

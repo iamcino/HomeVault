@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     agent::{approval_context, request_context, AgentKeys},
+    second::{HalfLogin, LoginStep},
     Api, Decision, Error, Request, Result,
 };
 
@@ -117,7 +118,7 @@ impl Session {
         Ok((session, code))
     }
 
-    pub fn login(server: &str, name: &str, password: &str, device_name: &str) -> Result<Self> {
+    pub fn login(server: &str, name: &str, password: &str, device_name: &str) -> Result<LoginStep> {
         let api = Api::new(server, None)?;
         let start = LoginStart { name: name.into() };
         let kdf: KdfSettings = api.call(Method::POST, "/api/login/start", &start)?;
@@ -127,16 +128,33 @@ impl Session {
             login_key: Blob(login_key.as_bytes().to_vec()),
             device_name: device_name.into(),
         };
-        let done: LoggedIn = api.call(Method::POST, "/api/login", &login)?;
-        Ok(Self {
-            server: api.server().into(),
+        Ok(match api.call(Method::POST, "/api/login", &login)? {
+            LoginAnswer::Done(done) => {
+                LoginStep::Done(Self::logged_in(api.server(), name, kdf, done))
+            }
+            LoginAnswer::More(step) => LoginStep::More(HalfLogin {
+                step,
+                server: api.server().into(),
+                name: name.into(),
+                kdf,
+            }),
+        })
+    }
+
+    pub(crate) fn logged_in(server: &str, name: &str, kdf: KdfSettings, done: LoggedIn) -> Self {
+        Self {
+            server: server.into(),
             name: name.trim().into(),
             account: done.account,
             token: done.token,
             kdf,
             vault_key: done.vault_key,
             identity: done.identity,
-        })
+        }
+    }
+
+    pub(crate) fn kdf(&self) -> &KdfSettings {
+        &self.kdf
     }
 
     /// Has a reset code mailed to the person, if the account has an address.
@@ -158,7 +176,7 @@ impl Session {
         code: &Code,
         password: &str,
         device_name: &str,
-    ) -> Result<(Result<Self>, Code)> {
+    ) -> Result<(Result<LoginStep>, Code)> {
         let api = Api::new(server, None)?;
         let open = ResetOpen {
             mail_code: reset_code.into(),
@@ -226,7 +244,7 @@ impl Session {
         self.api()?.tell(Method::POST, "/api/agents/stop", &())
     }
 
-    fn api(&self) -> Result<Api> {
+    pub(crate) fn api(&self) -> Result<Api> {
         Api::new(&self.server, Some(&self.token))
     }
 }

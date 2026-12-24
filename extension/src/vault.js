@@ -1,16 +1,18 @@
 // The page for the whole vault, for people who do not use the desktop app.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble, passkeys } = globalThis.homeVault;
   const view = document.getElementById("window");
   document.documentElement.lang = chrome.i18n.getUILanguage();
 
   /** What is on the page now. */
   const now = { page: "items", items: [], agents: [], chosen: null, query: "", account: null };
 
+  const manage = (call) => tell({ type: "manage", ask: call });
+
   /** Gives null when it did not work, and says why. */
-  async function manage(call) {
-    const result = await ask({ type: "manage", ask: call });
+  async function tell(message) {
+    const result = await ask(message);
     const why = trouble(result);
     if (!why) return result;
     if (result.state) start();
@@ -73,7 +75,7 @@
       make("header", {}, logo(), make("h1", { textContent: "Home Vault" })),
       tab("items", "key", text("passwords")),
       tab("agents", "person", text("agents")),
-      tab("mail", "mail", text("mail")),
+      tab("account", "lock", text("accountPage")),
       make("div", { className: "who" }, make("b", { textContent: now.account.name }), make("span", { textContent: now.account.server }), lock),
     );
   }
@@ -82,7 +84,7 @@
     now.page = page;
     now.chosen = null;
     frame();
-    return { items, agents, mail }[page]();
+    return { items, agents, account }[page]();
   }
 
   // --- items ----------------------------------------------------------------------
@@ -355,51 +357,170 @@
     );
   }
 
-  // --- mail -------------------------------------------------------------------------
+  // --- the account --------------------------------------------------------------------
 
-  async function mail() {
-    const found = await manage({ call: "mail" });
-    if (!found || now.page !== "mail") return;
-    const parts = [make("h1", { textContent: text("mail") }), make("p", { textContent: text(found.on ? "mailHint" : "noMail") })];
-    if (found.on) {
-      const email = make("input", { type: "email", required: true, value: found.email ?? "", autocomplete: "email" });
-      parts.push(
-        one(text("mail"), email, text("sendCode"), async () => {
-          if (await manage({ call: "set_mail", email: email.value })) mailCode(email.value);
-        }),
-      );
-    }
+  async function account() {
+    const [found, steps] = [await manage({ call: "mail" }), await tell({ type: "second" })];
+    if (!found || !steps || now.page !== "account") return;
+    const { second, site } = steps;
+    const row = (title, hint, ...buttons) =>
+      make("div", { className: "field" }, make("div", {}, make("span", { className: "value", textContent: title }), make("span", { textContent: hint })), ...buttons);
+    const press = (key, label, work) => make("button", { type: "button", className: "wide", textContent: text(key), label, onclick: work });
+    const turn = (on, title, work) => press(on ? "turnOff" : "turnOn", `${text(on ? "turnOff" : "turnOn")} ${title}`, work);
+    const off = (title, change) => () => confirm({ title, hint: text("confirmHint"), action: text("turnOff"), change: () => change });
+
+    const mail = row(text("mail"), found.email ?? text(found.on ? "mailHint" : "noMail"), found.on ? press(found.email ? "change" : "add", null, () => setMail(found.email)) : null);
+    const totp = row(
+      text("authenticator"),
+      text(second.totp ? "isOn" : "totpHint"),
+      turn(second.totp, text("authenticator"), second.totp ? off(text("authenticator"), { do: "remove_totp" }) : addTotp),
+    );
+    const canMail = second.mail || (found.on && found.email);
+    const byMail = row(
+      text("mailWay"),
+      text(second.mail ? "isOn" : canMail ? "mailWayHint" : "mailFirst"),
+      canMail
+        ? turn(second.mail, text("mailWay"), second.mail
+            ? off(text("mailWay"), { do: "set_mail", on: false })
+            : () => confirm({ title: text("mailWay"), hint: text("mailTo", found.email), action: text("turnOn"), change: () => ({ do: "set_mail", on: true }) }))
+        : null,
+    );
+    const passkey = row("Passkey", text(site ? "passkeyHint" : "passkeyNeeds"), site ? press("addPasskey", null, () => addPasskey(steps)) : null);
+    const keys = second.passkeys.map(({ id, name }) =>
+      row(name, "Passkey", press("delete", `${text("delete")} ${name}`, () =>
+        confirm({ title: `${text("delete")} ${name}`, hint: text("confirmHint"), action: text("delete"), change: () => ({ do: "remove_passkey", id }) }))),
+    );
+    const isOn = second.totp || second.mail || keys.length > 0;
+    const backup = isOn
+      ? row(text("backupCodes"), text("backupLeft", `${second.backup_left}`), press("newCodes", null, () =>
+          confirm({ title: text("backupCodes"), hint: text("oldCodesStop"), action: text("newCodes"), change: () => ({ do: "new_backup_codes" }) })))
+      : null;
     main.className = "single";
-    main.replaceChildren(...parts);
+    main.replaceChildren(
+      make("h1", { textContent: text("accountPage") }),
+      make("div", { className: "group" }, mail),
+      make("h2", { textContent: text("twoStep") }),
+      make("p", { textContent: text("twoStepHint") }),
+      make("div", { className: "group" }, ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
+    );
+  }
+
+  const field = (label, properties) => {
+    const input = make("input", { type: "text", required: true, spellcheck: false, autocomplete: "off", ...properties });
+    return [make("label", { className: "field" }, label, input), input];
+  };
+
+  /** A page with one form. It goes back to the account when it is done. */
+  function step({ title, hint, parts, action, submit }) {
+    const go_ = make("button", { type: "submit", className: "wide main", textContent: action });
+    const made = make("form", { className: "fields" }, ...parts, make("div", { className: "end" }, button("wide", text("cancel"), () => go("account")), go_));
+    made.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (go_.disabled) return;
+      go_.disabled = true;
+      say("");
+      await submit();
+      go_.disabled = false;
+    });
+    main.replaceChildren(make("h1", { textContent: title }), make("p", { textContent: hint }), made);
+    made.querySelector("input")?.focus();
+  }
+
+  /** Changing two-step login takes the master password. */
+  function confirm({ title, hint, action, change, parts = [] }) {
+    const [row, password] = field(text("master"), { type: "password", autocomplete: "current-password" });
+    step({
+      title,
+      hint,
+      action,
+      parts: [...parts, row],
+      submit: async () => {
+        const wanted = await change();
+        if (!wanted) return;
+        const done = await tell({ type: "change-second", password: password.value, change: wanted });
+        if (!done) return;
+        if (done.codes.length) return backupCodes(done.codes);
+        await go("account");
+        say(text("saved"));
+      },
+    });
+  }
+
+  async function addTotp() {
+    const setup = await tell({ type: "new-totp" });
+    if (!setup) return;
+    const side = setup.qr.length + 8;
+    const picture = make("canvas", { width: side, height: side, className: "qr", role: "img", label: text("qrCode") });
+    const pen = picture.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, side, side);
+    pen.fillStyle = "#000";
+    setup.qr.forEach((row, y) => row.forEach((dark, x) => dark && pen.fillRect(x + 4, y + 4, 1, 1)));
+    const [row, code] = field(text("sixDigits"), { inputMode: "numeric", autocomplete: "one-time-code" });
+    const secret = make("code", { className: "secret", ariaHidden: "true", textContent: setup.secret.match(/.{1,4}/g).join(" ") });
+    confirm({
+      title: text("authenticator"),
+      hint: text("totpSteps"),
+      action: text("turnOn"),
+      parts: [picture, secret, row],
+      change: () => ({ do: "set_totp", secret: setup.secret, code: code.value }),
+    });
+  }
+
+  function addPasskey({ second, site, user, name }) {
+    const [row, called] = field(text("passkeyName"), { placeholder: "YubiKey" });
+    confirm({
+      title: text("addPasskey"),
+      hint: text("passkeyHint"),
+      action: text("addPasskey"),
+      parts: [row],
+      change: async () => {
+        try {
+          const made = await passkeys.make({ site, user, name, known: second.passkeys });
+          return { do: "add_passkey", name: called.value, ...made };
+        } catch {
+          say(text("noPasskey"), true);
+        }
+      },
+    });
+  }
+
+  function backupCodes(codes) {
+    main.replaceChildren(
+      make("h1", { textContent: text("backupCodes") }),
+      make("p", { textContent: text("backupHint") }),
+      make("output", { className: "code codes", ariaHidden: "true", textContent: codes.join("\n") }),
+      make("div", { className: "end" }, button("wide", text("copy"), () => copy(codes.join("\n"))), button("wide main", text("stored"), () => go("account"))),
+    );
+  }
+
+  function setMail(known) {
+    const [row, email] = field(text("mail"), { type: "email", value: known ?? "", autocomplete: "email" });
+    step({
+      title: text("mail"),
+      hint: text("mailHint"),
+      action: text("sendCode"),
+      parts: [row],
+      submit: async () => {
+        if (await manage({ call: "set_mail", email: email.value })) mailCode(email.value);
+      },
+    });
   }
 
   /** The address counts once the code sent there comes back. */
   function mailCode(email) {
-    const code = make("input", { type: "text", required: true, autocomplete: "one-time-code", spellcheck: false });
-    main.replaceChildren(
-      make("h1", { textContent: text("mail") }),
-      make("p", { textContent: text("mailSent", email) }),
-      one(text("mailedCode"), code, text("confirm"), async () => {
+    const [row, code] = field(text("mailedCode"), { autocomplete: "one-time-code" });
+    step({
+      title: text("mail"),
+      hint: text("mailSent", email),
+      action: text("confirm"),
+      parts: [row],
+      submit: async () => {
         if (!(await manage({ call: "confirm_mail", code: code.value }))) return;
-        await mail();
+        await go("account");
         say(text("saved"));
-      }),
-    );
-    code.focus();
-  }
-
-  /** A form with one field. */
-  function one(label, input, action, submit) {
-    const go = make("button", { type: "submit", className: "wide main", textContent: action });
-    const made = make("form", { className: "fields" }, make("label", { className: "field" }, label, input), make("div", { className: "end" }, go));
-    made.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (go.disabled) return;
-      go.disabled = true;
-      await submit();
-      go.disabled = false;
+      },
     });
-    return made;
   }
 
   // --- start ------------------------------------------------------------------------

@@ -3,6 +3,7 @@
 //! of the others. So no two devices ever write the same file, and the storage
 //! needs no locks. What is in the files opens only with the vault's key.
 
+mod back;
 mod cloud;
 #[cfg(test)]
 mod fake;
@@ -21,6 +22,7 @@ use vault_client::Vault;
 use vault_core::keys::{self, KdfSettings, VaultKey};
 use vault_server::store::{Person, Store};
 
+pub use back::WayBack;
 pub use cloud::{Cloud, Drive, Found, Provider, Service};
 use merge::{hash, merge, Items, Version};
 pub use oauth::SignIn;

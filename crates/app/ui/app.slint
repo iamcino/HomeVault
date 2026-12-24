@@ -3,8 +3,8 @@ import {
     Dialog, Material, MaterialGround, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Segmented, Toast, LinkText,
 } from "@cino-ui";
-import { State, Stage, Draft, Offered, AgentRow } from "state.slint";
-import { SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet } from "parts.slint";
+import { State, Stage, Draft, Offered, AgentRow, StepChange } from "state.slint";
+import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet } from "parts.slint";
 import { Look } from "look.slint";
 import { Welcome } from "welcome.slint";
 import { Items } from "items.slint";
@@ -157,18 +157,105 @@ component Once inherits Veil {
     Sheet {
         content-width: min(460px, root.width - 32px);
         DialogHeader { title: root.title; subtitle: root.body; }
-        TextInput {
+        OnlySeen {
             text: root.value;
-            read-only: true;
-            single-line: false;
             wrap: char-wrap;
             font-size: Theme.fs-body;
             color: Theme.label;
-            accessible-label: root.title;
+            label: root.title;
         }
         DialogFooter {
             MaterialButton { text: Lang.t("Sao chép", "Copy"); clicked => { State.copy-text(root.value); } }
             MaterialButton { text: root.close; primary: true; clicked => { root.closed(); } }
+        }
+    }
+}
+
+// Changes two-step login. That takes the master password.
+component StepDialog inherits Veil {
+    property <StepChange> kind: State.changing;
+    property <string> text;
+    property <string> password;
+    property <bool> scanning: root.kind == StepChange.add-totp;
+    property <bool> naming: root.kind == StepChange.add-passkey;
+    property <bool> ready: !State.busy && root.password != "" && (!root.scanning || root.text != "");
+    init => { if (root.scanning) { State.new-totp(); } }
+    function go-on() {
+        if (root.ready) {
+            State.busy = true;
+            State.error = "";
+            State.change-second(root.kind, root.kind == StepChange.remove-passkey ? State.changing-passkey.id : root.text, root.password);
+        }
+    }
+    Sheet {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: State.in-browser ? Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser")
+                : root.scanning ? Lang.t("Thêm app xác thực", "Add an authenticator app")
+                : root.kind == StepChange.remove-totp ? Lang.t("Tắt app xác thực?", "Turn off the authenticator app?")
+                : root.kind == StepChange.add-mail ? Lang.t("Bật mã qua email", "Turn on codes by mail")
+                : root.kind == StepChange.remove-mail ? Lang.t("Tắt mã qua email?", "Turn off codes by mail?")
+                : root.naming ? Lang.t("Thêm passkey", "Add a passkey")
+                : root.kind == StepChange.remove-passkey ? Lang.t("Xóa passkey " + State.changing-passkey.name + "?", "Remove passkey " + State.changing-passkey.name + "?")
+                : Lang.t("Tạo mã dự phòng mới", "Make new backup codes");
+            subtitle: State.in-browser ? Lang.t("Tạo passkey ở trang vừa mở, rồi quay lại đây.", "Create the passkey on the page that opened, and come back here.")
+                : root.scanning ? Lang.t("Quét mã bằng app xác thực trên điện thoại. Đừng chỉ lưu trong Home Vault, vì cần mã này để vào Home Vault.", "Scan it with an app on your phone. Do not keep it only in Home Vault, because it is what lets you into Home Vault.")
+                : root.kind == StepChange.add-mail ? Lang.t("Khi đăng nhập thiết bị mới, mã sẽ gửi tới " + State.mail + ".", "New devices will need a code that is sent to " + State.mail + ".")
+                : root.naming ? Lang.t("Dùng khóa bảo mật, điện thoại hoặc Windows Hello.", "With a security key, a phone or Windows Hello.")
+                : root.kind == StepChange.new-codes ? Lang.t("Các mã cũ sẽ không dùng được nữa.", "The old ones stop working.")
+                : Lang.t("Nhập mật khẩu chính để xác nhận.", "Type the master password to confirm.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if root.scanning: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 176px;
+                height: 176px;
+                background: white;
+                border-radius: 8px;
+                clip: true;
+                Image {
+                    width: 176px;
+                    height: 176px;
+                    source: State.totp-qr;
+                    image-rendering: pixelated;
+                    accessible-role: image;
+                    accessible-label: Lang.t("Mã QR", "QR code");
+                }
+            }
+        }
+        if root.scanning: OnlySeen {
+            text: State.totp-secret;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            font-size: Theme.fs-sub;
+            color: Theme.label2;
+            label: Lang.t("Mã để nhập tay", "Code to type instead");
+        }
+        if root.scanning: Labelled {
+            label: Lang.t("Mã 6 số trong app xác thực", "6-digit code from that app");
+            Field { label: Lang.t("Mã 6 số trong app xác thực", "6-digit code from that app"); text <=> root.text; accepted => { root.go-on(); } init => { self.focus-input(); } }
+        }
+        if root.naming && !State.in-browser: Labelled {
+            label: Lang.t("Tên để dễ nhận ra", "A name to know it by");
+            Field { label: Lang.t("Tên để dễ nhận ra", "A name to know it by"); placeholder: "YubiKey"; text <=> root.text; accepted => { root.go-on(); } init => { self.focus-input(); } }
+        }
+        if !State.in-browser: Labelled {
+            label: Lang.t("Mật khẩu chính", "Master password");
+            SecretField { label: Lang.t("Mật khẩu chính", "Master password"); text <=> root.password; accepted => { root.go-on(); } init => { if (!root.scanning && !root.naming) { self.focus-input(); } } }
+        }
+        DialogFooter {
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.leave-browser(); State.changing = StepChange.none; } }
+            if !State.in-browser: MaterialButton {
+                text: root.naming ? Lang.t("Tiếp tục", "Continue")
+                    : root.scanning || root.kind == StepChange.add-mail ? Lang.t("Bật", "Turn on")
+                    : root.kind == StepChange.new-codes ? Lang.t("Tạo mã", "Make codes")
+                    : root.kind == StepChange.remove-passkey ? Lang.t("Xóa", "Remove")
+                    : Lang.t("Tắt", "Turn off");
+                primary: true;
+                enabled: root.ready;
+                clicked => { root.go-on(); }
+            }
         }
     }
 }
@@ -210,7 +297,7 @@ component MailAddress inherits Veil {
             Field { label: Lang.t("Mã trong email", "Code from the mail"); text <=> root.code; accepted => { root.go-on(); } init => { self.focus-input(); } }
         }
         DialogFooter {
-            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.mail-open = false; } }
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.mail-open = false; State.changing = StepChange.none; } }
             MaterialButton { text: root.sent ? Lang.t("Xác nhận", "Confirm") : Lang.t("Gửi mã", "Send a code"); primary: true; enabled: root.ready; clicked => { root.go-on(); } }
         }
     }
@@ -340,6 +427,7 @@ component Settings {
     preferred-height: 100%;
     min-width: 0px;
     min-height: 0px;
+    function change(what: StepChange) { State.error = ""; State.changing = what; }
     property <[int]> minutes: [1, 5, 15, 60, 240, 0];
     Page {
         title: Lang.t("Cài đặt", "Settings");
@@ -387,6 +475,59 @@ component Settings {
             if State.signing-in: Row {
                 title: Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser");
                 MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.leave-cloud(); } }
+            }
+        }
+        if State.knows-second: Card {
+            title: Lang.t("Xác thực hai bước", "Two-step login");
+            Row {
+                title: Lang.t("App xác thực", "Authenticator app");
+                subtitle: State.has-totp ? Lang.t("Đang bật. Thiết bị mới cần mã 6 số từ app.", "On. New devices need a 6-digit code from it.")
+                    : Lang.t("Hỏi mã 6 số khi đăng nhập thiết bị mới.", "Asks for a 6-digit code on new devices.");
+                MaterialButton {
+                    text: State.has-totp ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                    accessible-label: self.text + " " + Lang.t("app xác thực", "authenticator app");
+                    clicked => { root.change(State.has-totp ? StepChange.remove-totp : StepChange.add-totp); }
+                }
+            }
+            Rule { }
+            Row {
+                title: "Passkey";
+                subtitle: State.can-passkey ? Lang.t("Khóa bảo mật, điện thoại hoặc Windows Hello.", "A security key, a phone or Windows Hello.")
+                    : Lang.t("Cần máy chủ có tên miền và HTTPS.", "Needs a server with a domain name and HTTPS.");
+                if State.can-passkey: MaterialButton { text: Lang.t("Thêm passkey", "Add passkey"); clicked => { root.change(StepChange.add-passkey); } }
+            }
+            for key in State.step-passkeys: VerticalLayout {
+                Rule { }
+                Row {
+                    title: key.name;
+                    subtitle: "Passkey";
+                    MaterialButton {
+                        text: Lang.t("Xóa", "Remove");
+                        accessible-label: self.text + " " + key.name;
+                        clicked => { State.changing-passkey = key; root.change(StepChange.remove-passkey); }
+                    }
+                }
+            }
+            Rule { }
+            Row {
+                title: Lang.t("Mã qua email", "Codes by mail");
+                subtitle: State.has-mail-code ? Lang.t("Đang bật, gửi tới " + State.mail, "On, sent to " + State.mail)
+                    : !State.can-mail ? Lang.t("Máy chủ chưa bật gửi mail.", "This server sends no mail.")
+                    : State.mail == "" ? Lang.t("Cần thêm email ở mục Tài khoản trước.", "Add a mail address under Account first.")
+                    : Lang.t("Tiện, nhưng yếu hơn app xác thực và passkey.", "Handy, but weaker than an app or a passkey.");
+                if State.has-mail-code || (State.can-mail && State.mail != ""): MaterialButton {
+                    text: State.has-mail-code ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                    accessible-label: self.text + " " + Lang.t("mã qua email", "codes by mail");
+                    clicked => { root.change(State.has-mail-code ? StepChange.remove-mail : StepChange.add-mail); }
+                }
+            }
+            if State.has-totp || State.has-mail-code || State.step-passkeys.length > 0: VerticalLayout {
+                Rule { }
+                Row {
+                    title: Lang.t("Mã dự phòng", "Backup codes");
+                    subtitle: Lang.t("Còn " + State.backup-left + " mã. Dùng khi mất điện thoại, mỗi mã một lần.", State.backup-left + " left. For when you lose your phone. Each works once.");
+                    MaterialButton { text: Lang.t("Tạo mã mới", "Make new ones"); clicked => { root.change(StepChange.new-codes); } }
+                }
             }
         }
         Card {
@@ -544,7 +685,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.mail-open && !State.has-passkey && State.error != "": NoticeStrip {
+    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.mail-open && State.changing == StepChange.none && !State.has-passkey && State.error != "": NoticeStrip {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - Theme.sp-4;
         width: min(440px, parent.width - 32px);
@@ -556,6 +697,7 @@ export component AppWindow inherits Window {
     if State.form-open: Form { }
     if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
     if State.mail-open: MailAddress { }
+    if State.changing != StepChange.none: StepDialog { }
     if root.pairing: PairBrowser { closed => { root.pairing = false; } }
     if root.has-code: Once {
         title: Lang.t("Dán mã này vào extension", "Paste this code into the extension");
@@ -571,6 +713,13 @@ export component AppWindow inherits Window {
         value: State.recovery;
         close: Lang.t("Tôi đã ghi lại", "I wrote it down");
         closed => { State.recovery = ""; }
+    }
+    if State.backup-codes != "" && State.recovery == "": Once {
+        title: Lang.t("Cất mã dự phòng", "Store your backup codes");
+        body: Lang.t("Dùng khi không có điện thoại hay passkey. Mỗi mã dùng một lần. Mã chỉ hiện lần này.", "For when you have neither your phone nor your passkey. Each works once. They are shown only now.");
+        value: State.backup-codes;
+        close: Lang.t("Tôi đã cất mã", "I stored them");
+        closed => { State.backup-codes = ""; }
     }
     if State.ticket != "": Once {
         title: Lang.t(State.ticket-agent + " đã sẵn sàng", State.ticket-agent + " is ready");

@@ -94,7 +94,7 @@ pub fn open(home: &Home, password: &str) -> Result<Session> {
     match Session::login(&address(home)?, &name, password, &device_name()) {
         // The name is right, so it can only be the password.
         Err(error) if error.is_logged_out() => Err(ClientError::WrongPassword.into()),
-        other => Ok(other?),
+        other => Ok(other?.done()?),
     }
 }
 
@@ -109,7 +109,7 @@ pub fn recover(home: &Home, code: &str, password: &str) -> Result<(Session, Code
         Err(ClientError::WrongCode) => Err(WRONG.into()),
         other => {
             let (session, code) = other?;
-            Ok((session?, code))
+            Ok((session?.done()?, code))
         }
     }
 }

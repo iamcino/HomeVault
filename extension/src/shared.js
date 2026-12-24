@@ -77,6 +77,10 @@ globalThis.homeVault = (() => {
       "this is not a one-time code setup": "badTotp",
       "this server is not set up to send mail": "noMail",
       "the code is not valid or has expired": "badMailCode",
+      "the code is wrong or was used already": "usedCode",
+      "this login took too long, start again": "tooLate",
+      "a code was sent a moment ago": "sentAlready",
+      "this passkey cannot be used here": "badPasskey",
       "too many attempts, try again later": "tooMany",
       "give the item a name": "noName",
       "give the agent a name": "noName",
@@ -87,5 +91,46 @@ globalThis.homeVault = (() => {
     return states[state] ? text(states[state]) : "";
   }
 
-  return { text, make, icon, logo, ask, trouble };
+  // --- passkeys for logging in to the server --------------------------------------
+
+  const toText = (from) =>
+    btoa(String.fromCharCode(...new Uint8Array(from))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const toBytes = (words) =>
+    Uint8Array.from(atob(words.replace(/-/g, "+").replace(/_/g, "/")), (one) => one.charCodeAt(0));
+  const keysOf = (all) => all.map(({ id }) => ({ type: "public-key", id: toBytes(id) }));
+
+  /** Browsers let an extension use the passkeys of sites that it may read. */
+  const passkeys = {
+    async make({ site, user, name, known }) {
+      const { id, response } = await navigator.credentials.create({
+        publicKey: {
+          challenge: crypto.getRandomValues(new Uint8Array(32)),
+          rp: { id: site, name: "Home Vault" },
+          user: { id: toBytes(user), name, displayName: name },
+          pubKeyCredParams: [-7, -257].map((alg) => ({ type: "public-key", alg })),
+          excludeCredentials: keysOf(known),
+          authenticatorSelection: { residentKey: "discouraged", userVerification: "preferred" },
+        },
+      });
+      return { id, rp_id: site, key: toText(response.getPublicKey()) };
+    },
+    async use({ challenge, passkeys: known }) {
+      const { id, response } = await navigator.credentials.get({
+        publicKey: {
+          challenge: toBytes(challenge),
+          rpId: known[0].rp_id,
+          allowCredentials: keysOf(known),
+          userVerification: "preferred",
+        },
+      });
+      return {
+        id,
+        client_data: toText(response.clientDataJSON),
+        authenticator_data: toText(response.authenticatorData),
+        signature: toText(response.signature),
+      };
+    },
+  };
+
+  return { text, make, icon, logo, ask, trouble, passkeys };
 })();

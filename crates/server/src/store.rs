@@ -9,9 +9,9 @@ use uuid::Uuid;
 use vault_api::*;
 use vault_core::{keys::KdfSettings, share::PublicKey};
 
-use crate::{Error, Result};
+use crate::{second, Error, Result};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
 CREATE TABLE accounts (
@@ -163,16 +163,20 @@ impl Store {
         match tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
             0 => {
                 tx.execute_batch(SCHEMA)?;
+                tx.execute_batch(second::TABLES)?;
                 tx.execute(
                     "INSERT INTO meta VALUES ('secret', ?1)",
                     [random::<32>()?.as_slice()],
                 )?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            1 => {
-                tx.execute_batch(
-                    "ALTER TABLE shares ADD COLUMN browser INTEGER NOT NULL DEFAULT 0",
-                )?;
+            from @ 1..SCHEMA_VERSION => {
+                if from < 2 {
+                    tx.execute_batch(
+                        "ALTER TABLE shares ADD COLUMN browser INTEGER NOT NULL DEFAULT 0",
+                    )?;
+                }
+                tx.execute_batch(second::TABLES)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -186,7 +190,7 @@ impl Store {
         Ok(Self { db: Mutex::new(db) })
     }
 
-    fn write<T>(&self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+    pub(crate) fn write<T>(&self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let out = work(&tx)?;
@@ -194,7 +198,7 @@ impl Store {
         Ok(out)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         // A panic rolls its transaction back, so the connection stays usable.
         self.db.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -392,7 +396,8 @@ impl Store {
         Ok(kdf)
     }
 
-    pub fn login(&self, login: &Login, now: i64) -> Result<LoggedIn> {
+    /// `mail_on` says whether a code can be mailed for the second step.
+    pub fn login(&self, login: &Login, mail_on: bool, now: i64) -> Result<LoginAnswer> {
         let given = login_hash(&login.login_key)?;
         self.write(|tx| {
             let (account, vault_key, identity) = tx
@@ -404,14 +409,17 @@ impl Store {
                 )
                 .optional()?
                 .ok_or(Error::Unauthorized)?;
+            if let Some(step) = second::start(tx, account, &login.device_name, mail_on, now)? {
+                return Ok(LoginAnswer::More(step));
+            }
             log(tx, account, "login", None, now)?;
             let Token { token } = add_device(tx, account, &login.device_name, now)?;
-            Ok(LoggedIn {
+            Ok(LoginAnswer::Done(LoggedIn {
                 account,
                 token,
                 vault_key,
                 identity,
-            })
+            }))
         })
     }
 
@@ -437,6 +445,7 @@ impl Store {
                 "DELETE FROM devices WHERE account = ?1 AND id != ?2",
                 params![caller.account, caller.device],
             )?;
+            tx.execute("DELETE FROM logins WHERE account = ?1", [caller.account])?;
             log(tx, caller.account, "change_password", None, now)
         })
     }
@@ -561,6 +570,7 @@ impl Store {
             )?;
             tx.execute("DELETE FROM mail_codes WHERE account = ?1", [account])?;
             tx.execute("DELETE FROM devices WHERE account = ?1", [account])?;
+            tx.execute("DELETE FROM logins WHERE account = ?1", [account])?;
             log(tx, account, "reset_password", None, now)?;
             Ok(account)
         })
@@ -1119,14 +1129,9 @@ fn bump_shared(tx: &Transaction, member: Uuid) -> Result<()> {
     Ok(())
 }
 
-fn add_device(tx: &Transaction, account: Uuid, name: &str, now: i64) -> Result<Token> {
+pub(crate) fn add_device(tx: &Transaction, account: Uuid, name: &str, now: i64) -> Result<Token> {
     let token = secret_text()?;
-    let name: String = name
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_NAME)
-        .collect();
+    let name = short_text(name);
     tx.execute(
         "INSERT INTO devices VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
         params![
@@ -1140,7 +1145,7 @@ fn add_device(tx: &Transaction, account: Uuid, name: &str, now: i64) -> Result<T
     Ok(Token { token })
 }
 
-fn log(
+pub(crate) fn log(
     tx: &Transaction,
     account: Uuid,
     action: &str,
@@ -1168,7 +1173,7 @@ fn stored_item(r: &Row) -> rusqlite::Result<StoredItem> {
     })
 }
 
-fn blob(r: &Row, column: usize) -> rusqlite::Result<Blob> {
+pub(crate) fn blob(r: &Row, column: usize) -> rusqlite::Result<Blob> {
     r.get(column).map(Blob)
 }
 
@@ -1203,6 +1208,12 @@ fn number(n: u64) -> Result<i64> {
 }
 
 /// No `@`, so that a name can never pass for someone's email address.
+/// For what people call their devices and keys.
+pub(crate) fn short_text(name: &str) -> String {
+    let shown = name.trim().chars().filter(|c| !c.is_control());
+    shown.take(MAX_NAME).collect()
+}
+
 fn clean_name(name: &str) -> Result<String> {
     let name = name.trim().to_lowercase();
     let bad = |c: char| c.is_control() || c == '@';
@@ -1224,7 +1235,7 @@ fn clean_email(email: &str) -> Result<String> {
 
 /// A plain hash is enough: the login key already went through Argon2id, so
 /// guessing passwords from it costs just as much per guess.
-fn login_hash(key: &Blob) -> Result<[u8; 32]> {
+pub(crate) fn login_hash(key: &Blob) -> Result<[u8; 32]> {
     proof_hash(b"login", key)
 }
 
@@ -1235,7 +1246,7 @@ fn proof_hash(purpose: &[u8], proof: &Blob) -> Result<[u8; 32]> {
     Ok(hash(purpose, &proof.0))
 }
 
-fn hash(purpose: &[u8], value: &[u8]) -> [u8; 32] {
+pub(crate) fn hash(purpose: &[u8], value: &[u8]) -> [u8; 32] {
     Sha256::new()
         .chain_update(purpose)
         .chain_update([0])
@@ -1244,13 +1255,13 @@ fn hash(purpose: &[u8], value: &[u8]) -> [u8; 32] {
         .into()
 }
 
-fn random<const N: usize>() -> Result<[u8; N]> {
+pub(crate) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| Error::Random)?;
     Ok(bytes)
 }
 
-fn secret_text() -> Result<String> {
+pub(crate) fn secret_text() -> Result<String> {
     Ok(data_encoding::BASE64URL_NOPAD.encode(&random::<32>()?))
 }
 

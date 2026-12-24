@@ -88,6 +88,122 @@ pub struct LoggedIn {
     pub identity: Blob,
 }
 
+/// What a right password gives. With a second step, that comes first.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LoginAnswer {
+    Done(LoggedIn),
+    More(SecondStep),
+}
+
+/// A login that waits for one of these.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SecondStep {
+    pub ticket: String,
+    /// What a passkey has to sign.
+    pub challenge: String,
+    pub totp: bool,
+    /// Some backup codes are left.
+    pub backup: bool,
+    /// A hint at the address where a code can go.
+    pub mail: Option<String>,
+    pub passkeys: Vec<PasskeyId>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PasskeyId {
+    pub id: String,
+    /// The domain it was made for.
+    pub rp_id: String,
+}
+
+/// Asks for a mail with a code for this login.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoginMail {
+    pub ticket: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FinishLogin {
+    pub ticket: String,
+    pub proof: Proof,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "way", rename_all = "snake_case")]
+pub enum Proof {
+    Totp { code: String },
+    Backup { code: String },
+    Mail { code: String },
+    Passkey(Assertion),
+}
+
+/// What a passkey signed. All of it is Base64url, as in the JSON of WebAuthn.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Assertion {
+    pub id: String,
+    pub client_data: String,
+    pub authenticator_data: String,
+    pub signature: String,
+}
+
+/// What an account asks for besides the password.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondSettings {
+    pub totp: bool,
+    pub mail: bool,
+    pub passkeys: Vec<PasskeyInfo>,
+    pub backup_left: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyInfo {
+    pub id: String,
+    pub name: String,
+    pub created: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChangeSecond {
+    pub login_key: Blob,
+    pub change: Change,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum Change {
+    /// With a code from it, to show that the other app has it too.
+    SetTotp {
+        secret: String,
+        code: String,
+    },
+    RemoveTotp,
+    SetMail {
+        on: bool,
+    },
+    AddPasskey(NewPasskey),
+    RemovePasskey {
+        id: String,
+    },
+    /// The old ones stop working.
+    NewBackupCodes,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewPasskey {
+    pub id: String,
+    pub name: String,
+    pub rp_id: String,
+    /// The public half in SPKI form, as Base64url.
+    pub key: String,
+}
+
+/// Empty when the ones from before still work.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct BackupCodes {
+    pub codes: Vec<String>,
+}
+
 /// Also logs every other device out.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChangePassword {

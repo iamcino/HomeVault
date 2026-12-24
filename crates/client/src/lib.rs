@@ -6,6 +6,7 @@ mod edit;
 mod http;
 pub mod manage;
 mod person;
+pub mod second;
 pub mod site;
 mod transport;
 

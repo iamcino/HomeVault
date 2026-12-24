@@ -527,5 +527,126 @@
   },
   "tooMany": {
     "message": "Thử quá nhiều lần. Hãy đợi vài phút."
+  },
+  "accountPage": {
+    "message": "Tài khoản"
+  },
+  "twoStep": {
+    "message": "Xác thực hai bước"
+  },
+  "twoStepHint": {
+    "message": "Thiết bị mới cần thêm một bước sau mật khẩu chính. Mở khóa trên máy này vẫn như cũ."
+  },
+  "authenticator": {
+    "message": "App xác thực"
+  },
+  "totpHint": {
+    "message": "Hỏi mã 6 số từ app trên điện thoại"
+  },
+  "totpSteps": {
+    "message": "Quét mã bằng app xác thực trên điện thoại. Đừng chỉ lưu trong Home Vault, vì cần mã này để vào Home Vault."
+  },
+  "qrCode": {
+    "message": "Mã QR"
+  },
+  "sixDigits": {
+    "message": "Mã 6 số"
+  },
+  "isOn": {
+    "message": "Đang bật"
+  },
+  "turnOn": {
+    "message": "Bật"
+  },
+  "turnOff": {
+    "message": "Tắt"
+  },
+  "add": {
+    "message": "Thêm"
+  },
+  "mailWay": {
+    "message": "Mã qua email"
+  },
+  "mailWayHint": {
+    "message": "Tiện, nhưng yếu hơn app xác thực và passkey"
+  },
+  "mailFirst": {
+    "message": "Cần server gửi được mail và tài khoản có email"
+  },
+  "mailTo": {
+    "message": "Mã sẽ gửi tới $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "passkeyHint": {
+    "message": "Khóa bảo mật, điện thoại hoặc Windows Hello"
+  },
+  "passkeyNeeds": {
+    "message": "Cần server có tên miền và HTTPS"
+  },
+  "addPasskey": {
+    "message": "Thêm passkey"
+  },
+  "passkeyName": {
+    "message": "Tên để dễ nhận ra"
+  },
+  "noPasskey": {
+    "message": "Chưa dùng được passkey. Hãy thử lại hoặc chọn cách khác."
+  },
+  "badPasskey": {
+    "message": "Không dùng được passkey này ở đây"
+  },
+  "backupCodes": {
+    "message": "Mã dự phòng"
+  },
+  "backupCode": {
+    "message": "Mã dự phòng"
+  },
+  "backupLeft": {
+    "message": "Còn $WHAT$ mã. Mỗi mã dùng một lần",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "backupHint": {
+    "message": "Dùng khi không có điện thoại hay passkey. Mỗi mã dùng một lần. Mã chỉ hiện lần này."
+  },
+  "newCodes": {
+    "message": "Tạo mã mới"
+  },
+  "oldCodesStop": {
+    "message": "Các mã cũ sẽ không dùng được nữa."
+  },
+  "confirmHint": {
+    "message": "Nhập mật khẩu chính để xác nhận."
+  },
+  "secondTitle": {
+    "message": "Xác nhận là bạn"
+  },
+  "totpAsk": {
+    "message": "Nhập mã 6 số trong app xác thực."
+  },
+  "backupAsk": {
+    "message": "Nhập một mã dự phòng chưa dùng."
+  },
+  "passkeyAsk": {
+    "message": "Tài khoản này đăng nhập bằng passkey."
+  },
+  "useOne": {
+    "message": "Dùng passkey"
+  },
+  "usedCode": {
+    "message": "Mã không đúng hoặc đã dùng rồi"
+  },
+  "tooLate": {
+    "message": "Lần đăng nhập này đã quá lâu. Hãy đăng nhập lại."
+  },
+  "sentAlready": {
+    "message": "Mã vừa được gửi. Hãy đợi một phút rồi thử lại."
   }
 }

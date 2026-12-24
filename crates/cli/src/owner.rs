@@ -5,8 +5,8 @@ use std::{collections::HashMap, path::Path, time::Duration};
 
 use clap::{Args, Subcommand};
 use uuid::Uuid;
-use vault_api::Use;
-use vault_client::{Agent, Entry, Lasts, Session, Vault};
+use vault_api::{Proof, Use};
+use vault_client::{second::LoginStep, Agent, Entry, Lasts, Session, Vault};
 use vault_core::{
     code::Code,
     generator,
@@ -18,7 +18,7 @@ use crate::{
     approve::{self, Reply},
     connect::{self, App, Folders},
     device_name, here,
-    home::{Home, SavedPlan},
+    home::{shown, Home, SavedPlan},
     now,
     prompt::{duration, plain, Prompt},
     reference::{names, pick, Field, Reference},
@@ -198,7 +198,8 @@ impl Owner {
         let (session, code) = Session::recover(&server, &reset, &code, &password, &device_name())?;
         println!("The master password is changed.");
         show_recovery(&code);
-        self.home.save_session(&session?)
+        let session = self.second_step(session?)?;
+        self.home.save_session(&session)
     }
 
     pub fn backup(&mut self, to: &Path) -> Result<()> {
@@ -212,7 +213,7 @@ impl Owner {
         let kept = here::restore(&self.home, from)?;
         println!("The vault is back. Open it with: hv login --here");
         if let Some(kept) = kept {
-            println!("The one that was here before is in {}.", kept.display());
+            println!("The one that was here before is in {}.", shown(&kept));
         }
         Ok(())
     }
@@ -221,11 +222,41 @@ impl Owner {
         let password = self.prompt.secret("Master password")?;
         let session = match args.here {
             true => here::open(&self.home, &password)?,
-            false => Session::login(&args.server, &args.name, &password, &device_name())?,
+            false => {
+                let step = Session::login(&args.server, &args.name, &password, &device_name())?;
+                self.second_step(step)?
+            }
         };
         self.home.save_session(&session)?;
         println!("Logged in as {}.", session.name);
         Ok(())
+    }
+
+    fn second_step(&self, step: LoginStep) -> Result<Session> {
+        let half = match step {
+            LoginStep::Done(session) => return Ok(session),
+            LoginStep::More(half) => half,
+        };
+        let step = &half.step;
+        // A passkey takes a browser, so there is another way for this.
+        let label = match (&step.mail, step.totp) {
+            (Some(mail), false) => {
+                half.send_mail()?;
+                eprintln!("A code was sent to {mail}.");
+                "Code from the mail, or a backup code"
+            }
+            (_, true) => "Code from your authenticator app, or a backup code",
+            (None, false) if step.backup => "Backup code",
+            (None, false) => return Err("this account logs in with a passkey. Use the app".into()),
+        };
+        let code = self.prompt.secret(label)?.to_string();
+        let short = code.chars().filter(char::is_ascii_digit).count() == 6
+            && !code.chars().any(|c| c.is_ascii_alphabetic());
+        Ok(half.finish(match short {
+            true if step.totp => Proof::Totp { code },
+            true => Proof::Mail { code },
+            false => Proof::Backup { code },
+        })?)
     }
 
     pub fn logout(&mut self) -> Result<()> {

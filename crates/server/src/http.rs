@@ -44,6 +44,18 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/register", post(register))
         .route("/api/login/start", post(login_start))
         .route("/api/login", post(login))
+        .route("/api/login/mail", post(login_mail))
+        .route("/api/login/second", post(finish_login))
+        .route("/api/second", get(second).post(change_second))
+        .route("/passkey", get(|| page("text/html", PASSKEY_PAGE)))
+        .route(
+            "/passkey.js",
+            get(|| page("text/javascript", include_str!("passkey.js"))),
+        )
+        .route(
+            "/passkey.css",
+            get(|| page("text/css", include_str!("passkey.css"))),
+        )
         .route("/api/password", put(change_password))
         .route("/api/recovery", put(change_recovery))
         .route("/api/reset/start", post(start_reset))
@@ -185,17 +197,87 @@ async fn login(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(login): Json<Login>,
-) -> Answer<LoggedIn> {
+) -> Answer<LoginAnswer> {
     let from = address(&app, peer, &headers);
     let name = login.name.trim().to_lowercase();
     if !app.limit.attempt(&name, from, now()) {
         return Err(Error::TooManyAttempts);
     }
     let device = login.device_name.clone();
-    let done = run(&app, move |s| s.login(&login, now())).await?;
-    app.limit.succeeded(&name, from);
-    notify(&app, done.account, Letter::NewLogin { device, from }).await;
+    let mail_on = app.mail.is_on();
+    let answer = run(&app, move |s| s.login(&login, mail_on, now())).await?;
+    if let LoginAnswer::Done(done) = &answer {
+        app.limit.succeeded(&name, from);
+        notify(&app, done.account, Letter::NewLogin { device, from }).await;
+    }
+    Ok(Json(answer))
+}
+
+async fn login_mail(State(app): Shared, Json(login): Json<LoginMail>) -> Result<StatusCode> {
+    mail_on(&app)?;
+    let (to, code) = run(&app, move |s| s.login_mail(&login.ticket, now())).await?;
+    app.mail.send(to, Letter::LoginCode { code });
+    Ok(DONE)
+}
+
+async fn finish_login(
+    State(app): Shared,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(finish): Json<FinishLogin>,
+) -> Answer<LoggedIn> {
+    let from = address(&app, peer, &headers);
+    let ticket = finish.ticket.clone();
+    let account = run(&app, move |s| s.login_of(&ticket, now())).await?;
+    if !app.limit.attempt_code(account, now()) {
+        return Err(Error::TooManyAttempts);
+    }
+    let (done, device) = run(&app, move |s| s.finish_login(&finish, now())).await?;
+    app.limit.code_was_right(account);
+    notify(&app, account, Letter::NewLogin { device, from }).await;
     Ok(Json(done))
+}
+
+async fn second(State(app): Shared, Auth(caller): Auth) -> Answer<SecondSettings> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.second(caller)).await.map(Json)
+}
+
+async fn change_second(
+    State(app): Shared,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Auth(caller): Auth,
+    Json(new): Json<ChangeSecond>,
+) -> Answer<BackupCodes> {
+    let caller = caller.person()?;
+    if matches!(new.change, Change::SetMail { on: true }) {
+        mail_on(&app)?;
+    }
+    let from = address(&app, peer, &headers);
+    let name = caller.account.to_string();
+    if !app.limit.attempt(&name, from, now()) {
+        return Err(Error::TooManyAttempts);
+    }
+    let codes = run(&app, move |s| s.change_second(caller, &new, now())).await?;
+    app.limit.succeeded(&name, from);
+    notify(&app, caller.account, Letter::SecondChanged).await;
+    Ok(Json(codes))
+}
+
+const PASSKEY_PAGE: &str = include_str!("passkey.html");
+
+/// The one page of this server, for passkeys in the desktop app.
+async fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
+    let rules = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; \
+                 form-action 'none'; frame-ancestors 'none'";
+    let headers = [
+        (header::CONTENT_TYPE, kind),
+        (header::CONTENT_SECURITY_POLICY, rules),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    (headers, body)
 }
 
 async fn change_password(

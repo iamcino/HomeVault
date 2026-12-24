@@ -61,6 +61,20 @@ Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, k�
 
 Quên mật khẩu chính của tài khoản trên máy chủ thì chọn "Quên mật khẩu" trong app hoặc extension. Cần hai mã: mã đặt lại gửi tới email của tài khoản, và mã khôi phục đã ghi lại khi tạo tài khoản. Nhập email trước trong Cài đặt của app, hoặc trong trang kho của extension. Máy chủ không gửi mail thì người giữ máy chủ tạo mã đặt lại bằng `vault-server reset TÊN`. Không có màn hình thì dùng `hv recover --server ĐỊA_CHỈ`.
 
+### Xác thực hai bước
+
+Với tài khoản trên máy chủ, thiết bị mới có thể phải qua thêm một bước sau mật khẩu chính. Mở khóa trên thiết bị đã đăng nhập vẫn như cũ. Bật trong Cài đặt của app, hoặc trang Tài khoản của extension, một hay nhiều cách:
+
+- **App xác thực:** mã 6 số đổi mỗi 30 giây.
+- **Passkey:** khóa bảo mật, điện thoại hoặc Windows Hello. Máy chủ cần có tên miền và HTTPS, địa chỉ IP không dùng được. Extension cần Chrome 122 hoặc Firefox 150 trở lên.
+- **Mã qua email:** máy chủ cần gửi được mail và tài khoản đã có email. Tiện, nhưng yếu hơn hai cách trên.
+
+Khi bật cách đầu tiên, bạn nhận 10 mã dự phòng, mỗi mã dùng một lần. Chúng thay cho bước thứ hai, không thay cho mật khẩu chính hay mã khôi phục. Mất hết thì người giữ máy chủ chạy `vault-server no-second-step TÊN`.
+
+`hv login` hỏi mã của app xác thực, mã qua email hoặc mã dự phòng, và chưa dùng được passkey.
+
+Bước thứ hai chặn người biết mật khẩu chính đăng nhập từ máy khác. Nó không mã hóa kho, và ai chiếm được máy chủ thì bỏ qua được nó, nên mật khẩu chính vẫn phải mạnh.
+
 Cài đặt > "Giao diện" có bốn chất liệu: sứ, kính, giấy và mực, mỗi loại có bản sáng và tối.
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.

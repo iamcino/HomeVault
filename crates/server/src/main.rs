@@ -13,6 +13,9 @@ Home Vault server
   vault-server invite     print a code for one new account
   vault-server reset NAME print a code for resetting that person's password.
                           They also need their recovery code.
+  vault-server no-second-step NAME
+                          turn off two-step login for a person who lost the
+                          phone and the backup codes
   vault-server backup F   write a copy of the database to the new file F
 
 Settings, as environment variables:
@@ -57,6 +60,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", open()?.reset_code(name, http::now())?);
             Ok(())
         }
+        ["no-second-step", name] => Ok(open()?.remove_second(name, http::now())?),
         ["backup", to] => Ok(open()?.backup(to.as_ref())?),
         ["help" | "--help" | "-h"] => {
             print!("{HELP}");

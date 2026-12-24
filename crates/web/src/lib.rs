@@ -4,7 +4,12 @@
 
 use serde::Serialize;
 use vault_api::Changes;
-use vault_client::{manage, site::Call, Entry, Error, Result, Session, Vault};
+use vault_client::{
+    manage,
+    second::{passkey_site, HalfLogin, LoginStep, TotpSetup},
+    site::Call,
+    Entry, Error, Result, Session, Vault,
+};
 use vault_core::code::Code;
 use wasm_bindgen::prelude::*;
 
@@ -13,6 +18,8 @@ use wasm_bindgen::prelude::*;
 pub struct Keeper {
     session: Option<Session>,
     open: Option<Open>,
+    /// A login that waits for its second step, until `waiting` hands it out.
+    half: Option<HalfLogin>,
 }
 
 struct Open {
@@ -115,8 +122,70 @@ impl Keeper {
         password: &str,
         device: &str,
     ) -> std::result::Result<(), JsError> {
-        let session = Session::login(server, name, password, device).map_err(trouble)?;
+        let step = Session::login(server, name, password, device).map_err(trouble)?;
+        self.log_in(step, password).map_err(trouble)
+    }
+
+    /// What the login still waits for, when the password alone was not enough.
+    /// The page that asks for it keeps this and the password, because a browser
+    /// can put all else to rest while someone looks for their code.
+    pub fn waiting(&mut self) -> std::result::Result<Option<String>, JsError> {
+        let Some(mut half) = self.half.take() else {
+            return Ok(None);
+        };
+        let site = passkey_site(half.server());
+        let keys = &mut half.step.passkeys;
+        keys.retain(|key| Some(&key.rp_id) == site.as_ref());
+        Ok(Some(text(&half).map_err(trouble)?))
+    }
+
+    pub fn send_login_code(&self, half: &str) -> std::result::Result<(), JsError> {
+        let half: HalfLogin = read(half).map_err(trouble)?;
+        half.send_mail().map_err(trouble)
+    }
+
+    /// `proof` is a `vault_api::Proof`.
+    pub fn finish_login(
+        &mut self,
+        half: &str,
+        password: &str,
+        proof: &str,
+    ) -> std::result::Result<(), JsError> {
+        let half: HalfLogin = read(half).map_err(trouble)?;
+        let session = half
+            .finish(read(proof).map_err(trouble)?)
+            .map_err(trouble)?;
         self.open(session, password).map_err(trouble)
+    }
+
+    /// Two-step login as the server has it, and the domain for its passkeys.
+    pub fn second(&self) -> std::result::Result<String, JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        let second = session.second().map_err(trouble)?;
+        let site = passkey_site(&session.server);
+        let user = data_encoding::BASE64URL_NOPAD.encode(session.account.as_bytes());
+        let all = serde_json::json!({ "second": second, "site": site, "user": user, "name": session.name });
+        text(&all).map_err(trouble)
+    }
+
+    /// `change` is a `vault_api::Change`. Gives new backup codes, if any.
+    pub fn change_second(
+        &self,
+        password: &str,
+        change: &str,
+    ) -> std::result::Result<String, JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        let change = read(change).map_err(trouble)?;
+        let codes = session.change_second(password, change).map_err(trouble)?;
+        text(&codes).map_err(trouble)
+    }
+
+    /// A secret for an authenticator app, with its QR code row by row.
+    pub fn new_totp(&self) -> std::result::Result<String, JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        let setup = TotpSetup::new(&session.name).map_err(trouble)?;
+        let qr = setup.qr().map_err(trouble)?;
+        text(&serde_json::json!({ "secret": setup.secret, "qr": qr })).map_err(trouble)
     }
 
     /// Has a reset code mailed to the person, if the account has an address.
@@ -141,7 +210,7 @@ impl Keeper {
         self.open = None;
         self.session = None;
         // The code has to be seen whatever happens here.
-        let _ = session.and_then(|session| self.open(session, password));
+        let _ = session.and_then(|step| self.log_in(step, password));
         Ok(code.to_text().to_string())
     }
 
@@ -244,6 +313,17 @@ impl Keeper {
 }
 
 impl Keeper {
+    fn log_in(&mut self, step: LoginStep, password: &str) -> Result<()> {
+        self.half = None;
+        match step {
+            LoginStep::Done(session) => self.open(session, password),
+            LoginStep::More(half) => {
+                self.half = Some(half);
+                Ok(())
+            }
+        }
+    }
+
     fn open(&mut self, session: Session, password: &str) -> Result<()> {
         let vault = session.unlock(password)?;
         self.session = Some(session);
