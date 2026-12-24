@@ -1083,13 +1083,14 @@ fn mail_code(
 fn reset_vault(db: &Connection, open: &ResetOpen, now: i64) -> Result<ResetVault> {
     let proof = proof_hash(b"recovery", &open.recovery_proof)?;
     db.query_row(
-        "SELECT a.id, a.recovery_vault_key FROM mail_codes c JOIN accounts a ON a.id = c.account
+        "SELECT a.id, a.recovery_vault_key, a.name FROM mail_codes c JOIN accounts a ON a.id = c.account
          WHERE c.code_hash = ?1 AND c.email IS NULL AND c.expires > ?2 AND a.recovery_hash = ?3",
         params![hash(b"mail", open.mail_code.trim().as_bytes()), now, proof],
         |r| {
             Ok(ResetVault {
                 account: r.get(0)?,
                 vault_key: blob(r, 1)?,
+                name: r.get(2)?,
             })
         },
     )

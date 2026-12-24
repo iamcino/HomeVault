@@ -240,6 +240,11 @@ const fromOwnWindows = {
     return { state: "open" };
   },
   register: async ({ values }) => server.register({ ...values, device: await deviceName() }),
+  "ask-reset": async ({ values }) => {
+    await server.askReset(values);
+    return {};
+  },
+  recover: async ({ values }) => server.recover({ ...values, device: await deviceName() }),
   unlock: async ({ password }) => {
     await server.unlock(password);
     return { state: "open" };

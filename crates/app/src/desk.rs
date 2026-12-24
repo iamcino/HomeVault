@@ -14,7 +14,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
-use vault_api::{GivenShare, Use};
+use vault_api::{GivenShare, MailSettings, Use};
 use vault_cli::{
     approve::{self, Reply},
     connect::{self, App, Folders},
@@ -76,6 +76,23 @@ pub enum Cmd {
         password: String,
         again: String,
     },
+    /// Has a reset code mailed, for an account on a server.
+    AskReset {
+        server: String,
+        name: String,
+    },
+    /// Sets a new master password for that account.
+    Reset {
+        server: String,
+        reset: String,
+        code: String,
+        password: String,
+        again: String,
+    },
+    /// Has a code sent to a new mail address of the account.
+    SetMail(String),
+    /// The code from that mail.
+    ConfirmMail(String),
     /// Copies that vault into a file that the person chooses.
     Backup,
     /// Takes it from such a file.
@@ -181,6 +198,8 @@ pub enum Update {
     },
     /// The code for a new browser. Empty when it was used.
     Pairing(String),
+    /// A mail with a code is on its way.
+    Mailed,
     /// Brings the window up.
     Front,
     /// Brings it up for a question about a passkey.
@@ -216,6 +235,8 @@ pub struct View {
     /// Whether there is a vault on this computer to log in to.
     pub has_here: bool,
     pub account: String,
+    /// Not known when the vault is only on this computer.
+    pub mail: Option<MailSettings>,
     pub lock_after: u32,
     /// Where the vault can be kept in sync.
     pub clouds: Vec<CloudRow>,
@@ -427,6 +448,7 @@ struct Open {
     revealed: Vec<Field>,
     fetched: Instant,
     browsers: Browsers,
+    mail: Option<MailSettings>,
 }
 
 impl Desk {
@@ -534,6 +556,43 @@ impl Desk {
                 check_new(&password, &again)?;
                 let made = here::recover(&self.home, &code, &password)?;
                 return Ok(self.start_with(made, &password));
+            }
+            Cmd::AskReset { server, name } => {
+                Session::ask_reset(&address(&server), name.trim())?;
+                return Ok(vec![Update::Mailed]);
+            }
+            Cmd::Reset {
+                server,
+                reset,
+                code,
+                password,
+                again,
+            } => {
+                check_new(&password, &again)?;
+                let code = VaultCode::parse(&code).map_err(|_| vault_client::Error::WrongCode)?;
+                let (session, code) =
+                    Session::recover(&address(&server), &reset, &code, &password, &device_name())?;
+                return Ok(match session {
+                    Ok(session) => self.start_with((session, code), &password),
+                    Err(_) => vec![
+                        Update::Recovery(code.to_text().to_string()),
+                        Update::Failed(text(
+                            "Mật khẩu đã đổi, nhưng chưa đăng nhập được. Hãy đăng nhập lại",
+                            "The password is changed, but logging in failed. Log in again",
+                        )),
+                    ],
+                });
+            }
+            Cmd::SetMail(email) => {
+                self.opened()?.vault.set_mail(&email)?;
+                return Ok(vec![Update::Mailed]);
+            }
+            Cmd::ConfirmMail(code) => {
+                let open = self.opened()?;
+                open.vault.confirm_mail(&code)?;
+                open.mail = open.vault.mail().ok();
+                let done = Update::Done(text("Đã lưu email", "Mail address saved"));
+                return Ok(vec![self.view(), done]);
             }
             Cmd::ConnectCloud(id) => self.connect_cloud(&id)?,
             Cmd::DisconnectCloud => self.disconnect_cloud()?,
@@ -837,6 +896,11 @@ impl Desk {
     }
 
     fn open_with(&mut self, session: Session, vault: Vault) -> Result<()> {
+        // Only shown in the settings, so nothing waits for it to work.
+        let mail = match here::is_here(&session.server) {
+            true => None,
+            false => vault.mail().ok(),
+        };
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
         let mut open = Open {
@@ -851,6 +915,7 @@ impl Desk {
             revealed: Vec::new(),
             fetched: Instant::now(),
             browsers,
+            mail,
         };
         open.fetch()?;
         open.look_for_requests(&self.home)?;
@@ -988,6 +1053,7 @@ impl Desk {
         }
         if let Some(open) = &self.open {
             view.stage = Stage::Open;
+            view.mail = open.mail.clone();
             open.show(&self.home, &self.apps, &mut view);
             let browsers = open.browsers.paired.iter();
             view.browsers = browsers
@@ -1365,7 +1431,20 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "another device has a newer version",
             "Máy khác dùng bản Home Vault mới hơn. Hãy cập nhật app",
         ),
+        (
+            "the reset code or the recovery code is wrong",
+            "Mã đặt lại hoặc mã khôi phục không đúng",
+        ),
         ("the recovery code is wrong", "Mã khôi phục không đúng"),
+        (
+            "not set up to send mail",
+            "Máy chủ này chưa bật gửi mail. Hãy xin mã từ người giữ máy chủ",
+        ),
+        ("too many attempts", "Thử quá nhiều lần. Hãy đợi vài phút"),
+        (
+            "the code is not valid or has expired",
+            "Mã không đúng hoặc đã hết hạn",
+        ),
         (
             "not a Home Vault backup",
             "Tệp này không phải bản sao lưu của Home Vault, hoặc đã hỏng",

@@ -465,5 +465,67 @@
   },
   "addsCode": {
     "message": "Adds a 2FA code"
+  },
+  "forgot": {
+    "message": "Forgot the password"
+  },
+  "resetTitle": {
+    "message": "Set a new master password"
+  },
+  "resetHint": {
+    "message": "First you need a code, sent to the mail address of the account. If the server sends no mail, whoever runs it can make one."
+  },
+  "resetCodes": {
+    "message": "Type the code you got and the recovery code that you stored."
+  },
+  "mailCode": {
+    "message": "Mail me a code"
+  },
+  "haveCode": {
+    "message": "I have a code"
+  },
+  "resetCode": {
+    "message": "Reset code"
+  },
+  "newMaster": {
+    "message": "New master password"
+  },
+  "changePassword": {
+    "message": "Change password"
+  },
+  "wrongCode": {
+    "message": "The reset code or the recovery code is wrong"
+  },
+  "mail": {
+    "message": "Mail address"
+  },
+  "mailHint": {
+    "message": "The server sends a code here when you forget the password, and tells you of new logins."
+  },
+  "noMail": {
+    "message": "This server sends no mail. If you forget the password, whoever runs it can give you a code."
+  },
+  "sendCode": {
+    "message": "Send a code"
+  },
+  "mailedCode": {
+    "message": "Code from the mail"
+  },
+  "mailSent": {
+    "message": "A code is on its way to $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm": {
+    "message": "Confirm"
+  },
+  "badMailCode": {
+    "message": "The code is not right or has expired"
+  },
+  "tooMany": {
+    "message": "Too many attempts. Wait a few minutes."
   }
 }

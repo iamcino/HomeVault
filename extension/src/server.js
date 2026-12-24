@@ -150,6 +150,21 @@ export async function register({ server, invite, name, password, device }) {
   return { recovery };
 }
 
+/** Has the server mail a code for setting a new master password. */
+export const askReset = ({ server, name }) => run("ask_reset", server, name);
+
+export async function recover({ server, reset, code, password, device }) {
+  const recovery = await run("recover", server, reset, code, password, device);
+  // From here on the new code must come out, and what was here is of no use.
+  if (await run("session")) {
+    await store.remove("items");
+    await opened().catch(() => {});
+  } else {
+    await forgetHere();
+  }
+  return { recovery };
+}
+
 export async function unlock(password) {
   const session = await store.get("session");
   await run("set_session", session);

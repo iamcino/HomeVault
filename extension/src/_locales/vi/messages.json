@@ -465,5 +465,67 @@
   },
   "addsCode": {
     "message": "Thêm mã 2FA"
+  },
+  "forgot": {
+    "message": "Quên mật khẩu"
+  },
+  "resetTitle": {
+    "message": "Đặt lại mật khẩu chính"
+  },
+  "resetHint": {
+    "message": "Trước hết cần một mã gửi tới email của tài khoản. Server không gửi mail thì người giữ server cấp mã được."
+  },
+  "resetCodes": {
+    "message": "Nhập mã vừa nhận và mã khôi phục bạn đã cất."
+  },
+  "mailCode": {
+    "message": "Gửi mã tới email"
+  },
+  "haveCode": {
+    "message": "Tôi đã có mã"
+  },
+  "resetCode": {
+    "message": "Mã đặt lại"
+  },
+  "newMaster": {
+    "message": "Mật khẩu chính mới"
+  },
+  "changePassword": {
+    "message": "Đổi mật khẩu"
+  },
+  "wrongCode": {
+    "message": "Mã đặt lại hoặc mã khôi phục không đúng"
+  },
+  "mail": {
+    "message": "Email"
+  },
+  "mailHint": {
+    "message": "Server gửi mã tới đây khi bạn quên mật khẩu, và báo khi có thiết bị mới đăng nhập."
+  },
+  "noMail": {
+    "message": "Server này chưa bật gửi mail. Khi quên mật khẩu, hãy xin mã từ người giữ server."
+  },
+  "sendCode": {
+    "message": "Gửi mã"
+  },
+  "mailedCode": {
+    "message": "Mã trong email"
+  },
+  "mailSent": {
+    "message": "Đã gửi mã tới $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm": {
+    "message": "Xác nhận"
+  },
+  "badMailCode": {
+    "message": "Mã không đúng hoặc đã hết hạn"
+  },
+  "tooMany": {
+    "message": "Thử quá nhiều lần. Hãy đợi vài phút."
   }
 }

@@ -31,7 +31,7 @@ use vault_core::{
 };
 use vault_server::{
     http::{now, router, App as Server},
-    mail::Outbox,
+    mail::{Letter, Outbox},
     store::Store,
 };
 
@@ -145,6 +145,7 @@ struct App {
     folder: PathBuf,
     server: String,
     invite: String,
+    letters: tokio::sync::mpsc::Receiver<(String, Letter)>,
     _runtime: tokio::runtime::Runtime,
 }
 
@@ -159,10 +160,11 @@ impl App {
         cino_ui::render::init().unwrap();
         let store = Store::in_memory().unwrap();
         let invite = store.invite(None, now()).unwrap().code;
+        let (mail, letters) = Outbox::new();
         let server = Arc::new(Server {
             store,
             limit: Default::default(),
-            mail: Outbox::off(),
+            mail,
             behind_proxy: false,
         });
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -207,6 +209,7 @@ impl App {
             folder,
             server: address,
             invite,
+            letters,
             _runtime: runtime,
         };
         app.settle();
@@ -903,6 +906,88 @@ fn a_person_without_a_server_keeps_the_vault_on_this_computer() {
     assert_eq!(app.state().get_error(), "");
     assert_ne!(app.state().get_recovery(), code);
     app.click("I wrote it down");
+    assert_eq!(app.state().get_items().row_count(), 1);
+}
+
+/// Of an account on a server, on a computer that is locked.
+#[test]
+fn a_forgotten_password_of_an_account_is_set_again() {
+    let mut app = App::new();
+    app.click("Use my own server");
+    app.click("Create a new account");
+    let (server, invite) = (app.server.clone(), app.invite.clone());
+    app.write("Server address", &server);
+    app.write("Invite code", &invite);
+    app.write("Account name", "cino");
+    app.write("Master password", PASSWORD);
+    app.write("Master password again", PASSWORD);
+    app.click("Create account");
+    let code = app.state().get_recovery();
+    app.click("I wrote it down");
+    app.add("GitHub", "cino", "s3cret", TOTP);
+
+    // First the server has to know where to send a code.
+    app.click("Settings");
+    app.click("Add address");
+    app.write("Email", "cino@example.com");
+    app.shot("mail");
+    app.click("Send a code");
+    let (to, Letter::ConfirmEmail { code: mailed }) = app.letters.try_recv().unwrap() else {
+        panic!("no code");
+    };
+    assert_eq!(to, "cino@example.com");
+    app.write("Code from the mail", "not the code");
+    app.click("Confirm");
+    assert!(app.state().get_error().contains("not valid"));
+    app.write("Code from the mail", &mailed);
+    app.shot("mail-code");
+    app.click("Confirm");
+    assert_eq!(app.state().get_error(), "");
+    assert!(!app.state().get_mail_open());
+    assert_eq!(app.state().get_mail(), "cino@example.com");
+    app.shot("mail-settings");
+
+    app.click("Lock");
+    app.click("Forgot the password");
+    app.shot("reset-ask");
+    app.click("Mail me a code");
+    let (_, Letter::Reset { code: reset }) = app.letters.try_recv().unwrap() else {
+        panic!("no reset code");
+    };
+    let new = "a new long password";
+    app.write("Reset code", &reset);
+    app.write("Recovery code", "ABCD");
+    app.write("New master password", new);
+    app.write("Master password again", new);
+    app.click("Change password");
+    let wrong = "The reset code or the recovery code is wrong";
+    assert_eq!(app.state().get_error(), wrong);
+    app.write("Recovery code", &code);
+    app.shot("reset");
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), "");
+    assert_ne!(app.state().get_recovery(), code);
+    app.click("I wrote it down");
+    assert_eq!(app.state().get_items().row_count(), 1);
+
+    // Logged out, people type which account it is.
+    app.click("Settings");
+    app.click("Log out");
+    app.click("Use my own server");
+    app.shot("server-login");
+    app.click("Forgot the password");
+    app.write("Server address", &server);
+    app.write("Account name", "cino");
+    app.click("I have a code");
+    app.write("Reset code", &reset);
+    app.write("Recovery code", &code);
+    app.write("New master password", PASSWORD);
+    app.write("Master password again", PASSWORD);
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), wrong);
+    app.click("Back");
+    app.write("Master password", new);
+    app.click("Log in");
     assert_eq!(app.state().get_items().row_count(), 1);
 }
 

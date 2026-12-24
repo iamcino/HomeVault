@@ -63,6 +63,21 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         password: password.into(),
         again: again.into(),
     });
+    on!(on_ask_reset, |server, name| Cmd::AskReset {
+        server: server.into(),
+        name: name.into(),
+    });
+    on!(on_reset, |server, reset, code, password, again| {
+        Cmd::Reset {
+            server: server.into(),
+            reset: reset.into(),
+            code: code.into(),
+            password: password.into(),
+            again: again.into(),
+        }
+    });
+    on!(on_set_mail, |email| Cmd::SetMail(email.into()));
+    on!(on_confirm_mail, |code| Cmd::ConfirmMail(code.into()));
     on!(on_backup, || Cmd::Backup);
     on!(on_restore, || Cmd::Restore);
     on!(on_connect_cloud, |id| Cmd::ConnectCloud(id.into()));
@@ -204,6 +219,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_ticket(ticket.into());
             }
             Update::Pairing(code) => state.set_pairing(code.into()),
+            Update::Mailed => state.set_mailed(true),
             Update::Front => {
                 BACKGROUND.store(false, Ordering::Relaxed);
                 front(ui);
@@ -216,6 +232,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
             Update::Done(text) => {
                 state.set_error("".into());
                 state.set_form_open(false);
+                state.set_mail_open(false);
                 // What was typed must not stay behind in the closed form.
                 state.set_draft(Draft::default());
                 state.set_addresses(ModelRc::default());
@@ -256,6 +273,10 @@ fn show(state: &State, view: View) {
     );
     state.set_server(view.server.into());
     state.set_account(view.account.into());
+    state.set_knows_mail(view.mail.is_some());
+    let mail = view.mail.unwrap_or_default();
+    state.set_can_mail(mail.on);
+    state.set_mail(mail.email.unwrap_or_default().into());
     state.set_lock_after(view.lock_after as i32);
     state.set_total(view.total as i32);
     set(

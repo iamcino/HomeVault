@@ -116,6 +116,7 @@ pub struct ResetOpen {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResetVault {
     pub account: Uuid,
+    pub name: String,
     /// The vault key, sealed with the recovery code.
     pub vault_key: Blob,
 }
@@ -131,6 +132,13 @@ pub struct ResetFinish {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Email {
     pub email: String,
+}
+
+/// The address of the account, and whether the server can send mail at all.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailSettings {
+    pub on: bool,
+    pub email: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

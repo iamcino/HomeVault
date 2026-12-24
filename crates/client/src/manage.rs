@@ -50,6 +50,14 @@ pub enum Call {
     RemoveAgent {
         id: Uuid,
     },
+    /// Where the server sends notices and reset codes.
+    Mail,
+    SetMail {
+        email: String,
+    },
+    ConfirmMail {
+        code: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +159,15 @@ impl Call {
             Call::MoveAgent { id } => setup(vault.move_agent(id)?),
             Call::RemoveAgent { id } => {
                 vault.remove_agent(id)?;
+                json!({})
+            }
+            Call::Mail => serde_json::to_value(vault.mail()?).map_err(|_| Error::Answer)?,
+            Call::SetMail { email } => {
+                vault.set_mail(&email)?;
+                json!({})
+            }
+            Call::ConfirmMail { code } => {
+                vault.confirm_mail(&code)?;
                 json!({})
             }
         };

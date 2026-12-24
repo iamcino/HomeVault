@@ -11,6 +11,7 @@ globalThis.homeVaultUnlock = (done) => {
     make("label", { className: "field" }, text("master"), password),
     why,
     make("div", { className: "end" }, go),
+    make("button", { type: "button", className: "link", textContent: text("forgot"), onclick: () => chrome.tabs.create({ url: "setup.html#forgot" }) }),
   );
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

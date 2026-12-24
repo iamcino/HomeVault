@@ -68,9 +68,8 @@ enum Command {
     Login(owner::Login),
     /// Log this device out
     Logout,
-    /// Set a new master password with the recovery code. Only for the vault on
-    /// this computer
-    Recover,
+    /// Set a new master password with the recovery code
+    Recover(owner::Recover),
     /// Copy the vault on this computer into one file
     Backup { file: PathBuf },
     /// Put the vault from such a file on this computer
@@ -161,7 +160,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Register(args) => owner.register(args),
         Command::Login(args) => owner.login(args),
         Command::Logout => owner.logout(),
-        Command::Recover => owner.recover(),
+        Command::Recover(args) => owner.recover(args),
         Command::Backup { file } => owner.backup(&file),
         Command::Restore { file } => owner.restore(&file),
         Command::Add(args) => owner.add(args),

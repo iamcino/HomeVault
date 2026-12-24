@@ -59,6 +59,8 @@ Trong app, bạn thêm và tìm mật khẩu, lấy mã 2FA, chọn agent nào �
 
 Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn được.
 
+Quên mật khẩu chính của tài khoản trên máy chủ thì chọn "Quên mật khẩu" trong app hoặc extension. Cần hai mã: mã đặt lại gửi tới email của tài khoản, và mã khôi phục đã ghi lại khi tạo tài khoản. Nhập email trước trong Cài đặt của app, hoặc trong trang kho của extension. Máy chủ không gửi mail thì người giữ máy chủ tạo mã đặt lại bằng `vault-server reset TÊN`. Không có màn hình thì dùng `hv recover --server ĐỊA_CHỈ`.
+
 Cài đặt > "Giao diện" có bốn chất liệu: sứ, kính, giấy và mực, mỗi loại có bản sáng và tối.
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.

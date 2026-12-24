@@ -65,6 +65,14 @@ export global State {
     // Where a vault was found that waits for its master password.
     in property <string> found;
     in property <string> account;
+    // Whether the server said what it knows about mail, whether it can send
+    // any, and the address of the account.
+    in property <bool> knows-mail;
+    in property <bool> can-mail;
+    in property <string> mail;
+    // A code is on its way. Whoever waits for it takes this back.
+    in-out property <bool> mailed;
+    in-out property <bool> mail-open;
     in-out property <int> lock-after;
     in property <int> total;
     in property <[ItemRow]> items;
@@ -115,6 +123,10 @@ export global State {
     callback create(password: string, again: string);
     callback open-here(password: string);
     callback recover(code: string, password: string, again: string);
+    callback ask-reset(server: string, name: string);
+    callback reset(server: string, reset: string, code: string, password: string, again: string);
+    callback set-mail(email: string);
+    callback confirm-mail(code: string);
     callback backup();
     callback restore();
     callback pick-material(kind: int);

@@ -1,9 +1,14 @@
 """What the tests in both browsers need: a site to log in to, and a server."""
 
+import email
+import email.header
 import http.server
 import os
 import pathlib
+import queue
+import re
 import socket
+import socketserver
 import subprocess
 import threading
 import time
@@ -44,9 +49,43 @@ def serve_site():
     return f"http://localhost:{server.server_port}"
 
 
-def serve_vault(folder):
+class Mail(socketserver.StreamRequestHandler):
+    """Just enough of a mail server to see what was sent."""
+
+    def handle(self):
+        say = lambda line: self.wfile.write(line + b"\r\n")
+        say(b"220 here")
+        while line := self.rfile.readline().strip():
+            if line.upper() == b"DATA":
+                say(b"354 go on")
+                lines = []
+                while (line := self.rfile.readline().rstrip(b"\r\n")) != b".":
+                    lines.append(line)
+                self.server.letters.put(email.message_from_bytes(b"\n".join(lines)))
+            say(b"250 ok")
+
+
+def serve_mail():
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Mail)
+    server.daemon_threads = True
+    server.letters = queue.Queue()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def code_from(letters, about):
+    """The code in the next letter with these words in its subject."""
+    while True:
+        letter = letters.get(timeout=20)
+        if about in str(email.header.make_header(email.header.decode_header(letter["Subject"]))):
+            body = letter.get_payload(decode=True).decode()
+            return next(line for line in body.splitlines() if re.fullmatch(r"[\w-]{20,}", line))
+
+
+def serve_vault(folder, mail):
     port = free_port()
     env = {**os.environ, "HOME_VAULT_DATA": f"{folder}/data", "HOME_VAULT_ADDR": f"127.0.0.1:{port}"}
+    env |= {"HOME_VAULT_SMTP": f"smtp://127.0.0.1:{mail.server_address[1]}", "HOME_VAULT_MAIL_FROM": "vault@example.com", "HOME_VAULT_MAIL_LANG": "en"}
     running = subprocess.Popen([SERVER], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
     for _ in range(100):

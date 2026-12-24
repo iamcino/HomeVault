@@ -63,6 +63,17 @@ pub struct Login {
 }
 
 #[derive(Args)]
+pub struct Recover {
+    /// For an account on a server. Without it, the vault on this computer
+    #[arg(long)]
+    server: Option<String>,
+    /// Have the server mail a reset code to this account first. Without mail,
+    /// whoever runs the server makes one with `vault-server reset NAME`
+    #[arg(long, requires = "server")]
+    name: Option<String>,
+}
+
+#[derive(Args)]
 pub struct Add {
     name: String,
     #[arg(long, default_value = "")]
@@ -167,14 +178,27 @@ impl Owner {
         Ok(())
     }
 
-    pub fn recover(&mut self) -> Result<()> {
+    pub fn recover(&mut self, args: Recover) -> Result<()> {
+        let Some(server) = args.server else {
+            let code = self.prompt.secret("Recovery code")?;
+            let password = self.prompt.new_password()?;
+            let (session, code) = here::recover(&self.home, &code, &password)?;
+            println!("The master password is changed.");
+            show_recovery(&code);
+            return self.home.save_session(&session);
+        };
+        if let Some(name) = args.name {
+            Session::ask_reset(&server, &name)?;
+            println!("If the account has a mail address, a reset code is on its way there.");
+        }
+        let reset = self.prompt.secret("Reset code")?;
         let code = self.prompt.secret("Recovery code")?;
+        let code = Code::parse(&code).map_err(|_| "the recovery code is wrong")?;
         let password = self.prompt.new_password()?;
-        let (session, code) = here::recover(&self.home, &code, &password)?;
-        self.home.save_session(&session)?;
+        let (session, code) = Session::recover(&server, &reset, &code, &password, &device_name())?;
         println!("The master password is changed.");
         show_recovery(&code);
-        Ok(())
+        self.home.save_session(&session?)
     }
 
     pub fn backup(&mut self, to: &Path) -> Result<()> {

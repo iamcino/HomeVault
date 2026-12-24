@@ -173,6 +173,49 @@ component Once inherits Veil {
     }
 }
 
+// A new mail address counts once the code sent there comes back.
+component MailAddress inherits Veil {
+    property <string> email: State.mail;
+    property <string> code;
+    property <bool> sent;
+    property <bool> mailed: State.mailed;
+    changed mailed => { if (self.mailed) { State.mailed = false; root.sent = true; } }
+    property <bool> ready: !State.busy && (root.sent ? root.code != "" : root.email != "");
+    function go-on() {
+        if (root.ready) {
+            State.busy = true;
+            State.error = "";
+            if (root.sent) {
+                State.confirm-mail(root.code);
+            } else {
+                State.mailed = false;
+                State.set-mail(root.email);
+            }
+        }
+    }
+    Sheet {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: root.sent ? Lang.t("Nhập mã trong email", "Type the code from the mail") : Lang.t("Email của tài khoản", "Mail address of the account");
+            subtitle: root.sent ? Lang.t("Đã gửi tới " + root.email, "Sent to " + root.email)
+                : Lang.t("Để nhận mã khi quên mật khẩu, và biết khi có thiết bị mới đăng nhập.", "For codes when you forget the password, and news of new logins.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if !root.sent: Labelled {
+            label: "Email";
+            Field { label: "Email"; text <=> root.email; accepted => { root.go-on(); } init => { self.focus-input(); } }
+        }
+        if root.sent: Labelled {
+            label: Lang.t("Mã trong email", "Code from the mail");
+            Field { label: Lang.t("Mã trong email", "Code from the mail"); text <=> root.code; accepted => { root.go-on(); } init => { self.focus-input(); } }
+        }
+        DialogFooter {
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.mail-open = false; } }
+            MaterialButton { text: root.sent ? Lang.t("Xác nhận", "Confirm") : Lang.t("Gửi mã", "Send a code"); primary: true; enabled: root.ready; clicked => { root.go-on(); } }
+        }
+    }
+}
+
 component PairBrowser inherits Veil {
     callback closed();
     property <string> password;
@@ -307,6 +350,14 @@ component Settings {
                 title: State.account;
                 subtitle: State.here ? Lang.t("Kho nằm trên máy này", "The vault is on this computer") : State.server;
                 MaterialButton { text: Lang.t("Đăng xuất", "Log out"); clicked => { State.logout(); } }
+            }
+            if State.knows-mail: Rule { }
+            if State.knows-mail: Row {
+                title: "Email";
+                subtitle: State.mail != "" ? State.mail
+                    : State.can-mail ? Lang.t("Chưa có. Thêm email để nhận mã khi quên mật khẩu.", "None yet. Add one to get a code when you forget the password.")
+                    : Lang.t("Máy chủ chưa bật gửi mail. Khi quên mật khẩu, hãy xin mã từ người giữ máy chủ.", "This server sends no mail. If you forget the password, whoever runs it can give you a code.");
+                if State.can-mail: MaterialButton { text: State.mail != "" ? Lang.t("Đổi email", "Change address") : Lang.t("Thêm email", "Add address"); clicked => { State.error = ""; State.mail-open = true; } }
             }
             if State.here: Rule { }
             if State.here: Row {
@@ -448,7 +499,7 @@ export component AppWindow inherits Window {
     property <length> menu-width: root.wide ? 208px : 56px;
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
-    changed open => { root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; State.form-open = false; }
+    changed open => { root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; State.form-open = false; State.mail-open = false; }
 
     keys := FocusScope {
         capture-key-pressed(event) => {
@@ -493,7 +544,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.has-passkey && State.error != "": NoticeStrip {
+    if root.open && root.page != 1 && !State.form-open && !root.pairing && !State.mail-open && !State.has-passkey && State.error != "": NoticeStrip {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - Theme.sp-4;
         width: min(440px, parent.width - 32px);
@@ -504,6 +555,7 @@ export component AppWindow inherits Window {
     }
     if State.form-open: Form { }
     if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
+    if State.mail-open: MailAddress { }
     if root.pairing: PairBrowser { closed => { root.pairing = false; } }
     if root.has-code: Once {
         title: Lang.t("Dán mã này vào extension", "Paste this code into the extension");

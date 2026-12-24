@@ -139,23 +139,36 @@ impl Session {
         })
     }
 
+    /// Has a reset code mailed to the person, if the account has an address.
+    /// The server does not say whether it does.
+    pub fn ask_reset(server: &str, name_or_email: &str) -> Result<()> {
+        let start = ResetStart {
+            name_or_email: name_or_email.into(),
+        };
+        Api::new(server, None)?.tell(Method::POST, "/api/reset/start", &start)
+    }
+
     /// Sets a new master password. Takes the recovery code, and the reset code
     /// from the mail or from whoever runs the server. Gives a new recovery code,
-    /// because the old one stops working.
+    /// because the old one stops working. It has to be shown even when logging
+    /// in with the new password failed.
     pub fn recover(
         server: &str,
-        name: &str,
         reset_code: &str,
         code: &Code,
         password: &str,
         device_name: &str,
-    ) -> Result<(Self, Code)> {
+    ) -> Result<(Result<Self>, Code)> {
         let api = Api::new(server, None)?;
         let open = ResetOpen {
             mail_code: reset_code.into(),
             recovery_proof: Blob(code.proof(Purpose::Recovery).to_vec()),
         };
-        let found: ResetVault = api.call(Method::POST, "/api/reset/open", &open)?;
+        let found = api.call(Method::POST, "/api/reset/open", &open);
+        let found: ResetVault = found.map_err(|error: Error| match error.is_logged_out() {
+            true => Error::WrongCode,
+            false => error,
+        })?;
         let account = found.account;
         let key = code.open(Purpose::Recovery, account.as_bytes(), &found.vault_key.0)?;
         let key: [u8; 32] = key.as_slice().try_into().map_err(|_| Error::Answer)?;
@@ -167,8 +180,7 @@ impl Session {
             recovery: recovery(&vault, account, &new)?,
         };
         api.tell(Method::POST, "/api/reset/finish", &finish)?;
-        let session = Self::login(server, name, password, device_name)?;
-        Ok((session, new))
+        Ok((Self::login(server, &found.name, password, device_name), new))
     }
 
     pub fn unlock(&self, password: &str) -> Result<Vault> {
@@ -223,6 +235,24 @@ impl Vault {
     /// An open vault to keep for later, instead of the master password.
     pub fn key(&self) -> &[u8; 32] {
         self.key.as_bytes()
+    }
+
+    /// Where the server sends notices and reset codes.
+    pub fn mail(&self) -> Result<MailSettings> {
+        self.api.get("/api/email")
+    }
+
+    /// Has a code sent to the new address. Nothing changes before it is given
+    /// to [`Vault::confirm_mail`].
+    pub fn set_mail(&self, email: &str) -> Result<()> {
+        let email = email.trim().into();
+        self.api.tell(Method::POST, "/api/email", &Email { email })
+    }
+
+    pub fn confirm_mail(&self, code: &str) -> Result<()> {
+        let mail_code = code.trim().into();
+        let code = MailCode { mail_code };
+        self.api.tell(Method::POST, "/api/email/confirm", &code)
     }
 
     pub fn items(&self) -> Result<Vec<Entry>> {
