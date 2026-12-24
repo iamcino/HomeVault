@@ -6,7 +6,6 @@ import { State, Offered, StepChange } from "state.slint";
 import { Rule } from "parts.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, Pick } from "touch.slint";
-import { Look } from "look.slint";
 import { AboutSlint } from "std-widgets.slint";
 
 component Leaf {
@@ -285,6 +284,7 @@ export component Settings {
             icon: Glyphs.browser;
             title: Lang.t("Trình duyệt", "Browsers");
             now: State.browsers.length == 0 ? Lang.t("Chưa ghép", "None paired") : Lang.t("Đã ghép ", "Paired: ") + State.browsers.length;
+            last: true;
             for browser in State.browsers: VerticalLayout {
                 Row {
                     title: browser.name;
@@ -299,16 +299,6 @@ export component Settings {
                     : Lang.t("Extension cũng có thể đăng nhập thẳng vào server mà không cần app.", "It can also log in to your server by itself, without this app.");
                 MaterialButton { text: Lang.t("Ghép trình duyệt", "Pair a browser"); clicked => { root.pair(); } }
             }
-        }
-        Leaf {
-            name: "look";
-            opened <=> root.opened;
-            icon: Glyphs.look;
-            title: Lang.t("Giao diện", "Appearance");
-            now: Material.kind == 4 ? Lang.t("Noel", "Christmas")
-                : Material.names[Material.kind] + (State.season ? Lang.t(" · có Noel", " · Christmas is here") : "");
-            last: true;
-            Look { }
         }
         }
         // Asked for by the licence of Slint.

@@ -11,9 +11,12 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer
 
 use vault_api::{Change, Proof};
 use vault_client::Address;
-use vault_core::item::Rule;
+use vault_core::{item::Rule, strength::Strength};
 
-use crate::desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View};
+use crate::{
+    desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View, Where},
+    paint,
+};
 
 slint::include_modules!();
 
@@ -33,6 +36,12 @@ fn front(ui: &AppWindow) {
 /// Turns what people do in the window into commands.
 pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     let state = ui.global::<State>();
+    paint::bind(&ui.global::<Town>());
+    state.on_codes_in(|text| vault_core::recovery::find(&text).len() as i32);
+    state.on_strength_of(|password| match password.is_empty() {
+        true => -1,
+        false => Strength::of(&password) as i32,
+    });
     macro_rules! on {
         ($name:ident, |$($arg:ident),*| $cmd:expr) => {{
             let send = send.clone();
@@ -131,6 +140,44 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_copy_text, |text| Cmd::CopyText(text.into()));
     on!(on_reveal, |key| Cmd::Reveal(key.into()));
     on!(on_edit, |new| Cmd::Edit { new });
+    on!(on_edit_value, |key| Cmd::EditValue(key.into()));
+    on!(on_set_value, |key, value| Cmd::SetValue {
+        key: key.into(),
+        value: value.into(),
+    });
+    on!(on_add_hidden, |name, value| Cmd::AddHidden {
+        name: name.into(),
+        value: value.into(),
+    });
+    on!(on_use_code, |at| Cmd::UseCode(at.max(0) as usize));
+    on!(on_open_site, || Cmd::OpenSite);
+    on!(on_go, |place, id| Cmd::Go(match place.as_str() {
+        "street" => Where::Street(id.parse().ok()),
+        "agent" => id.parse().map_or(Where::Everywhere, Where::Agent),
+        _ => Where::Everywhere,
+    }));
+    on!(on_add_street, |name| Cmd::AddStreet(name.into()));
+    on!(on_rename_street, |id, name| Cmd::RenameStreet {
+        id: id.into(),
+        name: name.into(),
+    });
+    on!(on_remove_street, |id| Cmd::RemoveStreet(id.into()));
+    let (window, move_to) = (ui.as_weak(), send.clone());
+    state.on_move_to(move |item, street| {
+        let Some(ui) = window.upgrade() else { return };
+        let streets = ui.global::<Town>().get_streets();
+        let street = streets.row_data(street.max(0) as usize);
+        move_to(Cmd::MoveTo {
+            item: item.into(),
+            // After the last one comes no street at all.
+            street: street.map(|one| one.id.into()).unwrap_or_default(),
+        });
+    });
+    on!(on_take_back, |agent, item| Cmd::TakeBack {
+        agent: agent.into(),
+        item: item.into(),
+    });
+    on!(on_take_all_back, |agent| Cmd::TakeAllBack(agent.into()));
     on!(on_generate, || Cmd::Generate);
     let window = ui.as_weak();
     state.on_add_address(move || {
@@ -162,6 +209,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
             totp: draft.totp.into(),
             addresses: addresses(),
             notes: draft.notes.into(),
+            own: None,
         }))
     });
     on!(on_delete, || Cmd::Delete);
@@ -205,7 +253,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
         match update {
             Update::All(view) => {
                 state.set_busy(false);
-                show(&state, *view);
+                show(&state, &ui.global::<Town>(), *view);
             }
             Update::Code(code) => show_code(&state, Some(code)),
             Update::Form(draft) => {
@@ -228,6 +276,19 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 }
                 state.set_addresses(ModelRc::new(VecModel::from(rows)));
                 state.set_form_open(true);
+            }
+            Update::Password(password) if !state.get_form_open() => {
+                state.set_editing_text(password.into());
+            }
+            Update::Value(key, value) => {
+                state.set_error("".into());
+                state.set_editing_text(value.into());
+                state.set_editing(key.into());
+            }
+            Update::Said(text) => {
+                state.set_error("".into());
+                state.set_toast(say(text).into());
+                state.set_toast_shown(true);
             }
             Update::Password(password) => {
                 let mut draft = state.get_draft();
@@ -269,6 +330,8 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_totp_secret("".into());
                 state.set_totp_qr(Image::default());
                 // What was typed must not stay behind in the closed form.
+                state.set_editing("".into());
+                state.set_editing_text("".into());
                 state.set_draft(Draft::default());
                 state.set_addresses(ModelRc::default());
                 state.set_toast(say(text).into());
@@ -323,7 +386,7 @@ fn picture(qr: &[Vec<bool>]) -> Image {
     Image::from_rgb8(pixels)
 }
 
-fn show(state: &State, view: View) {
+fn show(state: &State, town: &Town, view: View) {
     let stage = match view.stage {
         desk::Stage::LoggedOut => Stage::LoggedOut,
         desk::Stage::Locked => Stage::Locked,
@@ -396,16 +459,53 @@ fn show(state: &State, view: View) {
     );
     state.set_has_detail(view.detail.is_some());
     let detail = view.detail.unwrap_or_default();
+    if detail.row.id != state.get_detail().id.as_str() {
+        // What was typed was meant for the other item.
+        state.set_editing("".into());
+        state.set_editing_text("".into());
+    }
+    show_town(town, state, view.town, &view.apps, view.guests);
+    set(
+        &state.get_lent(),
+        |new| state.set_lent(new),
+        rows(view.lent, |one| LentRow {
+            item: one.item.into(),
+            name: one.name.into(),
+            lasts: words(one.lasts),
+        }),
+    );
     state.set_detail(item(detail.row));
+    state.set_style(detail.house.style.into());
+    state.set_seed(detail.house.seed as i32);
+    let streets = town.get_streets();
+    let street = streets.iter().position(|one| one.id == detail.street);
+    let nowhere = town.get_street_names_vi().row_count() as i32 - 1;
+    state.set_street_at(match detail.street.is_empty() {
+        true => nowhere,
+        false => street.map_or(nowhere, |at| at as i32),
+    });
+    state.set_first(field(detail.first));
+    state.set_safe(field(detail.safe));
+    let left = detail.codes.iter().filter(|one| one.used.is_none()).count();
+    state.set_codes_left(left as i32);
+    state.set_codes_seen(detail.codes_seen);
+    set(
+        &state.get_codes(),
+        |new| state.set_codes(new),
+        rows(detail.codes, |one| CodeRow {
+            code: one.code.into(),
+            used: one.used.unwrap_or_default().into(),
+        }),
+    );
+    state.set_strength(detail.strength.unwrap_or(-1));
+    state.set_twins(detail.twins.into());
+    state.set_has_site(detail.has_site);
+    let inside = detail.shares.iter().filter(|one| one.how != How::No);
+    state.set_guests_inside(inside.count() as i32);
     set(
         &state.get_fields(),
         |new| state.set_fields(new),
-        rows(detail.fields, |one| FieldRow {
-            key: one.key.into(),
-            label: words(one.label),
-            value: one.value.into(),
-            secret: one.secret,
-        }),
+        rows(detail.fields, field),
     );
     set(
         &state.get_shares(),
@@ -419,6 +519,8 @@ fn show(state: &State, view: View) {
                 How::Auto => Sharing::Auto,
             },
             browser: one.browser,
+            lasts: words(one.lasts),
+            last: words(one.last),
         }),
     );
     state.set_passkeys(detail.passkeys.join(", ").into());
@@ -503,9 +605,150 @@ fn show(state: &State, view: View) {
     state.set_stage(stage);
 }
 
+fn field(one: desk::FieldRow) -> FieldRow {
+    FieldRow {
+        own: one.key.starts_with("hidden:"),
+        key: one.key.into(),
+        label: words(one.label),
+        value: one.value.into(),
+        secret: one.secret,
+        filled: one.filled,
+    }
+}
+
+fn show_town(
+    ui: &Town,
+    state: &State,
+    town: desk::Town,
+    apps: &[desk::AppRow],
+    guests: Vec<desk::GuestRow>,
+) {
+    let mut guest = GuestRow::default();
+    let guests = rows(guests, |one| {
+        let is_it = |app: &&desk::AppRow| app.agent.as_ref().is_some_and(|it| it.id == one.id);
+        let app = apps.iter().find(is_it);
+        let row = GuestRow {
+            id: one.id.into(),
+            name: one.name.into(),
+            count: one.count as i32,
+            app: app.map(|app| app.id.as_str()).unwrap_or_default().into(),
+            title: app.map(|app| app.title.as_str()).unwrap_or_default().into(),
+        };
+        (one.on, row)
+    });
+    if let Some((_, row)) = guests.iter().find(|(on, _)| *on) {
+        guest = row.clone();
+    }
+    ui.set_somewhere(!guest.id.is_empty() || town.streets.iter().any(|one| one.on));
+    ui.set_guest(guest);
+    set(
+        &state.get_guests(),
+        |new| state.set_guests(new),
+        rows(guests, |(_, row)| row),
+    );
+    ui.set_width(town.width);
+    if let Some(house) = town.houses.iter().find(|one| one.chosen) {
+        let height = house.house.size().height();
+        ui.set_here_x(house.x);
+        ui.set_here_y(house.y - height / 2.0);
+        ui.set_here_height(height);
+    }
+    ui.set_focused(town.focus.is_some());
+    if let Some([x, y, width, height]) = town.focus {
+        ui.set_focus_x(x);
+        ui.set_focus_y(y);
+        ui.set_focus_width(width);
+        ui.set_focus_height(height);
+    }
+    ui.set_threads(town.threads.into());
+    let mut houses: [Vec<HouseRow>; 3] = Default::default();
+    for one in town.houses {
+        let size = one.house.size();
+        houses[one.row].push(HouseRow {
+            id: one.id.into(),
+            name: one.name.into(),
+            about: one.about.into(),
+            style: one.house.style.into(),
+            seed: one.house.seed as i32,
+            grown: one.house.grown.into(),
+            lit: one.house.lit,
+            ajar: one.house.ajar,
+            x: one.x,
+            y: one.y,
+            width: size.width + 2.0 * vault_town::ROOM,
+            height: size.height(),
+            agents: one.agents as i32,
+            away: one.away,
+            chosen: one.chosen,
+            weak: one.weak,
+        });
+    }
+    let [far, middle, front] = houses;
+    set(&ui.get_far(), |new| ui.set_far(new), far);
+    set(&ui.get_middle(), |new| ui.set_middle(new), middle);
+    set(&ui.get_front(), |new| ui.set_front(new), front);
+    let mut trees: [Vec<TreeRow>; 3] = Default::default();
+    for one in town.trees {
+        // Those on the far hill stand behind the first row.
+        trees[(one.row - 1).max(0) as usize].push(TreeRow {
+            kind: one.kind,
+            x: one.x,
+            y: one.y,
+            size: one.size,
+        });
+    }
+    let [far, middle, front] = trees;
+    set(&ui.get_trees_far(), |new| ui.set_trees_far(new), far);
+    set(
+        &ui.get_trees_middle(),
+        |new| ui.set_trees_middle(new),
+        middle,
+    );
+    set(&ui.get_trees_front(), |new| ui.set_trees_front(new), front);
+    set(
+        &ui.get_signs(),
+        |new| ui.set_signs(new),
+        rows(town.signs, |one| SignRow {
+            name: words(one.name),
+            x: one.x,
+        }),
+    );
+    // To choose from: the streets, and none.
+    let real = town.streets.iter().filter(|one| !one.id.is_empty());
+    let mut names: Vec<_> = real.map(|one| one.name.clone()).collect();
+    names.push(Text("Chưa xếp phố".into(), "No street yet".into()));
+    let (vi, en) = names
+        .into_iter()
+        .map(|one| (one.0.into(), one.1.into()))
+        .unzip();
+    set(
+        &ui.get_street_names_vi(),
+        |new| ui.set_street_names_vi(new),
+        vi,
+    );
+    set(
+        &ui.get_street_names_en(),
+        |new| ui.set_street_names_en(new),
+        en,
+    );
+    set(
+        &ui.get_streets(),
+        |new| ui.set_streets(new),
+        rows(town.streets, |one| StreetRow {
+            id: one.id.into(),
+            name: words(one.name),
+            count: one.count as i32,
+            on: one.on,
+        }),
+    );
+}
+
 fn show_code(state: &State, code: Option<desk::Code>) {
     state.set_has_code(code.is_some());
     let code = code.unwrap_or_default();
+    // In two halves, for reading it.
+    let (one, other) = code.value.split_at(code.value.len() / 2);
+    state.set_code_shown(format!("{one} {other}").into());
     state.set_code(code.value.into());
     state.set_code_seconds(code.seconds as i32);
     state.set_code_period(code.period.max(1) as i32);
@@ -594,6 +837,8 @@ pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
     let (kind, before) = kept_material(&file, season);
     material.set_kind(kind);
     ui.global::<State>().set_season(season);
+    let icon = if season { SEASON } else { 0 };
+    ui.global::<Town>().set_icon(paint::icon(icon));
     let before = Cell::new(before);
     ui.global::<State>().on_pick_material(move |kind| {
         let text = match kind {

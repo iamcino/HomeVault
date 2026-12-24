@@ -6251,6 +6251,7 @@ dependencies = [
  "vault-core",
  "vault-server",
  "vault-sync",
+ "vault-town",
  "webbrowser",
  "windows",
  "windows-core",

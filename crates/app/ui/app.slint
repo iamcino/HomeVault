@@ -1,20 +1,24 @@
 import {
     Theme, Lang, Fluent, SidebarItem, Breakpoints, Page, Row,
-    Dialog, Material, MaterialGround, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
+    Dialog, Material, MaterialGround, MaterialSurface, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Toast, LinkText,
 } from "@cino-ui";
-import { State, Stage, Draft, Offered, AgentRow, StepChange } from "state.slint";
-import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet } from "parts.slint";
+import { State, Town, Stage, Draft, Offered, AgentRow, StepChange } from "state.slint";
+import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty } from "parts.slint";
 import { Settings } from "settings.slint";
 import { Glyphs } from "glyphs.slint";
 import { GlyphButton, Choose, Pick } from "touch.slint";
 import { Welcome } from "welcome.slint";
-import { Items, Finder } from "find.slint";
+import { Finder, Answers } from "find.slint";
+import { Street } from "town.slint";
+import { Inside } from "house.slint";
+import { Side } from "side.slint";
+import { Look } from "look.slint";
 import { Agents } from "agents.slint";
 import { Palette } from "std-widgets.slint";
 
 export { Theme, Lang, AppearanceEvents, Motion, Material } from "@cino-ui";
-export { State }
+export { State, Town }
 
 component Veil {
     // The window gives the size, so that it can decide what fits.
@@ -384,7 +388,7 @@ component Passkey inherits Veil {
 
 export component AppWindow inherits Window {
     title: "Home Vault";
-    icon: @image-url("logo.svg");
+    icon: Town.icon;
     preferred-width: 1100px;
     preferred-height: 700px;
     min-width: 480px;
@@ -405,9 +409,11 @@ export component AppWindow inherits Window {
     // Whatever lay over the page took the keyboard with it.
     changed clear => { root.listen(); }
     changed page => { root.listen(); }
+    property <int> let-go: State.let-go + (State.editing == "" ? 0 : 1000000);
+    changed let-go => { if (State.editing == "") { root.listen(); } }
     function listen() {
         if (!root.open || !root.clear) { return; }
-        if (root.page == 0) { root.find += 1; } else { keys.focus(); }
+        if (root.page == 0 && !State.inside) { root.find += 1; } else { keys.focus(); }
     }
     // Counts how often the search was asked for by its key.
     property <int> find;
@@ -420,15 +426,42 @@ export component AppWindow inherits Window {
     property <bool> pairing;
     property <bool> has-code: State.pairing != "";
     changed has-code => { root.pairing = false; }
+    // The menu beside the town. Where it has no room, it opens over the town.
+    property <bool> wide: root.width >= 900px;
+    property <bool> menu;
+    property <bool> looks;
+    property <length> side: 232px;
     property <length> bar: 80px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
         && State.changing == StepChange.none && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.pairing == "";
     function go(page: int) {
         if (root.page != page) { State.error = ""; }
+        if (page != 0) { root.leave(); }
+        root.menu = false;
+        root.looks = false;
         root.page = page;
         State.touch();
     }
+    function enter-house(id: string) {
+        root.menu = false;
+        State.select(id);
+        State.inside = true;
+        root.forget += 1;
+        keys.focus();
+    }
+    function leave() {
+        if (State.inside) { State.inside = false; State.select(""); }
+        State.editing = "";
+        State.editing-text = "";
+    }
+    // The whole town, from wherever one is.
+    function home() { root.go(0); root.leave(); State.go("all", ""); root.forget += 1; root.find += 1; }
+    property <string> sought;
+    property <length> sought-x;
+    property <length> sought-width;
+    // Counts how often the search was given up.
+    property <int> forget;
     function do(action: string) {
         if (action == "add") { State.edit(true); }
         if (action == "password") { State.new-password(); }
@@ -447,15 +480,21 @@ export component AppWindow inherits Window {
     }
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
-    changed open => { root.page = 0; root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; State.form-open = false; State.mail-open = false; }
+    changed open => { root.page = 0; root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; root.menu = false; root.looks = false; State.inside = false; State.form-open = false; State.mail-open = false; }
 
     keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text != Key.Escape || !root.open || !root.clear) { return reject; }
+            if (root.looks || root.menu) { root.looks = false; root.menu = false; return accept; }
+            if (root.page == 0 && State.inside) { root.leave(); root.find += 1; return accept; }
+            reject
+        }
         capture-key-pressed(event) => {
             State.touch();
             if (root.open && event.modifiers.control && !event.modifiers.alt) {
                 if (event.text == "l") { State.lock(); return accept; }
                 if (root.clear && event.text == "n") { State.edit(true); return accept; }
-                if (root.clear && event.text == "f") { root.go(0); root.find += 1; return accept; }
+                if (root.clear && event.text == "f") { root.go(0); root.leave(); root.find += 1; return accept; }
                 if (root.clear && root.page == 0 && State.has-detail) {
                     if (event.text == "u") { root.copy("username"); return accept; }
                     if (event.text == "t" && State.has-code) { root.copy("totp"); return accept; }
@@ -481,18 +520,28 @@ export component AppWindow inherits Window {
                     height: 40px;
                     accessible-role: button;
                     accessible-label: Lang.t("Mật khẩu", "Passwords");
-                    accessible-action-default => { root.go(0); }
+                    accessible-action-default => { root.home(); }
                     Mark { size: 40px; }
-                    TouchArea { mouse-cursor: pointer; clicked => { root.go(0); } }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.home(); } }
                 }
             }
+            if root.page == 0 && !root.wide: VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.menu; label: Lang.t("Phố và agent", "Streets and agents"); on: root.menu; clicked => { root.looks = false; root.menu = !root.menu; } } }
             VerticalLayout {
                 alignment: center;
                 finder := Finder {
                     narrow: root.width < 640px;
-                    typed => { root.go(0); }
+                    typed => { root.go(0); root.leave(); }
                     go => { root.enter(); }
-                    init => { self.take-focus(); }
+                    enter => { if (State.has-detail && State.items.length > 0) { root.enter-house(State.detail.id); } }
+                    // The search is there only while the vault is open, so the
+                    // window keeps what others have to know of it.
+                    property <length> left: self.absolute-position.x;
+                    changed left => { root.sought-x = self.left; }
+                    changed width => { root.sought-width = self.width; }
+                    changed text => { root.sought = self.text; }
+                    property <int> given-up: root.forget;
+                    changed given-up => { self.forget(); }
+                    init => { root.sought = ""; root.sought-x = self.absolute-position.x; root.sought-width = self.width; self.take-focus(); }
                     property <int> wanted: root.find;
                     changed wanted => { self.take-focus(); }
                 }
@@ -510,6 +559,7 @@ export component AppWindow inherits Window {
                     clicked => { root.go(root.page == 1 && State.waiting.length == 0 ? 0 : 1); }
                 }
             }
+            VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.look; label: Lang.t("Giao diện", "Appearance"); on: root.looks; clicked => { root.menu = false; root.looks = !root.looks; } } }
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.settings; label: Lang.t("Cài đặt", "Settings"); on: root.page == 2; clicked => { root.go(root.page == 2 ? 0 : 2); } } }
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.lock; label: Lang.t("Khóa kho", "Lock the vault"); clicked => { State.lock(); } } }
         }
@@ -518,9 +568,52 @@ export component AppWindow inherits Window {
             y: root.bar;
             width: root.width;
             height: root.height - self.y;
-            if root.page == 0: Items {
+            if root.page == 0: Street {
+                x: 0;
+                width: parent.width;
+                inset: root.wide ? root.side : 0px;
+                height: parent.height;
+                inside: State.inside && State.has-detail;
+                enter(id) => { root.enter-house(id); }
+                show-waiting => { root.go(1); }
+            }
+            if root.page == 0 && State.total == 0 && root.sought == "": Rectangle {
+                x: (root.wide ? root.side : 0px) + (parent.width - (root.wide ? root.side : 0px) - self.width) / 2;
+                y: 24px;
+                width: min(420px, parent.width - 32px);
+                height: first.preferred-height;
+                MaterialSurface { width: 100%; height: 100%; seed: 3; }
+                first := Empty {
+                    icon: Glyphs.key;
+                    title: Lang.t("Khu phố còn trống", "The town is still empty");
+                    body: Lang.t("Mỗi tài khoản là một ngôi nhà. Xây nhà đầu tiên, rồi chỉ cần gõ vài chữ là tới.", "Every login is a house. Build the first one, and a few letters take you there.");
+                    action: Lang.t("Thêm mục đầu tiên", "Add the first item");
+                    activated => { State.edit(true); }
+                }
+            }
+            if root.page == 0 && State.inside && State.has-detail: Inside {
+                x: root.wide ? root.side : 0px;
+                width: parent.width - self.x;
+                height: parent.height;
+                leave => { root.leave(); root.find += 1; }
                 ask-delete => { root.deleting = true; }
-                do(action) => { root.do(action); }
+                add-agent => { root.adding-agent = true; }
+            }
+            if root.page == 0 && !root.wide && root.menu: TouchArea { clicked => { root.menu = false; } Rectangle { background: Theme.scrim; } }
+            if root.page == 0 && (root.wide || root.menu): Rectangle {
+                x: 0;
+                y: 0;
+                width: root.side;
+                height: parent.height;
+                if !root.wide: TouchArea { MaterialSurface { width: 100%; height: 100%; seed: 5; } }
+                Side {
+                    width: 100%;
+                    height: 100%;
+                    enter(id) => { root.enter-house(id); }
+                    remove(one) => { root.leaving = { id: one.id, name: one.name, items: "" }; root.leaving-app = one.app; root.leaving-title = one.title; }
+                    went => { root.leave(); root.menu = false; root.forget += 1; }
+                    manage => { root.go(1); }
+                }
             }
             if root.page == 1: Agents {
                 add => { root.adding-agent = true; }
@@ -531,6 +624,38 @@ export component AppWindow inherits Window {
                 }
             }
             if root.page == 2: Settings { pair => { State.error = ""; root.pairing = true; } }
+        }
+        // Over the town, right under the search.
+        if root.open && root.page == 0 && !State.inside && root.sought != "": Answers {
+            x: root.sought-x;
+            y: root.bar - 10px;
+            width: root.sought-width;
+            height: self.preferred-height;
+            do(action) => { root.do(action); }
+            copy => { root.enter(); }
+            enter => { root.enter-house(State.detail.id); }
+        }
+        if root.open && root.looks: TouchArea { x: 0; y: 0; width: root.width; height: root.height; clicked => { root.looks = false; } }
+        if root.open && root.looks: Rectangle {
+            x: root.width - self.width - Theme.sp-4;
+            y: root.bar - 8px;
+            width: min(root.width - 2 * Theme.sp-4, (State.season ? 5 : 4) * 84px + 2 * Theme.sp-3);
+            height: look.preferred-height;
+            // Glass and ink would let the page through under the words.
+            Rectangle { background: Theme.dark ? #1c1d22 : #ffffff; border-radius: Material.r-well; border-width: 1px; border-color: Material.ink.with-alpha(0.16); drop-shadow-blur: 18px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000050; }
+            if !Material.ink-kind && !Material.glass: MaterialSurface { width: 100%; height: 100%; radius: Material.r-well; seed: 14; }
+            TouchArea { }
+            look := Look { width: 100%; }
+        }
+        // The house in the hand, on its way to another street.
+        if Town.dragged != "": Rectangle {
+            x: Town.drag-x + 10px;
+            y: Town.drag-y + 10px;
+            width: held.preferred-width + 20px;
+            height: 28px;
+            border-radius: Material.paper ? 3px : 8px;
+            background: Material.fill;
+            held := Text { text: Town.drag-name; font-size: 14px; font-weight: 500; color: Material.on-fill; }
         }
     }
 

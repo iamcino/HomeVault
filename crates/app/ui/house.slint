@@ -1,0 +1,439 @@
+// A house cut open: the one-time code in the attic, the user name on the first
+// floor, the password in the safe under it, the recovery codes in the cellar.
+// The door opens the website.
+
+import {
+    Theme, Lang, Row, FocusRing, InputModality, Motion, Material, MaterialRule, MaterialSwitch, NoticeStrip, NoticeKind,
+} from "@cino-ui";
+import { State, Town, ShareRow, Sharing, CodeRow } from "state.slint";
+import { Glyphs } from "glyphs.slint";
+import { Glyph, Choose, Pick, Countdown } from "touch.slint";
+import { Card, Rule } from "parts.slint";
+import { Word, Typed, ValueLine, Paints } from "words.slint";
+import { Lantern } from "town.slint";
+
+component Room {
+    in property <bool> cellar;
+    in property <bool> dark;
+    Rectangle {
+        background: root.cellar ? Paints.cellar : @linear-gradient(180deg, Paints.room-top, Paints.room-low);
+        // The shade of the walls.
+        Rectangle { x: 0; y: 0; width: 100%; height: 9px; background: @linear-gradient(180deg, #00000030, #00000000); }
+        Rectangle { x: 0; y: 0; width: 8px; height: 100%; background: @linear-gradient(90deg, #0000001e, #00000000); }
+    }
+    @children
+}
+
+component Attic {
+    property <bool> copied;
+    property <bool> called: State.flash == "totp";
+    changed called => { if (root.called) { State.flash = ""; root.shine(); } }
+    function shine() { root.copied = true; rest.running = false; rest.running = true; }
+    function act() { if (State.has-code) { State.copy("totp"); root.shine(); } }
+    rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.copied = false; } }
+    accessible-role: button;
+    accessible-label: Lang.t("Sao chép mã một lần", "Copy one-time code");
+    accessible-enabled: State.has-code;
+    accessible-action-default => { root.act(); }
+    Rectangle {
+        border-radius: Material.paper ? 3px : 14px;
+        background: root.copied ? Material.fill : Paints.sheet;
+        // The lamp goes out with the code.
+        if State.has-code && !root.copied: Rectangle {
+            border-radius: parent.border-radius;
+            background: Paints.lamp.with-alpha(0.14 + 0.5 * State.code-seconds / max(1, State.code-period));
+            animate background { duration: Motion.reduced ? 0ms : 900ms; }
+        }
+        Text {
+            text: State.has-code ? State.code-shown : Lang.t("Chưa có 2FA", "No 2FA yet");
+            font-size: State.has-code ? 26px : 14px;
+            letter-spacing: State.has-code ? 1px : 0px;
+            font-weight: 500;
+            color: root.copied ? Material.on-fill : State.has-code ? Material.ink : Material.ink2;
+        }
+    }
+    keys := FocusScope {
+        enabled: State.has-code;
+        key-pressed(event) => { if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; } reject }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    TouchArea { enabled: State.has-code; mouse-cursor: pointer; clicked => { Material.touched(2); root.act(); } }
+}
+
+component Door {
+    property <bool> warm: area.has-hover || keys.has-focus;
+    // It swings on its left side. A weak password leaves it open a little.
+    property <float> swing: State.strength == 0 ? (root.warm ? 0.62 : 0.76) : root.warm ? 0.86 : 1;
+    animate swing { duration: Motion.reduced ? 0ms : 400ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: Lang.t("Mở web " + State.detail.name, "Open the site of " + State.detail.name);
+    accessible-enabled: State.has-site;
+    accessible-action-default => { root.act(); }
+    function act() { if (State.has-site) { Material.touched(0); State.open-site(); } }
+    Image {
+        x: 7px - 18px * root.swing;
+        y: 14px - 18px;
+        width: 116px * root.swing;
+        height: 170px;
+        image-fit: fill;
+        source: Town.door(Material.kind, Theme.dark, clamp(ceil(2px / 1phx) / 2, 1, 3));
+    }
+    if State.has-site: Rectangle {
+        x: 7px + (80px * root.swing - self.width) / 2;
+        y: 36px;
+        width: min(66px, 80px * root.swing - 2px);
+        height: 24px + Theme.line-grow;
+        border-radius: Material.paper ? 2px : 6px;
+        background: Paints.sheet;
+        clip: true;
+        Text { text: Lang.t("Mở web", "Open site"); font-size: root.swing < 0.8 ? 12px : 13px; font-weight: 600; color: Material.ink; }
+    }
+    keys := FocusScope {
+        enabled: State.has-site;
+        key-pressed(event) => { if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; } reject }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { enabled: State.has-site; mouse-cursor: pointer; clicked => { root.act(); } }
+}
+
+// Each code works once: taking it crosses it out, and a second click takes that
+// back.
+component Taken {
+    in property <CodeRow> one;
+    in property <int> at;
+    property <bool> used: root.one.used != "";
+    function act() { State.use-code(root.at); }
+    height: 22px + Theme.line-grow;
+    accessible-role: button;
+    accessible-label: root.one.code + ". " + (root.used ? Lang.t("Đã dùng " + root.one.used + ". Bấm để bỏ dấu", "Used " + root.one.used + ". Click to take the mark off") : Lang.t("Sao chép và đánh dấu đã dùng", "Copy and mark as used"));
+    accessible-action-default => { root.act(); }
+    Rectangle { border-radius: 5px; background: Material.words.with-alpha(area.has-hover ? 0.14 : 0); }
+    words := Text { text: root.one.code; font-size: 13.5px; font-weight: 500; color: root.used ? Material.ink2 : Material.ink; }
+    if root.used: Rectangle { width: words.preferred-width + 4px; height: 1.5px; background: Material.ink2; }
+    keys := FocusScope {
+        key-pressed(event) => { if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; } reject }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { Material.touched(2); root.act(); } }
+}
+
+component Cellar {
+    property <bool> edits: State.editing == "codes";
+    property <int> count: root.edits ? State.codes-in(State.editing-text) : 0;
+    property <length> code-width: State.codes.length > 0 ? State.codes[0].code.character-count * 8.2px + 12px : 100px;
+    property <int> columns: max(1, floor(list.width / root.code-width));
+    function save() { if (!State.busy) { State.busy = true; State.set-value("codes", State.editing-text); } }
+    function leave() { State.editing = ""; State.editing-text = ""; State.error = ""; }
+    Timer { interval: 60s; running: State.codes-seen && !root.edits; triggered => { State.reveal("codes"); } }
+    HorizontalLayout {
+        x: 18px;
+        y: 3px;
+        width: parent.width - 28px;
+        height: 26px + Theme.line-grow;
+        spacing: 2px;
+        Text {
+            horizontal-stretch: 1;
+            min-width: 30px;
+            overflow: elide;
+            vertical-alignment: center;
+            font-size: 12.5px;
+            color: Material.ink2;
+            text: root.edits ? (State.editing-text == "" ? Lang.t("Dán cả khối vào đây, tôi tự tách từng mã", "Paste it all here, I find the codes") : Lang.t("Nhận ra " + root.count + " mã", "Found " + root.count + (root.count == 1 ? " code" : " codes")))
+                : State.codes.length > 0 ? Lang.t("Mã khôi phục 2FA, còn " + State.codes-left, "2FA recovery codes, " + State.codes-left + " left")
+                : Lang.t("Hầm: chưa có mã khôi phục 2FA", "Cellar: no 2FA recovery codes yet");
+        }
+        if !root.edits && State.codes.length > 0: Word { text: State.codes-seen ? Lang.t("Ẩn", "Hide") : Lang.t("Xem", "Show"); label: self.text + " " + Lang.t("mã khôi phục", "recovery codes"); clicked => { State.reveal("codes"); } }
+        if !root.edits: Word { text: State.codes.length > 0 ? Lang.t("Sửa", "Edit") : Lang.t("Thêm", "Add"); label: self.text + " " + Lang.t("mã khôi phục", "recovery codes"); clicked => { State.error = ""; State.edit-value("codes"); } }
+        if root.edits: Word { text: Lang.t("Lưu", "Save"); main: true; enabled: !State.busy; clicked => { root.save(); } }
+        if root.edits: Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.leave(); } }
+    }
+    if root.edits: Typed { x: 16px; y: 30px + Theme.line-grow; width: parent.width - 32px; height: parent.height - self.y - 4px; lines: true; label: Lang.t("Mã khôi phục", "Recovery codes"); text <=> State.editing-text; accepted => { root.save(); } left => { root.leave(); } }
+    if !root.edits && State.codes.length > 0 && !State.codes-seen: Text { x: 20px; y: 34px + Theme.line-grow; text: "•••••  •••••  •••••"; font-size: 15px; font-weight: 500; color: Material.ink; }
+    list := Flickable {
+        visible: !root.edits && State.codes-seen;
+        x: 14px;
+        y: 29px + Theme.line-grow;
+        width: parent.width - 28px;
+        height: parent.height - self.y - 1px;
+        content-width: self.width;
+        content-height: ceil(State.codes.length / root.columns) * (23px + Theme.line-grow);
+        for one[at] in State.codes-seen ? State.codes : []: Taken {
+            one: one;
+            at: at;
+            x: Math.mod(at, root.columns) * root.code-width;
+            y: floor(at / root.columns) * (23px + Theme.line-grow);
+            width: root.code-width - 2px;
+        }
+    }
+}
+
+component Section {
+    width: 458px;
+    height: 522px;
+    Room { x: 43px; y: 164px; width: 372px; height: 92px;
+        ValueLine {
+            x: 20px; width: parent.width - 32px; y: (parent.height - self.height) / 2; height: self.preferred-height;
+            field: State.first;
+            none: Lang.t("Chưa có", "None yet");
+            has-icon: State.first.key != "notes";
+            icon: Glyphs.user;
+            lines: State.first.key == "notes";
+            size: State.first.key == "notes" ? 14px : 19px;
+        }
+    }
+    Room { x: 43px; y: 272px; width: 262px; height: 128px;
+        if State.safe.key != "": ValueLine {
+            x: 16px; width: parent.width - 26px; y: (parent.height - self.height) / 2; height: self.preferred-height;
+            field: State.safe;
+            property <int> strong: State.editing == "password" ? State.strength-of(State.editing-text) : State.strength;
+            label: State.safe.key != "password" || self.strong < 0 ? Lang.t(State.safe.label.vi, State.safe.label.en)
+                : self.strong == 0 ? Lang.t("Mật khẩu yếu", "Weak password") : self.strong == 1 ? Lang.t("Mật khẩu tạm ổn", "Fair password") : Lang.t("Mật khẩu mạnh", "Strong password");
+            none: Lang.t("Chưa có", "None yet");
+            below: true;
+            can-make: State.safe.key == "password";
+            size: 17px;
+        }
+    }
+    Room { x: 321px; y: 272px; width: 94px; height: 148px;
+        Door { width: 100%; height: 100%; }
+        if State.guests-inside > 0: Lantern { x: 50px; y: parent.height - self.height - 8px; size: 32px; }
+    }
+    Room { cellar: true; x: 43px; y: 434px; width: 372px; height: 74px; Cellar { width: 100%; height: 100%; } }
+    Attic { x: 145px; y: 72px; width: 168px; height: 60px; }
+    Image {
+        x: -18px;
+        y: -18px;
+        width: 494px;
+        height: 558px;
+        source: Town.section(Material.kind, Theme.dark, State.style, State.seed, clamp(ceil(2px / 1phx) / 2, 1, 3));
+    }
+}
+
+component Line inherits VerticalLayout {
+    padding-top: 5px;
+    spacing: 7px;
+    @children
+    Rectangle { height: 1px; background: Material.ink.with-alpha(0.14); }
+}
+
+component Guest {
+    in property <ShareRow> share;
+    preferred-height: row.preferred-height;
+    row := HorizontalLayout {
+        spacing: Theme.sp-3;
+        VerticalLayout { alignment: center; Lantern { size: 26px; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.share.name; overflow: elide; font-size: 15px; font-weight: 500; color: Material.ink; }
+            Text { text: Lang.t(root.share.lasts.vi, root.share.lasts.en) + (root.share.last.vi != "" ? " · " + Lang.t(root.share.last.vi, root.share.last.en) : ""); wrap: word-wrap; font-size: 12.5px; color: Material.ink2; }
+        }
+        VerticalLayout { alignment: center; Word { text: Lang.t("Thu hồi", "Take back"); label: self.text + " " + root.share.name; enabled: !State.busy; clicked => { State.busy = true; State.take-back(root.share.agent, State.detail.id); } } }
+    }
+}
+
+component ShareLine {
+    in property <ShareRow> share;
+    VerticalLayout {
+        spacing: 4px;
+        Text { text: root.share.name; overflow: elide; font-size: 14px; font-weight: 500; color: Material.ink; }
+        HorizontalLayout {
+            alignment: start;
+            Choose {
+                label: root.share.name;
+                key-width: 88px;
+                choices: [
+                    { key: Lang.t("Không", "No"), name: Lang.t("Không", "No") },
+                    { key: Lang.t("Hỏi trước", "Ask"), name: Lang.t("Hỏi trước", "Ask") },
+                    { key: Lang.t("Tự động", "Auto"), name: Lang.t("Tự động", "Auto") },
+                ];
+                at: root.share.how == Sharing.no ? 0 : root.share.how == Sharing.ask ? 1 : 2;
+                selected(at) => { State.share(root.share.agent, at == 0 ? Sharing.no : at == 1 ? Sharing.ask : Sharing.auto, root.share.browser); }
+            }
+        }
+        if root.share.how != Sharing.no: HorizontalLayout {
+            spacing: Theme.sp-2;
+            Text { horizontal-stretch: 1; wrap: word-wrap; text: Lang.t("Đăng nhập web trên máy của agent. Mật khẩu sẽ tới máy đó, đừng bật cho email chính hay ngân hàng.", "Log in to websites on the agent's machine. The password reaches it. Not for your main email or bank."); font-size: 12.5px; color: Material.ink2; }
+            VerticalLayout {
+                alignment: center;
+                MaterialSwitch {
+                    label: Lang.t("Đăng nhập web trên máy của agent", "Log in to websites on the agent's machine");
+                    checked: root.share.browser;
+                    toggled(on) => { State.share(root.share.agent, root.share.how, on); }
+                }
+            }
+        }
+    }
+}
+
+component Notes inherits VerticalLayout {
+    callback ask-delete();
+    callback add-agent();
+    property <bool> sharing;
+    property <bool> hiding;
+    property <string> hidden-name;
+    property <string> hidden-value;
+    property <string> item: State.detail.id;
+    changed item => { root.sharing = false; root.hiding = false; root.hidden-name = ""; root.hidden-value = ""; }
+    function let-go() { root.hiding = false; State.let-go += 1; }
+    property <int> hidden-count: State.fields.length;
+    changed hidden-count => { root.let-go(); root.hidden-name = ""; root.hidden-value = ""; }
+    spacing: 5px;
+    alignment: start;
+    if State.editing != "name": HorizontalLayout {
+        spacing: 6px;
+        Text { text: State.detail.name; horizontal-stretch: 1; min-width: 60px; wrap: word-wrap; font-size: 30px; font-weight: 600; color: Material.ink; }
+        VerticalLayout { alignment: center; Word { text: Lang.t("Sửa", "Edit"); label: Lang.t("Sửa tên", "Edit name"); clicked => { State.edit-value("name"); } } }
+    }
+    if State.editing == "name": HorizontalLayout {
+        spacing: 2px;
+        Typed { label: Lang.t("Tên", "Name"); text <=> State.editing-text; accepted => { State.set-value("name", State.editing-text); } left => { State.editing = ""; } }
+        VerticalLayout { alignment: center; Word { text: Lang.t("Lưu", "Save"); main: true; clicked => { State.set-value("name", State.editing-text); } } }
+    }
+    if Town.streets.length > 0: HorizontalLayout {
+        alignment: start;
+        Pick {
+            width: 210px;
+            label: Lang.t("Nhà này ở phố nào", "Which street this is on");
+            model: Lang.english ? Town.street-names-en : Town.street-names-vi;
+            current-index: State.street-at;
+            selected(at) => { State.move-to(State.detail.id, at); }
+        }
+    }
+    if State.has-code: Line {
+        HorizontalLayout {
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text { text: Lang.t("Mã 2FA, còn " + State.code-seconds + " giây", "2FA code, " + State.code-seconds + " s left"); font-size: 12.5px; color: Material.ink2; }
+                HorizontalLayout { alignment: start; Countdown { width: 210px; left: State.code-seconds; period: State.code-period; } }
+            }
+            VerticalLayout { alignment: center; Word { text: Lang.t("Sao chép", "Copy"); label: Lang.t("Sao chép mã 2FA", "Copy 2FA code"); clicked => { State.flash = "totp"; State.copy("totp"); } } }
+        }
+    }
+    if State.detail.has-password && State.editing != "password" && (State.strength == 0 || State.twins != ""): Line {
+        if State.strength == 0: Text { wrap: word-wrap; font-size: 14px; color: Theme.danger-text; text: Lang.t("Cửa đang hé: mật khẩu này yếu.", "The door is ajar: this password is weak."); }
+        if State.twins != "": Text { wrap: word-wrap; font-size: 14px; color: Theme.danger-text; text: Lang.t("Chung ổ khóa với nhà " + State.twins + ".", "Same lock as " + State.twins + "."); }
+        HorizontalLayout { alignment: start; Word { flush: true; text: Lang.t("Tạo mật khẩu mới", "Make a new password"); clicked => { State.edit-value("password"); State.generate(); } } }
+    }
+    Line {
+        Text { text: Lang.t("Agent đang dùng", "Agents using it"); font-size: 12.5px; color: Material.ink2; }
+        for share in State.shares: Rectangle {
+            visible: share.how != Sharing.no;
+            height: self.visible ? guest.preferred-height : 0px;
+            guest := Guest { share: share; width: 100%; }
+        }
+        if State.guests-inside == 0: Text { text: Lang.t("Không có agent nào", "No agent"); font-size: 14px; color: Material.ink2; }
+        HorizontalLayout {
+            alignment: start;
+            if State.shares.length > 0: Word { flush: true; text: root.sharing ? Lang.t("Xong", "Done") : Lang.t("Cho agent dùng", "Let an agent use it"); clicked => { root.sharing = !root.sharing; } }
+            if State.shares.length == 0: Word { flush: true; text: Lang.t("Thêm agent", "Add an agent"); label: Lang.t("Thêm agent đầu tiên", "Add a first agent"); clicked => { root.add-agent(); } }
+        }
+        if root.sharing: VerticalLayout {
+            spacing: 10px;
+            for share in State.shares: ShareLine { share: share; }
+        }
+    }
+    for field in State.fields: Line {
+        ValueLine {
+            field: field;
+            lines: field.key == "url" || field.key == "notes";
+            typing: field.key == "url" ? Lang.t("Mỗi dòng một link", "One link a line") : self.label;
+            none: field.key == "url" ? Lang.t("Chưa có link", "No link yet") : field.key == "notes" ? Lang.t("Chưa có ghi chú", "No note yet") : Lang.t("Chưa có", "None yet");
+            can-remove: field.own;
+        }
+    }
+    if State.passkeys != "": Line {
+        Text { text: "Passkey"; font-size: 12.5px; color: Material.ink2; }
+        HorizontalLayout { spacing: 8px; Glyph { icon: Glyphs.passkey; ink: Material.words; } Text { text: State.passkeys; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; font-size: 15px; font-weight: 500; color: Material.ink; } }
+    }
+    if !root.hiding: HorizontalLayout { alignment: start; Word { flush: true; text: Lang.t("Thêm ô ẩn", "Add a hidden field"); clicked => { root.hiding = true; } } }
+    if root.hiding: Line {
+        Text { text: Lang.t("Ô ẩn mới, agent không đọc được", "New hidden field, agents cannot read it"); font-size: 12.5px; color: Material.ink2; }
+        Typed { label: Lang.t("Tên ô ẩn", "Name of the hidden field"); placeholder: Lang.t("Tên, ví dụ Mã PIN", "Name, such as PIN"); text <=> root.hidden-name; left => { root.let-go(); } }
+        Typed { label: Lang.t("Nội dung cần giấu", "What to hide"); placeholder: self.label; takes-focus: false; text <=> root.hidden-value; accepted => { State.add-hidden(root.hidden-name, root.hidden-value); } left => { root.let-go(); } }
+        HorizontalLayout {
+            alignment: start;
+            Word { text: Lang.t("Lưu", "Save"); main: true; enabled: root.hidden-name != "" && root.hidden-value != ""; clicked => { State.add-hidden(root.hidden-name, root.hidden-value); } }
+            Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.let-go(); } }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 8px;
+        alignment: start;
+        Word { flush: true; text: Lang.t("Sửa cả mục", "Edit it all"); label: Lang.t("Sửa", "Edit"); clicked => { State.edit(false); } }
+        Word { text: Lang.t("Xóa", "Delete"); label: Lang.t("Xóa mục", "Delete item"); danger: true; clicked => { root.ask-delete(); } }
+    }
+}
+
+export component Inside {
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    callback leave();
+    callback ask-delete();
+    callback add-agent();
+    property <bool> wide: root.width >= 830px;
+    property <length> column: root.wide ? 326px : min(458px, root.width - 32px);
+    // A click beside the house goes back to the street.
+    TouchArea { clicked => { root.leave(); } }
+    if root.wide: Rectangle {
+        x: (root.width - self.width) / 2;
+        width: 458px + 48px + root.column;
+        Section { x: 0; y: max(4px, (root.height - self.height) / 2); }
+        side := Flickable {
+            x: 458px + 48px;
+            y: 6px;
+            width: root.column;
+            height: root.height - 12px;
+            content-width: self.width;
+            content-height: max(self.height, notes.preferred-height);
+            TouchArea { }
+            notes := Notes {
+                width: root.column - 12px;
+                y: max(0px, (side.height - self.preferred-height) / 2);
+                height: self.preferred-height;
+                ask-delete => { root.ask-delete(); }
+                add-agent => { root.add-agent(); }
+            }
+        }
+    }
+    if !root.wide: narrow := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+        content-height: 574px + below.preferred-height + 24px;
+        Section { x: (narrow.width - self.width) / 2; y: 40px; }
+        below := Notes {
+            x: (narrow.width - self.width) / 2;
+            y: 574px;
+            width: root.column;
+            height: self.preferred-height;
+            ask-delete => { root.ask-delete(); }
+            add-agent => { root.add-agent(); }
+        }
+    }
+    // In a narrow window the name is further down.
+    if !root.wide: Rectangle {
+        x: 124px;
+        y: 8px;
+        width: root.width - 140px;
+        height: out.height;
+        Text { width: 100%; height: 100%; text: State.detail.name; overflow: elide; horizontal-alignment: right; vertical-alignment: center; font-size: Theme.fs-heading; font-weight: 600; color: Material.ink; }
+    }
+    // Always there, wherever the page was scrolled to.
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: out.width;
+        height: out.height;
+        border-radius: Material.paper ? 3px : 8px;
+        background: Paints.sheet;
+        out := Word { has-icon: true; icon: Glyphs.back; text: Lang.t("Ra phố", "Back to town"); clicked => { root.leave(); } }
+    }
+}

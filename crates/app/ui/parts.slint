@@ -1,12 +1,13 @@
 import {
-    Theme, Lang, FocusRing, InputModality,
-    Material, MaterialSurface, MaterialPart, MaterialRule, MaterialGround, KeyFace, MaterialButton,
+    Theme, Lang, FocusRing, InputModality, Motion,
+    Material, MaterialSurface, MaterialPart, MaterialRule, MaterialGround, MaterialButton,
 } from "@cino-ui";
+import { Town } from "state.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, GlyphButton } from "touch.slint";
 
-// The house with the keyhole, on a key of the material. It has its colour while
-// the vault is open.
+// The house with the keyhole, made the way the material is made. It fades while
+// the vault is locked.
 export component Mark {
     in property <length> size: 72px;
     in property <bool> on: true;
@@ -14,15 +15,15 @@ export component Mark {
     height: root.size;
     accessible-role: image;
     accessible-label: "Home Vault";
-    face := KeyFace {
-        width: 100%;
-        height: 100%;
-        radius: Material.paper ? root.size * 0.1 : root.size * 0.27;
-        on: root.on;
-        latches: false;
-        seed: 12;
+    Image {
+        x: -0.18 * root.size;
+        y: -0.18 * root.size;
+        width: 1.36 * root.size;
+        height: 1.36 * root.size;
+        source: Town.logo(Material.kind, Theme.dark, root.size, 1px / 1phx);
+        opacity: root.on ? 1 : 0.6;
+        animate opacity { duration: Motion.base; }
     }
-    Glyph { x: (root.width - self.width) / 2; y: (root.height - self.height) / 2; size: root.size * 0.62; icon: Glyphs.house; ink: Material.on-fill.mix(Material.ink, face.legend); }
 }
 
 // Rows on one card of the material.

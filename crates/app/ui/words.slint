@@ -1,0 +1,233 @@
+// Values with what can be done to them, in words: show, copy, edit.
+
+import {
+    Theme, Lang, FocusRing, InputModality, Motion, Material,
+} from "@cino-ui";
+import { State, FieldRow } from "state.slint";
+import { Glyphs, GlyphData } from "glyphs.slint";
+import { Glyph } from "touch.slint";
+
+// The colours of the town that the materials of the kit do not have.
+export global Paints {
+    out property <color> sheet: Theme.dark ? (Material.paper ? #1f0f07 : Material.ink-kind ? #111215 : Material.christmas ? #0f1f1a : #0b1226)
+        : (Material.paper ? #fbf1de : Material.ink-kind ? #fafaf9 : Material.christmas ? #eef3f0 : #f4f8ff);
+    out property <color> lamp: Material.ink-kind ? #ffffff : Theme.dark ? #ffcf70 : #ffb93d;
+    out property <color> room-top: Material.ink-kind ? (Theme.dark ? #2a2b30 : #fdfdfc) : Material.glass ? (Theme.dark ? #22346e : #ffffff) : (Theme.dark ? #5a4320 : #fff6df);
+    out property <color> room-low: Material.ink-kind ? (Theme.dark ? #17181b : #e6e6e4) : Material.glass ? (Theme.dark ? #101a40 : #e4ecff) : (Theme.dark ? #2c2010 : #ffe3a6);
+    out property <color> cellar: Theme.dark ? (Material.glass ? #131d42 : Material.paper ? #2a150a : Material.ink-kind ? #1d1e22 : Material.christmas ? #12261f : #10182e)
+        : (Material.glass ? #d3dcf6 : Material.paper ? #dcc49c : Material.ink-kind ? #d9d9d8 : Material.christmas ? #b9cdc4 : #c9d7ee);
+}
+
+// Something to do, as a word.
+export component Word {
+    in property <string> text;
+    // What a screen reader says, where the word alone is not enough.
+    in property <string> label: root.text;
+    in property <bool> main;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    in property <bool> has-icon;
+    in property <GlyphData> icon;
+    // At the start of a line, its words stand under the others.
+    in property <bool> flush;
+    in property <length> font-size: 13.5px;
+    callback clicked();
+    width: words.preferred-width + (root.has-icon ? 38px : 16px) - (root.flush ? 8px : 0px);
+    height: 26px + Theme.line-grow;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.act(); }
+    function act() { if (root.enabled) { Material.touched(0); root.clicked(); } }
+    property <color> ink: root.main ? Material.on-fill : root.danger ? Theme.danger-text : Material.words;
+    face := Rectangle {
+        x: root.flush ? -8px : 0px;
+        width: root.width - self.x;
+        opacity: root.enabled ? 1 : 0.45;
+        border-radius: Material.paper ? 3px : 8px;
+        background: root.main ? Material.fill : root.ink.with-alpha(area.pressed ? 0.24 : area.has-hover ? 0.14 : 0);
+        animate background { duration: Motion.fast; }
+        if root.has-icon: Glyph { x: 8px; size: 17px; icon: root.icon; ink: root.ink; }
+        words := Text { x: root.has-icon ? 30px : 8px; text: root.text; font-size: root.font-size; font-weight: 500; color: root.ink; }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.act(); } }
+}
+
+// One line, or a few, to type in.
+export component Typed {
+    in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> lines;
+    in property <bool> takes-focus: true;
+    // Codes and passwords are easier to compare when every letter is as wide.
+    in property <bool> even;
+    callback accepted();
+    callback left();
+    height: root.lines ? 62px : 32px + Theme.line-grow;
+    horizontal-stretch: 1;
+    min-width: 60px;
+    Rectangle { border-radius: Material.paper ? 3px : 8px; background: Paints.sheet; border-width: 1.5px; border-color: input.has-focus ? Material.words : Material.ink.with-alpha(0.3); }
+    if root.text == "": Text { x: 9px; y: root.lines ? 5px : (parent.height - self.height) / 2; width: parent.width - 18px; overflow: elide; text: root.placeholder; font-size: 14px; color: Material.ink2; }
+    view := Flickable {
+        x: 9px;
+        y: root.lines ? 5px : 0px;
+        width: parent.width - 18px;
+        height: parent.height - (root.lines ? 10px : 0px);
+        interactive: root.lines;
+        content-width: self.width;
+        content-height: root.lines ? max(self.height, input.preferred-height) : self.height;
+        input := TextInput {
+            width: view.width;
+            height: view.content-height;
+            text <=> root.text;
+            single-line: !root.lines;
+            wrap: root.lines ? word-wrap : no-wrap;
+            vertical-alignment: root.lines ? top : center;
+            font-size: root.lines ? 14px : 15px;
+            font-weight: 500;
+            color: Material.ink;
+            selection-background-color: Material.fill.with-alpha(0.3);
+            selection-foreground-color: Material.ink;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-value: self.text;
+            accessible-action-set-value(text) => { root.text = text; }
+            init => { if (root.takes-focus) { self.focus(); } }
+            accepted => { root.accepted(); }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) { root.left(); return accept; }
+                if (root.lines && event.text == Key.Return && event.modifiers.control) { root.accepted(); return accept; }
+                if (event.text == Key.Tab) {
+                    InputModality.tab();
+                }
+                reject
+            }
+            cursor-position-changed(at) => {
+                if (!root.lines) { return; }
+                if (at.y + view.content-y < 0) { view.content-y = -at.y; }
+                else if (at.y + 18px + view.content-y > view.height) { view.content-y = view.height - at.y - 18px; }
+            }
+        }
+    }
+}
+
+component Words inherits HorizontalLayout {
+    in property <FieldRow> field;
+    in property <string> what;
+    in property <bool> edits;
+    in property <bool> seen;
+    in property <bool> can-copy;
+    in property <bool> can-make;
+    in property <bool> can-remove;
+    in property <bool> below;
+    callback copy();
+    callback save();
+    callback leave();
+    alignment: start;
+    spacing: 1px;
+    if !root.edits && root.field.secret && root.field.filled: Word {
+        flush: root.below;
+        text: root.seen ? Lang.t("Ẩn", "Hide") : Lang.t("Xem", "Show");
+        label: self.text + " " + root.what;
+        clicked => { State.reveal(root.field.key); }
+    }
+    if !root.edits && root.can-copy && root.field.filled: Word { flush: root.below && !root.field.secret; text: Lang.t("Sao chép", "Copy"); label: self.text + " " + root.what; clicked => { root.copy(); } }
+    if !root.edits: Word {
+        flush: root.below && !root.field.filled;
+        text: root.field.filled ? Lang.t("Sửa", "Edit") : Lang.t("Thêm", "Add");
+        label: self.text + " " + root.what;
+        clicked => { State.error = ""; State.edit-value(root.field.key); }
+    }
+    if root.edits: Word { text: Lang.t("Lưu", "Save"); main: true; enabled: !State.busy; clicked => { root.save(); } }
+    if root.edits && root.can-make: Word { text: Lang.t("Tạo mới", "Make new"); clicked => { State.generate(); } }
+    if root.edits && root.can-remove: Word { text: Lang.t("Xóa", "Delete"); danger: true; clicked => { State.editing-text = ""; root.save(); } }
+    if root.edits: Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.leave(); } }
+}
+
+// A value, its name above it, and the words for what can be done with it.
+export component ValueLine {
+    in property <FieldRow> field;
+    in property <string> label: Lang.t(root.field.label.vi, root.field.label.en);
+    // Instead of the value while there is none.
+    in property <string> none;
+    in property <string> typing: root.label;
+    in property <bool> lines;
+    // The words stand below the value, where there is no room beside its name.
+    in property <bool> below;
+    in property <bool> can-copy: true;
+    in property <bool> can-make;
+    in property <bool> can-remove;
+    in property <bool> has-icon;
+    in property <GlyphData> icon;
+    in property <length> size: 15px;
+    property <bool> edits: State.editing == root.field.key;
+    property <bool> seen: root.field.secret && root.field.value != "";
+    property <bool> copied;
+    property <bool> called: State.flash == root.field.key;
+    property <string> what: Lang.t(root.field.label.vi, root.field.label.en);
+    changed called => { if (root.called) { State.flash = ""; root.shine(); } }
+    function shine() { root.copied = true; rest.running = false; rest.running = true; }
+    function save() { if (!State.busy) { State.busy = true; State.set-value(root.field.key, State.editing-text); } }
+    function leave() { State.editing = ""; State.editing-text = ""; State.error = ""; }
+    rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.copied = false; } }
+    // Nobody leaves a password open for long.
+    Timer { interval: 20s; running: root.seen && !root.edits; triggered => { State.reveal(root.field.key); } }
+    accessible-role: groupbox;
+    accessible-label: root.what;
+    VerticalLayout {
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.copied ? Lang.t("Đã sao chép", "Copied") : root.edits ? root.typing : root.label;
+                horizontal-stretch: 1;
+                min-width: 30px;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: 12.5px;
+                color: root.copied ? Material.words : Material.ink2;
+            }
+            if !root.below: Words {
+                field: root.field; what: root.what; below: root.below; edits: root.edits; seen: root.seen; can-copy: root.can-copy; can-make: root.can-make; can-remove: root.can-remove;
+                copy => { State.copy(root.field.key); root.shine(); }
+                save => { root.save(); }
+                leave => { root.leave(); }
+            }
+        }
+        if !root.edits: HorizontalLayout {
+            spacing: 12px;
+            if root.has-icon: VerticalLayout { alignment: center; Glyph { size: 28px; icon: root.icon; ink: Material.words; } }
+            Text {
+                horizontal-stretch: 1;
+                min-width: 30px;
+                min-height: 24px;
+                text: root.field.value != "" ? root.field.value : root.field.filled ? "••••••••••" : root.none;
+                wrap: root.lines || root.seen ? char-wrap : no-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: root.field.value == "" && !root.field.filled ? 14px : root.size;
+                font-weight: root.field.filled ? 500 : 400;
+                color: root.copied ? Material.words : root.field.filled ? Material.ink : Material.ink2;
+            }
+        }
+        if root.edits: Typed { label: root.what; lines: root.lines; text <=> State.editing-text; accepted => { root.save(); } left => { root.leave(); } }
+        if root.below: Words {
+            field: root.field; what: root.what; below: root.below; edits: root.edits; seen: root.seen; can-copy: root.can-copy; can-make: root.can-make; can-remove: root.can-remove;
+            copy => { State.copy(root.field.key); root.shine(); }
+            save => { root.save(); }
+            leave => { root.leave(); }
+        }
+    }
+}

@@ -101,7 +101,7 @@ pub(crate) fn premultiplied(colour: Rgb, alpha: f32) -> [u8; 4] {
     ]
 }
 
-type Draw<'a> = &'a dyn Fn(&mut Pen);
+type Draw<'a> = &'a (dyn Fn(&mut Pen) + Sync);
 
 pub struct Piece<'a> {
     pub kind: Kind,
@@ -118,7 +118,7 @@ pub struct Piece<'a> {
     /// In the colour of the material.
     pub on: bool,
     /// How a side of folded paper meets the light, from -1 to 1.
-    pub fold: Option<&'a dyn Fn(f32) -> f32>,
+    pub fold: Option<&'a (dyn Fn(f32) -> f32 + Sync)>,
     /// The brush went from side to side.
     pub across: bool,
     pub seed: f32,
@@ -183,17 +183,17 @@ impl<'a> Piece<'a> {
         let (s, seed) = (self.scale * 2.2, self.seed);
         let far = 3.4 * self.scale * self.fray;
         let mut cover = vec![0; w * h];
-        for y in 0..h {
-            for x in 0..w {
+        in_rows(&mut cover, w, |y, row| {
+            for (x, cover) in row.iter_mut().enumerate() {
                 let (u, v) = (x as f32 / s, y as f32 / s);
                 let dx = (noise(u + seed * 7.0, v) - 0.5) * far;
                 let dy = (noise(u, v + 40.0 + seed * 3.0) - 0.5) * far;
                 let near = |at: usize, by: f32, size: usize| {
                     ((at as f32 + by).round().max(0.0) as usize).min(size - 1)
                 };
-                cover[y * w + x] = solid[near(y, dy, h) * w + near(x, dx, w)];
+                *cover = solid[near(y, dy, h) * w + near(x, dx, w)];
             }
-        }
+        });
         cover
     }
 
@@ -213,8 +213,8 @@ impl<'a> Piece<'a> {
             smooth(&mut height, w, h, times);
         }
         let look = Look::of(self);
-        for y in 0..h {
-            for x in 0..w {
+        in_rows(&mut out.pixels, w, |y, row| {
+            for (x, out) in row.iter_mut().enumerate() {
                 let at = y * w + x;
                 if cover[at] == 0 {
                     continue;
@@ -236,9 +236,9 @@ impl<'a> Piece<'a> {
                     painted: art.map_or(0.0, |art| f32::from(art[at]) / 255.0),
                 };
                 let (colour, alpha) = self.colour(&look, &spot);
-                out.pixels[at] = premultiplied(colour, alpha);
+                *out = premultiplied(colour, alpha);
             }
-        }
+        });
     }
 
     fn colour(&self, look: &Look, spot: &Spot) -> (Rgb, f32) {
@@ -516,11 +516,12 @@ pub fn hash(x: i32, y: i32) -> f32 {
 }
 
 fn noise(x: f32, y: f32) -> f32 {
-    let (left, top) = (x.floor(), y.floor());
-    let (u, v) = (x - left, y - top);
+    // Rounding down is a slow call on older processors.
+    let down = |one: f32| one as i32 - i32::from(one < (one as i32) as f32);
+    let (a, b) = (down(x), down(y));
+    let (u, v) = (x - a as f32, y - b as f32);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let (s, t) = (ease(u), ease(v));
-    let (a, b) = (left as i32, top as i32);
     let (c, d) = (a.wrapping_add(1), b.wrapping_add(1));
     let upper = hash(a, b) * (1.0 - s) + hash(c, b) * s;
     let lower = hash(a, d) * (1.0 - s) + hash(c, d) * s;
@@ -580,21 +581,47 @@ fn distance(cover: &[u8], w: usize, h: usize) -> Vec<f32> {
     far
 }
 
+/// Works on the rows of a large picture side by side.
+fn in_rows<T: Send>(all: &mut [T], width: usize, work: impl Fn(usize, &mut [T]) + Sync) {
+    const SMALL: usize = 200_000;
+    let rows = all.len() / width.max(1);
+    let hands = match all.len() < SMALL {
+        true => 1,
+        false => std::thread::available_parallelism().map_or(1, |many| many.get().min(8)),
+    };
+    if hands == 1 {
+        let rows = all.chunks_mut(width.max(1)).enumerate();
+        return rows.for_each(|(y, row)| work(y, row));
+    }
+    let part = rows.div_ceil(hands);
+    std::thread::scope(|scope| {
+        for (at, rows) in all.chunks_mut(part * width).enumerate() {
+            let work = &work;
+            scope.spawn(move || {
+                let rows = rows.chunks_mut(width).enumerate();
+                rows.for_each(|(y, row)| work(at * part + y, row));
+            });
+        }
+    });
+}
+
 fn smooth(height: &mut Vec<f32>, w: usize, h: usize, times: usize) {
     if w < 3 || h < 3 {
         return;
     }
     let mut next = height.clone();
     for _ in 0..times {
-        for y in 1..h - 1 {
+        in_rows(&mut next, w, |y, out| {
+            if y == 0 || y + 1 == h {
+                return;
+            }
             let rows = (&height[(y - 1) * w..y * w], &height[y * w..(y + 1) * w]);
             let below = &height[(y + 1) * w..(y + 2) * w];
-            let out = &mut next[y * w..(y + 1) * w];
             for x in 1..w - 1 {
                 let here = rows.1[x] * 2.0 + rows.1[x - 1] + rows.1[x + 1];
                 out[x] = (here + rows.0[x] + below[x]) / 6.0;
             }
-        }
+        });
         std::mem::swap(height, &mut next);
     }
 }

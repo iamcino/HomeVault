@@ -6,7 +6,7 @@ use crate::{
 
 /// The hills, from the farthest: their height, and where they start in the
 /// town.
-pub const HILLS: [(f32, f32); 3] = [(400.0, 110.0), (420.0, 218.0), (330.0, 380.0)];
+pub const HILLS: [(f32, f32); 3] = [(630.0, 110.0), (522.0, 218.0), (360.0, 380.0)];
 /// How far they reach beyond the town on the left.
 pub const HILL_MARGIN: f32 = 58.0;
 /// So many trees look different.

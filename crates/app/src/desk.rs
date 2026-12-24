@@ -5,6 +5,7 @@ mod cloud;
 mod hello;
 mod passkeys;
 mod second;
+mod town;
 
 use std::{
     collections::HashMap,
@@ -26,13 +27,15 @@ use vault_cli::{
     wire::{self, Answer, Ask},
 };
 use vault_client::{
-    about, second::LoginStep, site::Call, Agent, Draft, Entry, Field, Lasts, Request, Session,
-    Vault,
+    about, second::LoginStep, site::Call, streets, Agent, Draft, Entry, Field, Lasts, Request,
+    Session, Vault,
 };
 use vault_core::{
     code::Code as VaultCode,
     generator,
     item::{Item, Kind, Secret},
+    own::{Hidden, Street},
+    strength::Strength,
     totp::Totp,
 };
 
@@ -50,6 +53,7 @@ pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verifie
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
 pub use second::{SecondRows, SecondView};
+pub use town::{Place as Where, Town};
 
 type Result<T> = vault_cli::Result<T>;
 
@@ -174,12 +178,40 @@ pub enum Cmd {
     /// To the next item in the list, or the one before.
     Step(i32),
     Select(String),
+    /// Goes to a street, to an agent's houses, or back to the whole town.
+    Go(Where),
+    AddStreet(String),
+    RenameStreet {
+        id: String,
+        name: String,
+    },
+    RemoveStreet(String),
+    /// Puts an item on a street. Without one it stands apart.
+    MoveTo {
+        item: String,
+        street: String,
+    },
+    /// Opens the website of the chosen item.
+    OpenSite,
     Copy(String),
     Reveal(String),
     /// Opens the form, for the chosen item or a new one.
     Edit {
         new: bool,
     },
+    /// Asks for one value, to change it in its place.
+    EditValue(String),
+    /// A hidden field without a value goes away.
+    SetValue {
+        key: String,
+        value: String,
+    },
+    AddHidden {
+        name: String,
+        value: String,
+    },
+    /// Copies a recovery code and crosses it out, or takes that back.
+    UseCode(usize),
     Generate,
     /// Makes a password that can be pasted right away.
     NewPassword,
@@ -192,6 +224,12 @@ pub enum Cmd {
     },
     AddAgent(String),
     RemoveAgent(String),
+    /// Takes everything back that an agent may use.
+    TakeAllBack(String),
+    TakeBack {
+        agent: String,
+        item: String,
+    },
     /// By the id of an AI on this computer.
     Connect(String),
     Disconnect(String),
@@ -228,6 +266,10 @@ pub enum Update {
     All(Box<View>),
     Code(Code),
     Form(Draft),
+    /// Like `Done`, but what is being typed stays.
+    Said(Text),
+    /// What a value is now, for changing it.
+    Value(String, String),
     Password(String),
     /// Shown once and stored nowhere.
     Recovery(String),
@@ -303,6 +345,11 @@ pub struct View {
     /// What else the search finds: things the app can do.
     pub actions: Vec<(&'static str, Text)>,
     pub detail: Option<Detail>,
+    pub town: Town,
+    /// Every agent, also those of the apps.
+    pub guests: Vec<GuestRow>,
+    /// What the agent that was chosen may use.
+    pub lent: Vec<LentRow>,
     /// The AIs on this computer.
     pub apps: Vec<AppRow>,
     /// The agents that are none of those.
@@ -336,10 +383,46 @@ pub struct Row {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detail {
     pub row: Row,
+    pub house: vault_town::House,
+    pub street: String,
+    /// The user name, and the password under it. For a card or a note it is
+    /// what comes closest.
+    pub first: FieldRow,
+    pub safe: FieldRow,
     pub fields: Vec<FieldRow>,
+    /// The recovery codes. They are empty while they are hidden.
+    pub codes: Vec<CodeRow>,
+    pub codes_seen: bool,
+    /// From 0, weak, to 2. None without a password.
+    pub strength: Option<i32>,
+    /// Who has the same password.
+    pub twins: String,
+    pub has_site: bool,
     pub shares: Vec<ShareRow>,
     pub passkeys: Vec<String>,
     pub code: Option<Code>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CodeRow {
+    pub code: String,
+    /// On which day.
+    pub used: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuestRow {
+    pub id: String,
+    pub name: String,
+    pub count: usize,
+    pub on: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LentRow {
+    pub item: String,
+    pub name: String,
+    pub lasts: Text,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -349,6 +432,7 @@ pub struct FieldRow {
     /// Empty while a secret is hidden.
     pub value: String,
     pub secret: bool,
+    pub filled: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -364,6 +448,9 @@ pub struct ShareRow {
     pub name: String,
     pub how: Sharing,
     pub browser: bool,
+    /// How long it may use the item, and when it did the last time.
+    pub lasts: Text,
+    pub last: Text,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -496,6 +583,9 @@ pub struct Desk {
 struct Open {
     vault: Vault,
     entries: Vec<Entry>,
+    streets: Vec<Street>,
+    uses: town::Uses,
+    place: Where,
     agents: Vec<Agent>,
     shares: Vec<GivenShare>,
     waiting: Vec<(Uuid, Uuid, Request)>,
@@ -503,7 +593,7 @@ struct Open {
     seen: Vec<Uuid>,
     query: String,
     chosen: Option<Uuid>,
-    revealed: Vec<Field>,
+    revealed: Vec<String>,
     fetched: Instant,
     browsers: Browsers,
     mail: Option<MailSettings>,
@@ -552,7 +642,7 @@ impl Desk {
         self.last_use = Instant::now();
         let quiet = matches!(
             cmd,
-            Cmd::Touch | Cmd::Copy(_) | Cmd::CopyText(_) | Cmd::Generate
+            Cmd::Touch | Cmd::CopyText(_) | Cmd::Generate | Cmd::EditValue(_)
         );
         let mut updates = match self.run(cmd) {
             Ok(updates) => updates,
@@ -728,6 +818,7 @@ impl Desk {
                 let told = session.logout();
                 self.home.forget_session()?;
                 Browsers::forget_all(&self.home);
+                town::Uses::forget(&self.home);
                 self.forget_hello()?;
                 if self.offered != Offered::Cannot {
                     self.computer.list_passkeys(&[])?;
@@ -802,15 +893,64 @@ impl Desk {
                 open.chosen = id.parse().ok();
                 open.revealed.clear();
             }
+            Cmd::Go(place) => {
+                let open = self.opened()?;
+                open.place = place;
+                open.query.clear();
+                open.chosen = None;
+                open.revealed.clear();
+            }
+            Cmd::AddStreet(name) => {
+                let open = self.opened()?;
+                let street = Street {
+                    id: Uuid::new_v4(),
+                    name: street_name(&name)?,
+                    style: town::next_style(&open.streets),
+                };
+                let place = Where::Street(Some(street.id));
+                open.change_streets(|streets| streets.push(street))?;
+                open.place = place;
+            }
+            Cmd::RenameStreet { id, name } => {
+                let (id, name): (Uuid, _) = (id.parse()?, street_name(&name)?);
+                self.opened()?.change_streets(|streets| {
+                    let street = streets.iter_mut().find(|one| one.id == id);
+                    if let Some(street) = street {
+                        street.name = name;
+                    }
+                })?;
+            }
+            Cmd::RemoveStreet(id) => {
+                let id: Uuid = id.parse()?;
+                let open = self.opened()?;
+                // Its houses then are on no street, wherever they say they are.
+                open.change_streets(|streets| streets.retain(|one| one.id != id))?;
+                open.place = Where::Everywhere;
+                return Ok(vec![Update::Done(text("Đã xóa phố", "Street removed"))]);
+            }
+            Cmd::MoveTo { item, street } => {
+                let (item, street): (Uuid, _) = (item.parse()?, street.parse().ok());
+                let open = self.opened()?;
+                let entry = open.entries.iter_mut().find(|one| one.id == item);
+                streets::put(&open.vault, entry.ok_or("the item is gone")?, street)?;
+                open.fetch()?;
+            }
+            Cmd::OpenSite => {
+                let entry = self.opened()?.chosen()?;
+                let id = entry.id;
+                let site = site(&entry.item).ok_or("this item has no website")?;
+                self.computer.open_page(&site)?;
+                self.used(id);
+            }
             Cmd::Copy(key) => {
                 let entry = self.opened()?.chosen()?;
-                let field = field(&key)?;
-                let value = field.of(&entry.item).ok_or("this field is empty")?;
-                let value = match field {
-                    Field::Totp => Totp::parse(value)?.code(now()).0,
-                    _ => value.to_owned(),
+                let id = entry.id;
+                let value = match key.as_str() {
+                    "totp" => code(&entry.item).map(|code| code.value),
+                    _ => value(&entry.item, &key),
                 };
-                self.copy(value)?;
+                self.copy(value.ok_or("this field is empty")?)?;
+                self.used(id);
                 return Ok(vec![copied()]);
             }
             Cmd::CopyText(value) => {
@@ -818,12 +958,60 @@ impl Desk {
                 return Ok(vec![copied()]);
             }
             Cmd::Reveal(key) => {
-                let field = field(&key)?;
                 let revealed = &mut self.opened()?.revealed;
-                match revealed.iter().position(|one| *one == field) {
+                match revealed.iter().position(|one| *one == key) {
                     Some(at) => drop(revealed.remove(at)),
-                    None => revealed.push(field),
+                    None => revealed.push(key),
                 }
+            }
+            Cmd::EditValue(key) => {
+                let entry = self.opened()?.chosen()?;
+                let value = match key.as_str() {
+                    "name" => Some(entry.item.name.clone()),
+                    _ => value(&entry.item, &key),
+                };
+                return Ok(vec![Update::Value(key, value.unwrap_or_default())]);
+            }
+            Cmd::SetValue { key, value } => {
+                self.opened()?
+                    .change(|item| set_value(item, &key, &value))?;
+                return Ok(vec![Update::Done(text("Đã lưu", "Saved"))]);
+            }
+            Cmd::AddHidden { name, value } => {
+                if name.trim().is_empty() {
+                    return Err("give the hidden field a name".into());
+                }
+                self.opened()?.change(|item| {
+                    item.own.hidden.push(Hidden {
+                        name: name.trim().into(),
+                        value: value.into(),
+                    });
+                    Ok(())
+                })?;
+                return Ok(vec![Update::Done(text("Đã lưu", "Saved"))]);
+            }
+            Cmd::UseCode(at) => {
+                let entry = self.opened()?.chosen()?;
+                let (id, one) = (entry.id, entry.item.own.codes.get(at).cloned());
+                let one = one.ok_or("the item is gone")?;
+                let used = match one.used {
+                    Some(_) => None,
+                    None => Some(now()),
+                };
+                if used.is_some() {
+                    self.copy(one.code.as_str().into())?;
+                    self.used(id);
+                }
+                self.opened()?.change(|item| {
+                    if let Some(one) = item.own.codes.get_mut(at) {
+                        one.used = used;
+                    }
+                    Ok(())
+                })?;
+                return Ok(vec![Update::Said(match used {
+                    Some(_) => text("Đã sao chép và gạch mã này", "Copied, and crossed out"),
+                    None => text("Đã bỏ gạch", "Not crossed out any more"),
+                })]);
             }
             Cmd::Edit { new } => {
                 let draft = match new {
@@ -848,7 +1036,19 @@ impl Desk {
                 ))]);
             }
             Cmd::Save(draft) => {
-                self.opened()?.save(draft)?;
+                let is_new = draft.id.is_empty();
+                let open = self.opened()?;
+                open.save(draft)?;
+                let chosen = open.chosen.filter(|_| is_new);
+                // It is built where the person looks.
+                if let (Some(id), Where::Street(Some(street))) = (chosen, open.place) {
+                    let entry = open.entries.iter_mut().find(|one| one.id == id);
+                    streets::put(&open.vault, entry.ok_or("the item is gone")?, Some(street))?;
+                    open.fetch()?;
+                }
+                if let Some(id) = chosen {
+                    self.used(id);
+                }
                 return Ok(vec![Update::Done(text("Đã lưu", "Saved"))]);
             }
             Cmd::Delete => {
@@ -882,6 +1082,16 @@ impl Desk {
                     agent,
                     ticket: ticket.to_string(),
                 }]);
+            }
+            Cmd::TakeBack { agent, item } => {
+                let (home, item) = (self.home.clone(), item.parse()?);
+                self.opened()?.take_back(&home, &agent, Some(item))?;
+                return Ok(vec![Update::Said(text("Đã thu hồi", "Taken back"))]);
+            }
+            Cmd::TakeAllBack(agent) => {
+                let home = self.home.clone();
+                self.opened()?.take_back(&home, &agent, None)?;
+                return Ok(vec![Update::Said(text("Đã thu hồi hết", "All taken back"))]);
             }
             Cmd::Answer {
                 request,
@@ -1010,8 +1220,12 @@ impl Desk {
         };
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
+        let uses = town::Uses::load(&self.home, &vault);
         let mut open = Open {
             vault,
+            streets: Vec::new(),
+            uses,
+            place: Where::Everywhere,
             entries: Vec::new(),
             agents: Vec::new(),
             shares: Vec::new(),
@@ -1037,6 +1251,13 @@ impl Desk {
         self.open
             .as_mut()
             .ok_or_else(|| "the vault is locked".into())
+    }
+
+    /// Turns on the lights of a house.
+    fn used(&mut self, item: Uuid) {
+        if let Some(open) = &mut self.open {
+            open.uses.note(&self.home, &open.vault, item);
+        }
     }
 
     fn copy(&mut self, value: String) -> Result<()> {
@@ -1252,13 +1473,62 @@ fn actions(query: &str) -> Vec<(&'static str, Text)> {
 
 impl Open {
     fn fetch(&mut self) -> Result<()> {
-        let mut entries = self.vault.items()?;
+        let all = self.vault.sealed_items()?;
+        let mut entries = self.vault.read(&all)?;
+        self.streets = streets::of(&self.vault, &all)?;
         entries.sort_by_cached_key(|entry| entry.item.name.to_lowercase());
         self.agents = self.vault.agents()?;
         self.shares = self.vault.shares()?;
         self.entries = entries;
         self.fetched = Instant::now();
+        // What was looked at may be gone.
+        let is_there = match self.place {
+            Where::Street(Some(id)) => self.streets.iter().any(|one| one.id == id),
+            Where::Agent(id) => self.agents.iter().any(|one| one.account == id),
+            _ => true,
+        };
+        if !is_there {
+            self.place = Where::Everywhere;
+        }
         Ok(())
+    }
+
+    fn change_streets(&mut self, change: impl FnOnce(&mut Vec<Street>)) -> Result<()> {
+        let mut new = self.streets.clone();
+        change(&mut new);
+        streets::save(&self.vault, new)?;
+        self.fetch()
+    }
+
+    /// Changes the chosen item. When that fails, it is as it was.
+    fn change(&mut self, change: impl FnOnce(&mut Item) -> Result<()>) -> Result<()> {
+        let chosen = self.chosen;
+        let entry = self.entries.iter_mut().find(|one| Some(one.id) == chosen);
+        let entry = entry.ok_or("choose an item first")?;
+        let before = entry.item.clone();
+        let done = change(&mut entry.item).and_then(|()| match entry.item == before {
+            true => Ok(()),
+            false => Ok(self.vault.update(entry)?),
+        });
+        if done.is_err() {
+            entry.item = before;
+            return done;
+        }
+        self.fetch()
+    }
+
+    /// Takes one item back from an agent, or all of them.
+    fn take_back(&mut self, home: &Home, agent: &str, item: Option<Uuid>) -> Result<()> {
+        let account: Uuid = agent.parse()?;
+        let agent = self.agents.iter().find(|one| one.account == account);
+        let agent = agent.ok_or("the agent is gone")?;
+        for entry in &mut self.entries {
+            let is_given = |share: &GivenShare| share.item == entry.id && share.to == account;
+            if item.is_none_or(|item| item == entry.id) && self.shares.iter().any(is_given) {
+                approve::unshare(home, &self.vault, entry, agent)?;
+            }
+        }
+        self.fetch()
     }
 
     fn chosen(&self) -> Result<&Entry> {
@@ -1344,6 +1614,10 @@ impl Open {
     fn found(&self) -> Vec<&Entry> {
         let words = fold(&self.query);
         let words: Vec<_> = words.split_whitespace().collect();
+        if words.is_empty() {
+            let here = |entry: &&Entry| self.is_at(entry);
+            return self.entries.iter().filter(here).collect();
+        }
         let fits = |entry: &&Entry| {
             let text = [entry.item.name.as_str(), about(&entry.item)]
                 .into_iter()
@@ -1362,7 +1636,9 @@ impl Open {
         view.at = found.iter().position(|one| Some(one.id) == self.chosen);
         view.items = found.into_iter().map(row).collect();
         view.actions = actions(&self.query);
-        view.detail = self.chosen().ok().map(|entry| self.detail(entry));
+        view.detail = self.chosen().ok().map(|entry| self.detail(home, entry));
+        view.town = self.town();
+        self.show_guests(home, view);
         let names: HashMap<_, _> = self
             .entries
             .iter()
@@ -1440,31 +1716,83 @@ impl Open {
         }
     }
 
-    fn detail(&self, entry: &Entry) -> Detail {
-        let fields = Field::filled(&entry.item)
-            .into_iter()
-            .filter(|field| *field != Field::Totp)
-            .map(|field| {
-                // Notes are long, and people look at them to read them.
-                let secret = field.is_secret() && field != Field::Notes;
-                let urls = entry.item.urls.join("\n");
-                let value = match field {
-                    Field::Url => &urls,
-                    _ => field.of(&entry.item).unwrap_or_default(),
-                };
-                FieldRow {
-                    key: field.name().into(),
-                    label: label(field),
-                    value: match secret && !self.revealed.contains(&field) {
-                        true => String::new(),
-                        false => value.into(),
-                    },
-                    secret,
+    /// The agents beside the town, and what the chosen one may use.
+    fn show_guests(&self, home: &Home, view: &mut View) {
+        for agent in &self.agents {
+            let on = self.place == Where::Agent(agent.account);
+            let shares = self.shares.iter().filter(|share| share.to == agent.account);
+            view.guests.push(GuestRow {
+                id: agent.account.to_string(),
+                name: called(&agent.name),
+                count: shares.count(),
+                on,
+            });
+            if !on {
+                continue;
+            }
+            for entry in &self.entries {
+                if let Some(share) = self.given(entry.id, agent.account) {
+                    view.lent.push(LentRow {
+                        item: entry.id.to_string(),
+                        name: plain(&entry.item.name),
+                        lasts: lasts(home, share),
+                    });
                 }
-            })
-            .collect();
+            }
+        }
+    }
+
+    fn field(&self, item: &Item, key: &str, label: Text, secret: bool) -> FieldRow {
+        let value = value(item, key);
+        let hidden = secret && !self.revealed.iter().any(|one| one == key);
+        FieldRow {
+            key: key.into(),
+            label,
+            filled: value.is_some(),
+            value: value.filter(|_| !hidden).unwrap_or_default(),
+            secret,
+        }
+    }
+
+    fn detail(&self, home: &Home, entry: &Entry) -> Detail {
+        let item = &entry.item;
+        let (first, safe, rest): (_, _, &[Field]) = match &item.kind {
+            Kind::Card(_) => (
+                Field::Holder,
+                Some(Field::Number),
+                &[
+                    Field::ExpiryMonth,
+                    Field::ExpiryYear,
+                    Field::Code,
+                    Field::Url,
+                    Field::Notes,
+                ],
+            ),
+            Kind::Login(_) => (
+                Field::Username,
+                Some(Field::Password),
+                &[Field::Url, Field::Notes],
+            ),
+            _ => (Field::Notes, None, &[Field::Url]),
+        };
+        let shown = |field: Field| {
+            // Notes are long, and people look at them to read them.
+            let secret = field.is_secret() && field != Field::Notes;
+            self.field(item, field.name(), label(field), secret)
+        };
+        let hidden = item.own.hidden.iter().enumerate().map(|(at, one)| {
+            let name = plain(&one.name);
+            let key = format!("{HIDDEN}{at}");
+            self.field(item, &key, Text(name.clone(), name), true)
+        });
+        let uses = match self.shares.iter().any(|share| share.item == entry.id) {
+            true => home.uses(),
+            false => Vec::new(),
+        };
         let shares = self.agents.iter().map(|agent| {
             let given = self.given(entry.id, agent.account);
+            let mut uses = uses.iter().rev();
+            let last = uses.find(|one| one.item == entry.id && one.agent == agent.name);
             ShareRow {
                 agent: agent.account.to_string(),
                 name: called(&agent.name),
@@ -1474,24 +1802,170 @@ impl Open {
                     Some(Use::Auto) => Sharing::Auto,
                 },
                 browser: given.is_some_and(|share| share.browser),
+                lasts: given.map(|share| lasts(home, share)).unwrap_or_default(),
+                last: last.map(|one| ago(one.at)).unwrap_or_default(),
             }
         });
-        let passkeys = match &entry.item.kind {
+        let passkeys = match &item.kind {
             Kind::Login(login) => login.passkeys.iter().map(|one| plain(&one.rp_id)).collect(),
             _ => Vec::new(),
         };
+        let codes_seen = self.revealed.iter().any(|one| one == CODES);
+        let codes = item.own.codes.iter().map(|one| CodeRow {
+            code: match codes_seen {
+                true => one.code.as_str().into(),
+                false => String::new(),
+            },
+            used: one.used.map(day),
+        });
+        let password = Field::Password.of(item);
+        let twins = self.twins(entry).into_iter();
+        let twins: Vec<_> = twins.map(|one| plain(&one.item.name)).collect();
+        let town = self.town();
+        let id = entry.id.to_string();
+        let house = town.houses.iter().find(|one| one.id == id);
         Detail {
             row: row(entry),
-            fields,
+            house: house.map(|one| one.house).unwrap_or_default(),
+            street: self
+                .street_of(entry)
+                .map(|one| one.id.to_string())
+                .unwrap_or_default(),
+            first: shown(first),
+            safe: safe.map(shown).unwrap_or_default(),
+            fields: rest.iter().copied().map(shown).chain(hidden).collect(),
+            codes: codes.collect(),
+            codes_seen,
+            strength: password.map(|password| Strength::of(password) as i32),
+            twins: twins.join(", "),
+            has_site: site(item).is_some(),
             shares: shares.collect(),
             passkeys,
-            code: code(&entry.item),
+            code: code(item),
         }
     }
 }
 
+/// What the parts are called that only the owner has.
+const CODES: &str = "codes";
+const HIDDEN: &str = "hidden:";
+
+fn value(item: &Item, key: &str) -> Option<String> {
+    let value = if key == CODES {
+        item.own.codes_text()
+    } else if let Some(at) = key.strip_prefix(HIDDEN) {
+        let one = item.own.hidden.get(at.parse::<usize>().ok()?)?;
+        one.value.as_str().into()
+    } else {
+        match field(key).ok()? {
+            Field::Url => item.urls.join("\n"),
+            field => field.of(item)?.into(),
+        }
+    };
+    (!value.is_empty()).then_some(value)
+}
+
+fn set_value(item: &mut Item, key: &str, value: &str) -> Result<()> {
+    if key == CODES {
+        item.own.set_codes(value, now());
+    } else if key == "name" {
+        if value.trim().is_empty() {
+            return Err("give the item a name".into());
+        }
+        item.name = value.trim().into();
+    } else if let Some(at) = key.strip_prefix(HIDDEN) {
+        let at: usize = at.parse()?;
+        if at < item.own.hidden.len() {
+            match value.is_empty() {
+                true => drop(item.own.hidden.remove(at)),
+                false => item.own.hidden[at].value = value.to_owned().into(),
+            }
+        }
+    } else {
+        field(key)?.set(item, value)?;
+    }
+    Ok(())
+}
+
+fn street_name(name: &str) -> Result<String> {
+    match name.trim() {
+        "" => Err("give the street a name".into()),
+        name => Ok(name.chars().take(40).collect()),
+    }
+}
+
+/// The address to open for an item. What is no website is not opened.
+fn site(item: &Item) -> Option<String> {
+    let url = item.urls.first()?.trim();
+    let is_web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
+    if url.contains("://") {
+        return is_web(url).then(|| url.into());
+    }
+    let host = url.split(['/', ':']).next().unwrap_or_default();
+    if host.is_empty() || !host.contains('.') && host != "localhost" {
+        return None;
+    }
+    // Things at home have no certificate.
+    let at_home = host.parse::<std::net::Ipv4Addr>().is_ok()
+        || host == "localhost"
+        || host.ends_with(".local");
+    Some(format!("http{}://{url}", if at_home { "" } else { "s" }))
+}
+
+/// How long an agent may use an item, in the words for its row.
+fn lasts(home: &Home, share: &GivenShare) -> Text {
+    let plans = home.plans(share.to);
+    let plan = plans
+        .iter()
+        .map(|saved| &saved.plan)
+        .find(|plan| plan.items.contains(&share.item) && plan.holds(now()));
+    let left = |until: u64| lasting(Lasts::Seconds(until.saturating_sub(now())));
+    match (plan, share.usage, share.expires) {
+        (Some(plan), ..) if plan.until.is_some() => {
+            let left = left(plan.until.unwrap_or_default());
+            Text(format!("Còn {}", left.0), format!("{} left", left.1))
+        }
+        (None, Use::Ask, _) => text("Mỗi lần đều hỏi bạn", "Asks you every time"),
+        (_, _, Some(until)) => {
+            let left = left(until.max(0) as u64);
+            Text(format!("Còn {}", left.0), format!("{} left", left.1))
+        }
+        _ => text("Tới khi bạn thu hồi", "Until you take it back"),
+    }
+}
+
+fn ago(at: u64) -> Text {
+    let seconds = now().saturating_sub(at);
+    let (count, vi, en) = match seconds {
+        ..3600 => (seconds / 60, "phút", "min"),
+        ..172_800 => (seconds / 3600, "giờ", "h"),
+        _ => (seconds / 86_400, "ngày", "days"),
+    };
+    match count {
+        0 => text("Vừa dùng", "Used just now"),
+        _ => Text(
+            format!("Dùng {count} {vi} trước"),
+            format!("Used {count} {en} ago"),
+        ),
+    }
+}
+
+/// The day of a time, in the way of the calendar.
+fn day(at: u64) -> String {
+    let days = at / 86_400 + 719_468;
+    let era = days / 146_097;
+    let of_era = days % 146_097;
+    let year = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = year + era * 400 + u64::from(month <= 2);
+    format!("{day:02}/{month:02}/{year}")
+}
+
 fn copied() -> Update {
-    Update::Done(text(
+    Update::Said(text(
         "Đã sao chép. Tự xóa sau 30 giây",
         "Copied. Cleared in 30 seconds",
     ))
@@ -1681,6 +2155,10 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
             "Thiết bị này chưa đăng nhập",
         ),
         ("give the item a name", "Hãy đặt tên cho mục này"),
+        ("give the street a name", "Hãy đặt tên cho phố"),
+        ("give the hidden field a name", "Hãy đặt tên cho ô ẩn"),
+        ("this item has no website", "Mục này chưa có trang web"),
+        ("this field is empty", "Ô này đang trống"),
         ("give the agent a name", "Hãy đặt tên cho agent"),
         (
             "this is not a one-time code setup",

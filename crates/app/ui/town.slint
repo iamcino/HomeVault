@@ -1,0 +1,320 @@
+// The town: every item is a house, every street a group. The pictures come
+// from Rust, which paints them in the chosen material.
+
+import {
+    Theme, Lang, FocusRing, InputModality, Motion, TooltipBubble, Material, MaterialButton, MaterialSurface, MaterialPart,
+} from "@cino-ui";
+import { State, Town, HouseRow, TreeRow } from "state.slint";
+import { Glyphs } from "glyphs.slint";
+import { Glyph, Hint } from "touch.slint";
+import { Word, Paints } from "words.slint";
+
+// An agent carries a light, so that one sees where it is.
+export component Lantern {
+    in property <length> size: 26px;
+    width: root.size;
+    height: root.size;
+    Rectangle {
+        x: root.size * 0.82;
+        y: root.size * 0.42;
+        width: root.size * 0.36;
+        height: root.size * 0.46;
+        border-radius: root.size * 0.13;
+        background: Paints.lamp;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Paints.lamp;
+    }
+    Rectangle {
+        border-radius: Material.paper ? 4px : root.size / 2;
+        background: Material.fill;
+        Glyph { size: root.size * 0.68; icon: Glyphs.agent; ink: Material.on-fill; heat: 1; }
+    }
+}
+
+component Home {
+    in property <HouseRow> home;
+    in property <float> scale;
+    in property <float> quality;
+    // Room for its name.
+    in property <length> slot;
+    in property <bool> inside;
+    callback enter();
+    callback dragged(length, length);
+    callback dropped();
+    property <bool> warm: area.has-hover || (keys.has-focus && InputModality.keyboard);
+    property <length> lift: area.pressed ? 1px : root.warm ? -4px : 0px;
+    animate lift { duration: Motion.reduced ? 0ms : 200ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.home.name;
+    accessible-description: root.home.about + (root.home.weak ? ". " + Lang.t("Mật khẩu yếu", "Weak password") : "")
+        + (root.home.agents > 0 ? ". " + Lang.t(root.home.agents + " agent được dùng", root.home.agents + (root.home.agents == 1 ? " agent may use it" : " agents may use it")) : "");
+    accessible-item-selected: root.home.chosen;
+    accessible-action-default => { root.enter(); }
+    face := Rectangle {
+        opacity: root.home.away ? 0.12 : 1;
+        animate opacity { duration: Motion.base; }
+        Image {
+            x: -18px * root.scale;
+            y: -18px * root.scale + root.lift;
+            width: root.width + 36px * root.scale;
+            height: root.height + 36px * root.scale;
+            source: Town.house(Material.kind, Theme.dark, root.home.style, root.home.seed, root.home.grown, root.home.lit, root.home.ajar, root.quality);
+        }
+        if root.home.agents > 0: Lantern { x: root.width - self.width * 0.62; y: root.height - self.height + 3px; size: max(17px, 22px * root.scale); }
+        name := Rectangle {
+            property <bool> on: root.warm || root.home.chosen;
+            x: (root.width - self.width) / 2;
+            y: root.height + 4px;
+            // Under the pointer all of it is there.
+            width: root.warm ? words.preferred-width + 12px : min(words.preferred-width + 12px, max(root.slot, 64px));
+            height: 20px + Theme.line-grow;
+            border-radius: Material.paper ? 3px : 7px;
+            background: self.on ? Material.fill : Paints.sheet.with-alpha(0.78);
+            words := Text {
+                x: 6px;
+                width: parent.width - 12px;
+                height: 100%;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                text: root.home.name;
+                font-size: 12.5px;
+                font-weight: 500;
+                color: name.on ? Material.on-fill : Material.ink;
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: !root.inside && !root.home.away;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.enter(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea {
+        enabled: !root.inside && !root.home.away;
+        mouse-cursor: pointer;
+        height: parent.height + 24px;
+        property <bool> moving;
+        moved => {
+            if (self.pressed && !self.moving && (abs(self.mouse-x - self.pressed-x) > 7px || abs(self.mouse-y - self.pressed-y) > 7px)) { self.moving = true; }
+            if (self.moving) { root.dragged(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && self.moving) { root.dropped(); }
+            if (event.kind == PointerEventKind.cancel) { self.moving = false; root.dropped(); }
+        }
+        clicked => {
+            // The end of a drag is no click.
+            if (self.moving) { self.moving = false; } else { Material.touched(4); root.enter(); }
+        }
+    }
+    if root.home.about != "": Tooltip { TooltipBubble { text: root.home.about; } }
+}
+
+component Grown inherits Image {
+    in property <TreeRow> tree;
+    in property <float> scale;
+    in property <float> quality;
+    in property <length> left;
+    in property <length> top;
+    property <float> size: root.tree.size * root.scale;
+    x: root.left + root.tree.x * root.scale - 40px * root.size;
+    y: root.top + root.tree.y * root.scale - 78px * root.size;
+    width: 80px * root.size;
+    height: 96px * root.size;
+    source: Town.tree(Material.kind, Theme.dark, root.tree.kind, root.quality);
+}
+
+component Hill inherits Image {
+    in property <int> number;
+    in property <length> wide;
+    in property <float> scale;
+    in property <length> left;
+    in property <length> top;
+    in property <length> town;
+    x: root.left + (root.town - root.wide) / 2 * root.scale - 58px * root.scale;
+    y: root.top + ([110px, 218px, 380px][root.number]) * root.scale;
+    width: (root.wide + 116px) * root.scale;
+    height: ([666px, 558px, 396px][root.number]) * root.scale;
+    image-fit: fill;
+    source: Town.hill(Material.kind, Theme.dark, root.number, root.wide);
+}
+
+export component Street inherits Rectangle {
+    // The window gives the size, so that it can decide what fits.
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    clip: true;
+    // The hills run on under the menu on the left, the houses do not.
+    in property <length> inset;
+    property <length> free: root.width - root.inset;
+    // A house is open, and the town is far behind it.
+    in property <bool> inside;
+    callback enter(string);
+    callback show-waiting();
+
+    // As large as it fits. A narrow window shows a part, to be pulled along.
+    property <float> whole: clamp(min(root.free / Town.width, (root.height - 24px) / 600px), root.free < 700px ? 0.62 : 0.5, 1.7);
+    property <bool> near: root.inside || Town.focused;
+    property <float> wanted: root.inside ? clamp(330px / max(60px, Town.here-height), 1, 4)
+        : Town.focused ? clamp(min(root.free * 0.94 / Town.focus-width, (root.height - 60px) / Town.focus-height), root.whole, 2.4)
+        : root.whole;
+    // The camera goes to its place. When the window grows it is there at once.
+    property <float> closer: root.wanted / root.whole;
+    property <length> at-x: root.inside ? Town.here-x : Town.focused ? Town.focus-x : Town.width / 2;
+    property <length> at-y: root.inside ? Town.here-y : Town.focused ? Town.focus-y : 320px;
+    property <float> lean: root.near ? 1 : 0;
+    property <duration> pace: Motion.reduced ? 0ms : 700ms;
+    animate closer, at-x, at-y, lean { duration: root.pace; easing: cubic-bezier(0.3, 0, 0.15, 1); }
+    property <float> scale: root.whole * root.closer;
+    property <length> pan;
+    property <length> room: max(0px, (Town.width * root.whole - root.free) / 2);
+    property <length> world: Town.width * root.scale;
+    property <length> free-left: root.inset + root.free / 2 - root.at-x * root.scale + root.pan * (1 - root.lean);
+    property <length> left: root.world > root.free ? clamp(root.free-left, root.width - root.world, root.inset) : root.inset + (root.free - root.world) / 2;
+    property <length> foot: 640px * root.scale;
+    property <length> top: max((root.height * 0.56 - root.at-y * root.scale) * root.lean + (root.height - 12px - root.foot) * (1 - root.lean), root.height - root.foot);
+    // Painted once for where the camera goes, in steps, so that it is not
+    // painted on the way.
+    pure function quality(large: float) -> float {
+        return clamp(ceil((root.inside ? root.whole : root.wanted) * large * (1px / 1phx) * 2) / 2, 1, 3);
+    }
+    property <length> hills: max(Town.width, (root.width + root.inset + 40px) / root.whole);
+
+    pull := TouchArea {
+        enabled: !root.near && root.room > 0px;
+        property <length> start;
+        pointer-event(event) => { if (event.kind == PointerEventKind.down) { self.start = root.pan; } }
+        moved => { root.pan = clamp(self.start + self.mouse-x - self.pressed-x, -root.room, root.room); }
+        scroll-event(event) => {
+            root.pan = clamp(root.pan + event.delta-x + event.delta-y, -root.room, root.room);
+            accept
+        }
+    }
+    world := Rectangle {
+        opacity: root.inside ? 0.06 : 1;
+        animate opacity { duration: Motion.reduced ? 0ms : 350ms; }
+        if Material.drawn: Rectangle {
+            Hill { number: 0; wide: root.hills; scale: root.scale; left: root.left; top: root.top; town: Town.width; }
+            Image {
+                x: root.left + (Town.width * 0.74 - 18px) * root.scale;
+                y: root.top - 6px * root.scale;
+                width: 108px * root.scale;
+                height: 108px * root.scale;
+                opacity: Town.focused ? 0 : 1;
+                animate opacity { duration: Motion.base; }
+                source: Town.disc(Material.kind, Theme.dark, root.quality(1));
+            }
+            Hill { number: 1; wide: root.hills; scale: root.scale; left: root.left; top: root.top; town: Town.width; }
+            for tree in Town.trees-far: Grown { tree: tree; scale: root.scale; quality: root.quality(1); left: root.left; top: root.top; }
+        }
+        for home in Town.far: Home {
+            home: home;
+            scale: root.scale;
+            quality: root.quality(1);
+            slot: 126px * root.scale;
+            inside: root.inside;
+            width: home.width * self.scale;
+            height: home.height * self.scale;
+            x: root.left + home.x * root.scale - self.width / 2;
+            y: root.top + home.y * root.scale - self.height;
+            enter => { root.enter(home.id); }
+            dragged(x, y) => { Town.dragged = home.id; Town.drag-name = home.name; Town.drag-x = x; Town.drag-y = y; }
+            dropped => { Town.drop(); }
+        }
+        if Material.drawn: Rectangle {
+            Hill { number: 2; wide: root.hills; scale: root.scale; left: root.left; top: root.top; town: Town.width; }
+            for tree in Town.trees-middle: Grown { tree: tree; scale: root.scale; quality: root.quality(1); left: root.left; top: root.top; }
+        }
+        for home in Town.middle: Home {
+            home: home;
+            scale: root.scale * 1.12;
+            quality: root.quality(1.12);
+            slot: 126px * root.scale;
+            inside: root.inside;
+            width: home.width * self.scale;
+            height: home.height * self.scale;
+            x: root.left + home.x * root.scale - self.width / 2;
+            y: root.top + home.y * root.scale - self.height;
+            enter => { root.enter(home.id); }
+            dragged(x, y) => { Town.dragged = home.id; Town.drag-name = home.name; Town.drag-x = x; Town.drag-y = y; }
+            dropped => { Town.drop(); }
+        }
+        if Material.drawn: Rectangle {
+            for tree in Town.trees-front: Grown { tree: tree; scale: root.scale; quality: root.quality(1.15); left: root.left; top: root.top; }
+        }
+        for home in Town.front: Home {
+            home: home;
+            scale: root.scale * 1.22;
+            quality: root.quality(1.22);
+            slot: 126px * root.scale;
+            inside: root.inside;
+            width: home.width * self.scale;
+            height: home.height * self.scale;
+            x: root.left + home.x * root.scale - self.width / 2;
+            y: root.top + home.y * root.scale - self.height;
+            enter => { root.enter(home.id); }
+            dragged(x, y) => { Town.dragged = home.id; Town.drag-name = home.name; Town.drag-x = x; Town.drag-y = y; }
+            dropped => { Town.drop(); }
+        }
+        if Town.threads != "" && !root.inside: Path {
+            x: root.left;
+            y: root.top;
+            width: root.world;
+            height: root.foot;
+            viewbox-width: Town.width / 1px;
+            viewbox-height: 640;
+            commands: Town.threads;
+            stroke: Theme.danger;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+        }
+        for sign in Town.signs: Rectangle {
+            x: root.left + sign.x * root.scale - self.width / 2;
+            y: root.top + 582px * root.scale;
+            width: words.preferred-width + 18px;
+            height: 24px + Theme.line-grow;
+            border-radius: Material.paper ? 3px : 7px;
+            background: Paints.sheet.with-alpha(0.72);
+            words := Text { text: Lang.t(sign.name.vi, sign.name.en); font-size: 14px; font-weight: 500; color: Material.ink2; }
+        }
+        // Someone came with a light and waits to be let in.
+        if State.waiting.length > 0: HorizontalLayout {
+            x: root.inset + Theme.sp-6;
+            y: root.height - self.height - Theme.sp-3;
+            height: 34px;
+            spacing: Theme.sp-3;
+            VerticalLayout { alignment: center; Lantern { size: 32px; } }
+        }
+    }
+    if State.waiting.length > 0 && !root.inside: Rectangle {
+        x: root.inset + Theme.sp-6;
+        y: Theme.sp-3;
+        width: min(gate.preferred-width, root.free - 2 * Theme.sp-6);
+        height: gate.preferred-height;
+        MaterialSurface { width: 100%; height: 100%; seed: 4; }
+        gate := HorizontalLayout {
+            width: 100%;
+            padding: Theme.sp-3;
+            padding-left: Theme.sp-4;
+            spacing: Theme.sp-3;
+            VerticalLayout { alignment: center; Glyph { size: 22px; icon: Glyphs.agent; ink: Material.words; heat: 1; } }
+            Text {
+                horizontal-stretch: 1;
+                text: Lang.t(State.waiting[0].agent + " xin vào nhà " + State.waiting[0].items, State.waiting[0].agent + " asks to enter " + State.waiting[0].items);
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: Theme.fs-heading;
+                font-weight: 500;
+                color: Material.ink;
+            }
+            MaterialButton { text: Lang.t("Xem", "Look"); primary: true; clicked => { root.show-waiting(); } }
+            MaterialButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(State.waiting[0].request, "no", ""); } }
+        }
+    }
+}

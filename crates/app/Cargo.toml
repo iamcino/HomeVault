@@ -29,6 +29,7 @@ vault-cli = { path = "../cli" }
 vault-client = { path = "../client" }
 vault-core = { path = "../core" }
 vault-sync = { path = "../sync" }
+vault-town = { path = "../town" }
 webbrowser = "1"
 zeroize = "1.9"
 

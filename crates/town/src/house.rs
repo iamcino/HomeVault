@@ -221,7 +221,7 @@ pub(crate) fn roof(
     scale: f32,
     (style, w, r): (usize, f32, f32),
     seed: f32,
-    cut: Option<&dyn Fn(&mut Pen)>,
+    cut: Option<&(dyn Fn(&mut Pen) + Sync)>,
 ) -> Picture {
     let middle = ROOM + w / 2.0;
     let big = cut.is_some();

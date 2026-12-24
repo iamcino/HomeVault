@@ -125,7 +125,8 @@ impl Computer for Copied {
         let key = self.0.passkey.clone();
         thread::spawn(move || match page.contains("/passkey#") {
             true => drop(browser_page(&page, &key)),
-            false => drop(fake::agree(&page)),
+            false if page.contains('?') => drop(fake::agree(&page)),
+            false => {}
         });
         Ok(())
     }
@@ -382,11 +383,16 @@ impl App {
         panic!("the request did not come");
     }
 
-    /// Pictures of the screens, to look at: set HOME_VAULT_SHOTS to a folder.
+    /// Pictures of the screens, to look at: set HOME_VAULT_SHOTS to a folder,
+    /// and HOME_VAULT_SHOT to the names of a few, with commas.
     fn shot(&self, name: &str) {
         let Some(folder) = std::env::var_os("HOME_VAULT_SHOTS").map(PathBuf::from) else {
             return;
         };
+        let few = std::env::var("HOME_VAULT_SHOT").unwrap_or_default();
+        if !few.is_empty() && !few.split(',').any(|one| one == name) {
+            return;
+        }
         // It is about the step before.
         self.state().set_toast_shown(false);
         let mut sizes = vec![(name.to_owned(), 1100, 700)];
@@ -396,6 +402,11 @@ impl App {
         }
         for (name, width, height) in sizes {
             for variant in cino_ui::render::VARIANTS {
+                // A few pictures show each language and each light once.
+                let is_twice = !few.is_empty() && variant.dark != variant.english;
+                if is_twice || folder.join(variant.file_name(&name)).exists() {
+                    continue;
+                }
                 self.ui.global::<Theme>().set_dark(variant.dark);
                 self.ui.global::<Lang>().set_english(variant.english);
                 let settle = Duration::from_millis(300);
@@ -450,18 +461,16 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Cancel");
     assert_eq!(app.state().get_error(), "");
     app.click("GitHub");
-    let password = |app: &App| {
-        let fields = app.state().get_fields();
-        let field = fields.iter().find(|one| one.key == "password");
-        field.unwrap().value.to_string()
-    };
+    let password = |app: &App| app.state().get_safe().value.to_string();
     assert_eq!(password(&app), "");
-    app.click("Show");
+    app.click("Show Password");
     assert_eq!(password(&app), "s3cret-of-github");
     app.click("Copy Password");
     assert_eq!(*app.computer.copied.borrow(), "s3cret-of-github");
     assert_eq!(app.state().get_code().len(), 6);
+    app.click("Back to town");
     app.click("Cloudflare");
+    app.click("Back to town");
     app.click("GitHub");
     assert_eq!(password(&app), "", "hidden again");
 
@@ -477,6 +486,7 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Let an agent use it");
     app.click("Ask");
     assert!(app.state().get_shares().row_data(0).unwrap().how == Sharing::Ask);
     app.shot("item");
@@ -529,7 +539,7 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.shot("settings");
     app.click("Passwords");
     app.click("GitHub");
-    app.click("Show");
+    app.click("Show Password");
     app.sent.borrow_mut().push(Cmd::Lock);
     app.settle();
     assert_eq!(app.state().get_fields().row_count(), 0);
@@ -574,6 +584,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
 
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
     assert_eq!(row(&app).agent.items, "GitHub");
@@ -616,6 +627,7 @@ fn what_was_typed_for_one_request_does_not_count_for_the_next() {
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
     let first = app.ask(fill(&ticket, "GitHub", "first"));
@@ -1259,14 +1271,14 @@ fn without_a_pin_the_app_says_what_is_missing() {
     assert!(app.all("Make a PIN").is_empty());
     assert!(app.state().get_can_hello());
 
-    app.sheet("Appearance");
-    app.click_below("Paper");
+    app.click("Appearance");
+    app.click("Paper");
     assert_eq!(app.ui.global::<Material>().get_kind(), 2);
     let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
     assert_eq!(kept, "2");
 
     // The look of the season goes away with it, and the one before comes back.
-    app.click_below("Christmas");
+    app.click("Christmas");
     assert_eq!(app.ui.global::<Material>().get_kind(), 4);
     show::choose_material(&app.ui, app.home.path("material"), true);
     assert_eq!(app.ui.global::<Material>().get_kind(), 4);
@@ -1387,14 +1399,194 @@ fn everything_is_found_and_done_from_the_keyboard() {
     assert_eq!(app.state().get_items().row_count(), 0);
     app.shot("command");
     app.keys([Key::Return]);
-    app.button("Appearance");
+    app.button("Browsers");
     app.with_ctrl("f");
-    assert!(app.all("Appearance").is_empty());
+    assert!(app.all("Browsers").is_empty());
     app.with_ctrl("n");
     assert!(app.state().get_form_open());
     app.click("Cancel");
     app.with_ctrl("l");
     assert_eq!(app.state().get_stage(), Stage::Locked);
+}
+
+/// A town as large as a real one, looked at from everywhere.
+#[test]
+fn a_person_builds_streets_and_looks_into_houses() {
+    let mut app = App::new();
+    app.register();
+    let codes = "1. 4f7a-91cc\n2. 88de-02ab\n3. c03f-77e1\n4. 19bd-e5f0\n5. aa21-6c0d";
+    let streets = [
+        (
+            "Work",
+            vec!["GitHub", "Figma", "Cloudflare", "Notion", "GitLab", "Slack"],
+        ),
+        (
+            "Money",
+            vec!["Vietcombank", "MoMo", "Techcombank", "PayPal"],
+        ),
+        ("Shops", vec!["Shopee", "Tiki", "Lazada", "Amazon", "eBay"]),
+        ("Home", vec!["Home Assistant", "NAS", "Camera", "Router"]),
+        ("Fun", vec!["YouTube", "Netflix", "Steam", "Spotify"]),
+    ];
+    for (street, items) in &streets {
+        app.click("Add a street");
+        app.write("Name of the street", street);
+        app.click("Save street");
+        for (at, name) in items.iter().enumerate() {
+            let password = match (*name, at % 4) {
+                ("Shopee" | "Lazada", _) => "Mua-sam-vui-ve-9".to_owned(),
+                (_, 2) => format!("{name}1"),
+                _ => format!("Kd8-{name}-vQ2m-xT7z"),
+            };
+            let totp = if *name == "GitHub" { TOTP } else { "" };
+            app.add(name, "cino@example.com", &password, totp);
+        }
+    }
+    let town = || app.ui.global::<Town>();
+    assert_eq!(town().get_streets().row_count(), 5);
+    app.click("Passwords");
+    app.shot("town");
+    app.click("Work");
+    app.shot("town-street");
+    app.click("Passwords");
+
+    // Who may use what.
+    app.click("Agent");
+    for name in ["claude code", "codex"] {
+        app.click("Add agent");
+        app.write("Agent name", name);
+        app.click("Add");
+        app.click("Done");
+    }
+    app.click("Passwords");
+    for name in ["GitHub", "NAS", "Notion"] {
+        app.click(name);
+        app.click("Let an agent use it");
+        app.click("Auto");
+        app.click("Back to town");
+    }
+
+    // One house, value by value.
+    app.click("GitHub");
+    app.click("Add recovery codes");
+    app.write("Recovery codes", codes);
+    app.click("Save");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_codes_left(), 5);
+    assert!(app
+        .state()
+        .get_codes()
+        .iter()
+        .all(|one| one.code.is_empty()));
+    app.click("Show recovery codes");
+    app.click("88de-02ab. Copy and mark as used");
+    assert_eq!(*app.computer.copied.borrow(), "88de-02ab");
+    assert_eq!(app.state().get_codes_left(), 4);
+    app.shot("house");
+    let used = app.state().get_codes().row_data(1).unwrap().used;
+    app.click(&format!(
+        "88de-02ab. Used {used}. Click to take the mark off"
+    ));
+    assert_eq!(app.state().get_codes_left(), 5);
+    app.click("Add a hidden field");
+    app.write("Name of the hidden field", "PIN");
+    app.write("What to hide", "2468");
+    app.click("Save");
+    let pin = |app: &App| {
+        let fields = app.state().get_fields();
+        let pin = fields.iter().find(|one| one.own);
+        pin.map(|one| (one.filled, one.value.to_string()))
+    };
+    assert_eq!(pin(&app), Some((true, String::new())));
+    app.click("Copy PIN");
+    assert_eq!(*app.computer.copied.borrow(), "2468");
+    app.click("Edit PIN");
+    app.click("Delete");
+    assert_eq!(pin(&app), None);
+    app.click("Edit Password");
+    app.click("Make new");
+    let new = app.state().get_editing_text().to_string();
+    assert!(new.len() >= 16);
+    app.shot("house-edit");
+    app.click("Save");
+    app.click("Copy Password");
+    assert_eq!(*app.computer.copied.borrow(), new);
+    app.click("Edit name");
+    app.write("Name", "");
+    app.click("Save");
+    assert_eq!(app.state().get_error(), "Give the item a name");
+    app.write("Name", "GitHub");
+    app.click("Save");
+    app.click("Open the site of GitHub");
+    app.click("Back to town");
+    app.click("Camera");
+    app.shot("house-weak");
+    app.click("Back to town");
+
+    // An agent, and everything back from it.
+    app.click("What Codex may use");
+    assert_eq!(app.state().get_lent().row_count(), 3);
+    app.shot("agent");
+    app.click("Take back NAS");
+    assert_eq!(app.state().get_lent().row_count(), 2);
+    app.click("Take all back");
+    app.click("Take all back");
+    assert_eq!(app.state().get_lent().row_count(), 0);
+    app.click("All streets");
+
+    // A house moves, and a street goes without its houses.
+    let nas = app.state().get_items().iter().find(|one| one.name == "NAS");
+    app.state().invoke_move_to(nas.unwrap().id, 4);
+    app.settle();
+    let count = |app: &App, at| {
+        let streets = app.ui.global::<Town>().get_streets();
+        streets.row_data(at).map(|one| one.count)
+    };
+    assert_eq!((count(&app, 3), count(&app, 4)), (Some(3), Some(5)));
+    // By hand: Tiki is carried to the street that is called Money.
+    let middle = |app: &App, label: &str| {
+        let (one, size) = (
+            app.button(label).absolute_position(),
+            app.button(label).size(),
+        );
+        slint::LogicalPosition::new(one.x + size.width / 2.0, one.y + size.height / 2.0)
+    };
+    let (from, to) = (middle(&app, "Tiki"), middle(&app, "Money"));
+    let half = slint::LogicalPosition::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+    let button = slint::platform::PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position: from },
+        WindowEvent::PointerPressed {
+            position: from,
+            button,
+        },
+        WindowEvent::PointerMoved { position: half },
+        WindowEvent::PointerMoved { position: to },
+        WindowEvent::PointerReleased {
+            position: to,
+            button,
+        },
+    ] {
+        app.ui.window().dispatch_event(event);
+        app.settle();
+    }
+    assert_eq!((count(&app, 1), count(&app, 2)), (Some(5), Some(4)));
+    assert!(!app.state().get_inside(), "a drag is no click");
+    app.click("Fun");
+    app.click("Rename street");
+    app.write("Name of the street", "Play");
+    app.click("Save street");
+    app.click("Remove street");
+    app.click("Remove street");
+    assert_eq!(count(&app, 4), Some(5), "the ones without a street");
+    assert_eq!(app.state().get_total(), 23);
+
+    app.with_ctrl("f");
+    app.keys("li".chars().map(String::from));
+    app.shot("search");
+    app.click("Clear the search");
+    app.click("Appearance");
+    app.shot("looks");
 }
 
 #[test]

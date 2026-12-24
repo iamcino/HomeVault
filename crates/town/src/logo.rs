@@ -206,7 +206,10 @@ pub fn logo(kind: Kind, dark: bool, size: f32, scale: f32, tile: bool) -> Pictur
 }
 
 /// A part of the house, in the colour of the material.
-fn part((kind, dark, scale, grow): (Kind, bool, f32, f32), shape: &dyn Fn(&mut Pen)) -> Piece<'_> {
+fn part(
+    (kind, dark, scale, grow): (Kind, bool, f32, f32),
+    shape: &(dyn Fn(&mut Pen) + Sync),
+) -> Piece<'_> {
     Piece {
         round: 6.0 * grow,
         seed: 3.0,

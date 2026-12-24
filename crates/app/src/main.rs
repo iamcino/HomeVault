@@ -4,6 +4,7 @@
 mod browser;
 mod desk;
 mod host;
+mod paint;
 mod show;
 #[cfg(test)]
 mod tests;
