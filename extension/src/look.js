@@ -35,14 +35,22 @@ globalThis.homeVaultLook = (() => {
   }
 
   function choose(name) {
-    if (name === "wool" && localStorage.material !== "wool") localStorage.before = chosen();
+    keep(name);
+    // For lists inside of web pages, which cannot read what is kept here.
+    chrome.storage.local.set({ material: name, before: localStorage.before ?? NAMES[0] });
+  }
+
+  function keep(name) {
+    if (!NAMES.includes(name) || name === localStorage.material) return;
+    if (name === "wool") localStorage.before = chosen();
     localStorage.material = name;
-    // Lists inside of web pages cannot read what is kept here.
-    chrome.storage.local.set({ material: name });
     wear();
   }
 
   wear();
+  // The app on this computer may have changed it, see link.js.
+  chrome.storage.local.get("material").then(({ material }) => keep(material));
+  chrome.storage.local.onChanged.addListener(({ material }) => keep(material?.newValue));
   addEventListener("storage", wear);
   // Colour and light start where the finger is. With a key, in the middle.
   addEventListener(

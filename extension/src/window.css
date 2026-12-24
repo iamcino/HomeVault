@@ -97,7 +97,7 @@ svg .pane { opacity: .26; }
 .pick::after, .field.copies::after { border-width: 42px; border-image: var(--key-on) 84 fill; }
 button.icon::after, button.wide::after, .logo::before { border-image: var(--button-on) 68 fill; }
 .pick::before, button.icon::before, .field.copies::before { opacity: 0; transition: opacity .12s; }
-.pick:hover::before, button.icon:hover::before, .field.copies:hover::before, button.icon[aria-expanded="true"]::before { opacity: .75; }
+.pick:hover::before, button.icon:hover::before, .field.copies:hover::before { opacity: .75; }
 .pick::after, button.icon::after, button.wide::after, .field.copies::after { clip-path: circle(0 at calc(var(--x, 50%) + 24px) calc(var(--y, 50%) + 24px)); transition: clip-path 0s var(--off), opacity var(--off); opacity: 0; }
 :is(.pick, button.icon, button.wide):active::after, :is(.pick, .field.copies).done::after, :is(.pick, button.icon)[aria-current]::after, .pick:has(input[type="radio"]:checked)::after, button.main::after {
   clip-path: circle(150% at calc(var(--x, 50%) + 24px) calc(var(--y, 50%) + 24px)); transition: clip-path var(--on) var(--run), opacity 0s; opacity: 1;
@@ -193,7 +193,6 @@ footer { display: flex; justify-content: space-between; gap: 10px; }
 /* The window under the button in the toolbar. */
 body.popup { width: 360px; }
 #window { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
-.head { display: flex; flex-direction: column; gap: 16px; }
 header { display: flex; align-items: center; gap: 12px; }
 header h1 { font-size: 15px; flex: 1; }
 body.confirm #window { min-height: 100vh; padding: 24px; }

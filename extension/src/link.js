@@ -113,7 +113,19 @@ function inTurn(work) {
 }
 
 /** "open", "locked", "closed" (the app does not run) or "missing" (not set up). */
-export const state = () => inTurn(async () => (await send({ ask: "state" })).state);
+export const state = () =>
+  inTurn(async () => {
+    const answer = await send({ ask: "state" });
+    if (answer.material !== undefined) await follow(answer.material);
+    return answer.state;
+  });
+
+/** Wears what the app wears. */
+async function follow(number) {
+  const material = ["porcelain", "glass", "paper", "ink", "wool"][number];
+  const known = await chrome.storage.local.get("material");
+  if (material && known.material !== material) await chrome.storage.local.set({ material });
+}
 
 /** Brings the app's window up, and starts the app when needed. */
 export const show = () => inTurn(async () => (await send({ ask: "show" })).state);

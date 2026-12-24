@@ -9,7 +9,7 @@ mod second;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,10 @@ use vault_core::{
 
 use vault_sync::{Provider, Service};
 
-use crate::browser::{Asked, Browsers, Question};
+use crate::{
+    browser::{Asked, Browsers, Question},
+    show,
+};
 
 use second::Second;
 
@@ -937,7 +940,12 @@ impl Desk {
             _ => "locked",
         };
         let answer = match (question.asked, &mut self.open) {
-            (Asked::State, _) => json!({ "state": state }),
+            // The extension wears what the app wears.
+            (Asked::State, _) => {
+                let season = show::is_season(SystemTime::now());
+                let (material, _) = show::kept_material(&self.home.path("material"), season);
+                json!({ "state": state, "material": material })
+            }
             (Asked::Show, _) => {
                 updates.push(Update::Front);
                 json!({ "state": state })

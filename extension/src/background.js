@@ -176,8 +176,10 @@ const IN_LISTS = ["check", "clock", "close", "generate", "house", "key", "lock",
 const MATERIALS = ["porcelain", "glass", "paper", "ink", "wool"];
 
 async function look() {
-  const { material } = await chrome.storage.local.get("material");
-  const at = Math.max(0, MATERIALS.indexOf(material));
+  const { material, before } = await chrome.storage.local.get(["material", "before"]);
+  const today = new Date();
+  const season = today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 6);
+  const at = Math.max(0, MATERIALS.indexOf(material === "wool" && !season ? before : material));
   const drawings = IN_LISTS.map((name) => [name, globalThis.homeVaultGlyphs[name][at]]);
   return { material: MATERIALS[at], drawings: Object.fromEntries(drawings) };
 }

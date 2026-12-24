@@ -576,7 +576,6 @@ class Test:
         expect(page.get_by_role("status")).to_have_text("Copied")
         self.picture(page, "popup")
         page.set_viewport_size({"width": 360, "height": 520})
-        page.get_by_role("button", name="Change the look").click()
         self.looks(page, "popup")
         self.scan(page)
         page.get_by_role("button", name="Log out").click()

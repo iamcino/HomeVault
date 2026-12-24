@@ -2,7 +2,7 @@
 
 use std::{
     cell::Cell,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -568,15 +568,9 @@ fn set<T: Clone + PartialEq + 'static>(
     }
 }
 
-/// Paints the material that was chosen the last time, and keeps the next choice.
-pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
-    // The material has its own colours, so these older choices do not count.
-    ui.global::<Theme>().set_family(0);
-    ui.global::<AppearanceEvents>().set_auto_accent(false);
-    let material = ui.global::<Material>();
-    cino_ui::bind_materials!(&material);
-    // The chosen one, and behind the season the one to go back to.
-    let known = std::fs::read_to_string(&file).unwrap_or_default();
+/// The material to show, and the one to go back to after the season.
+pub fn kept_material(file: &Path, season: bool) -> (i32, i32) {
+    let known = std::fs::read_to_string(file).unwrap_or_default();
     let mut known = known.split_whitespace().map_while(|one| one.parse().ok());
     let chosen = known.next().unwrap_or(0);
     let before = match chosen {
@@ -584,11 +578,21 @@ pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
         _ => chosen,
     };
     let before = before.clamp(0, SEASON - 1);
-    material.set_kind(if season && chosen == SEASON {
-        SEASON
-    } else {
-        before
-    });
+    match chosen {
+        SEASON if season => (SEASON, before),
+        _ => (before, before),
+    }
+}
+
+/// Paints the material that was chosen the last time, and keeps the next choice.
+pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
+    // The material has its own colours, so these older choices do not count.
+    ui.global::<Theme>().set_family(0);
+    ui.global::<AppearanceEvents>().set_auto_accent(false);
+    let material = ui.global::<Material>();
+    cino_ui::bind_materials!(&material);
+    let (kind, before) = kept_material(&file, season);
+    material.set_kind(kind);
     ui.global::<State>().set_season(season);
     let before = Cell::new(before);
     ui.global::<State>().on_pick_material(move |kind| {

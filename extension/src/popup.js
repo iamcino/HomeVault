@@ -1,7 +1,7 @@
 // The window under the button in the toolbar.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble, materials } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble } = globalThis.homeVault;
   const view = document.getElementById("window");
   const status = make("div", { role: "status" });
   document.documentElement.lang = chrome.i18n.getUILanguage();
@@ -11,18 +11,7 @@
   const button = (className, words, press) =>
     make("button", { type: "button", className, textContent: words, onclick: press });
 
-  let picking = false;
-  const header = () => {
-    const panel = make("div", { className: "group", hidden: !picking }, materials());
-    const more = make("button", { type: "button", className: "icon", label: text("more") }, icon("look"));
-    more.setAttribute("aria-expanded", `${picking}`);
-    more.addEventListener("click", () => {
-      picking = !picking;
-      panel.hidden = !picking;
-      more.setAttribute("aria-expanded", `${picking}`);
-    });
-    return make("div", { className: "head" }, make("header", {}, logo(), make("h1", { textContent: "Home Vault" }), more), panel);
-  };
+  const header = () => make("header", {}, logo(), make("h1", { textContent: "Home Vault" }));
 
   const empty = (glyph, title, hint, action) =>
     make("div", { className: "empty" }, icon(glyph), make("h2", { textContent: title }), make("p", { textContent: hint }), action);

@@ -721,6 +721,17 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     assert_eq!(row.name, "Firefox");
     app.shot("paired");
 
+    // The extension looks like the app.
+    std::fs::write(app.home.path("material"), "2").unwrap();
+    let (answer, answers) = std::sync::mpsc::channel();
+    let asked = Asked::State;
+    app.sent
+        .borrow_mut()
+        .push(Cmd::Browser(Question { asked, answer }));
+    app.settle();
+    let state = answers.recv().unwrap();
+    assert_eq!(state, json!({ "state": "open", "material": 2 }));
+
     // Nobody else gets anything.
     let mut stranger = Browser::new(&Code::generate().unwrap().to_text());
     assert_eq!(stranger.send(&mut app, &hello)["error"], "unknown");
