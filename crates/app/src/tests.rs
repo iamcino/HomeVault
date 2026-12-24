@@ -26,7 +26,7 @@ use vault_agents::{
     wire::{self, Answer, Ask, What},
     Result,
 };
-use vault_client::Lasts;
+use vault_client::{second::LoginStep, Lasts, Session};
 use vault_core::{
     code::Code,
     ctap,
@@ -77,6 +77,7 @@ struct Fake {
     cloud: RefCell<Option<Service>>,
     /// Who knows about stolen passwords.
     leaks: RefCell<String>,
+    starts: Cell<bool>,
     /// Who knows about newer versions.
     releases: RefCell<String>,
     page: RefCell<String>,
@@ -147,6 +148,19 @@ impl Computer for Copied {
     fn releases(&self) -> String {
         self.0.releases.borrow().clone()
     }
+    fn starts(&self) -> Option<bool> {
+        Some(self.0.starts.get())
+    }
+
+    fn set_start(&self, on: bool) -> Result<()> {
+        self.0.starts.set(on);
+        Ok(())
+    }
+
+    fn can_hide(&self) -> bool {
+        true
+    }
+
     fn leaks(&self) -> String {
         self.0.leaks.borrow().clone()
     }
@@ -2136,4 +2150,91 @@ fn houses_carry_the_logos_of_their_websites() {
     app.click("Edit Logo");
     app.click("Delete");
     assert!(!has_logo(&app));
+}
+
+#[test]
+fn a_new_master_password_logs_out_the_other_devices() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "Kd8-GitHub-vQ2m-xT7z", "");
+    let login = |name: &str, password: &str| {
+        let step = Session::login(&app.server, "cino", password, name).unwrap();
+        let LoginStep::Done(session) = step else {
+            panic!("there is no second step")
+        };
+        session
+    };
+    let (laptop, phone) = (login("Laptop", PASSWORD), login("Phone", PASSWORD));
+    app.sent.borrow_mut().push(Cmd::Refresh);
+    app.settle();
+    let names = |app: &App| {
+        let rows = app.state().get_devices();
+        rows.iter()
+            .map(|one| one.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&app)[1..], ["Laptop", "Phone"]);
+
+    app.click("Settings");
+    app.sheet("Logged in devices");
+    app.shot("devices-settings");
+    app.click("Log out Laptop");
+    assert_eq!(names(&app)[1..], ["Phone"]);
+    assert!(laptop.devices().is_err() && phone.devices().is_ok());
+
+    let new = "seven quiet lamps by the river";
+    app.sheet("Account");
+    app.click("Change master password");
+    app.write("Current password", "not the password");
+    app.write("New password", new);
+    app.write("New password again", new);
+    app.shot("password-change");
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), "The master password is wrong");
+    app.write("Current password", PASSWORD);
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), "");
+    assert!(app.state().get_changing() == StepChange::None);
+    assert_eq!(names(&app).len(), 1);
+    assert!(phone.devices().is_err());
+
+    // This one stays, and opens with the new one.
+    app.with_ctrl("l");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert!(app.state().get_stage() == Stage::Locked);
+    app.write("Master password", new);
+    app.click("Unlock");
+    assert!(app.state().get_stage() == Stage::Open);
+    assert_eq!(app.state().get_total(), 1);
+}
+
+#[test]
+fn the_app_stays_and_starts_only_when_it_is_told_to() {
+    let mut app = App::new();
+    app.register();
+    app.click("Settings");
+    app.sheet("The app on this computer");
+    let now = |app: &App| {
+        let state = app.state();
+        (state.get_tray(), state.get_starts(), state.get_hides())
+    };
+    assert_eq!(now(&app), (false, false, false));
+    app.shot("app-settings");
+    // Starting without a window needs the icon beside the clock.
+    app.click("Turn on start with the computer");
+    assert_eq!(now(&app), (true, true, false));
+    assert!(app.computer.starts.get());
+    app.click("Turn off stay when the window is closed");
+    assert_eq!(now(&app), (false, false, false));
+    assert!(!app.computer.starts.get());
+    app.click("Turn on stay when the window is closed");
+    app.sheet("Security");
+    app.click("Turn on hide from screenshots");
+    assert_eq!(now(&app), (true, false, true));
+    // It is about this computer, not about who uses it.
+    app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
+    app.sent.borrow_mut().push(Cmd::Start);
+    app.settle();
+    assert_eq!(now(&app), (true, false, true));
 }

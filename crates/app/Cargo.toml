@@ -22,7 +22,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # FemtoVG draws with the graphics card. Over remote desktop and in virtual
 # machines there is often none: then Slint takes the software renderer.
-slint = { version = "1.19.1", default-features = false, features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "software-renderer-path", "accessibility", "compat-1-2"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "software-renderer-path", "system-tray", "accessibility", "compat-1-2"] }
 uuid = { version = "1", features = ["v4"] }
 vault-api = { path = "../api" }
 vault-agents = { path = "../agents" }

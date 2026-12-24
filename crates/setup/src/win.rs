@@ -190,6 +190,10 @@ pub fn remove() -> Result<(), Failure> {
         let key = format!(r"Software\{browser}\NativeMessagingHosts\pw.cino.home_vault");
         let _ = CURRENT_USER.remove_tree(key);
     }
+    // The app adds it when the person wants it to start by itself.
+    if let Ok(key) = CURRENT_USER.create(r"Software\Microsoft\Windows\CurrentVersion\Run") {
+        let _ = key.remove_value("Home Vault");
+    }
     let _ = CURRENT_USER.remove_tree(ENTRY);
     Ok(())
 }

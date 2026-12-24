@@ -20,13 +20,13 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// The variable that holds an agent's ticket.
 pub const TICKET: &str = "HV_AGENT";
 
-pub fn device_name() -> String {
+pub fn device_name(program: &str) -> String {
     let name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::fs::read_to_string("/etc/hostname"))
         .unwrap_or_default();
     match name.trim() {
-        "" => "hv".into(),
-        name => format!("hv on {name}"),
+        "" => program.into(),
+        name => format!("{program} on {name}"),
     }
 }
 

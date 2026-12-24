@@ -18,6 +18,8 @@ import { Look } from "look.slint";
 import { Agents } from "agents.slint";
 import { Import, Export } from "exchange.slint";
 import { Twice } from "twice.slint";
+import { Tray } from "tray.slint";
+export { Tray }
 import { Palette } from "std-widgets.slint";
 
 export { Theme, Lang, AppearanceEvents, Motion, Material } from "@cino-ui";
@@ -261,6 +263,47 @@ component StepDialog inherits Veil {
             }
         }
     }
+}
+
+// For someone who knows the old one. Who forgot it needs the recovery code.
+component NewPassword inherits Veil {
+    property <string> old;
+    property <string> password;
+    property <string> again;
+    property <bool> ready: !State.busy && root.old != "" && root.password != "" && root.again != "";
+    function go-on() {
+        if (root.ready) {
+            State.busy = true;
+            State.error = "";
+            State.change-password(root.old, root.password, root.again);
+        }
+    }
+    Sheet {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: Lang.t("Đổi mật khẩu chính", "Change the master password");
+            subtitle: State.here ? Lang.t("Các bản sao lưu cũ vẫn mở bằng mật khẩu cũ. Mã khôi phục không đổi.", "Older backups still open with the old password. The recovery code stays the same.")
+                : Lang.t("Các thiết bị khác sẽ bị đăng xuất. Mã khôi phục không đổi.", "The other devices are logged out. The recovery code stays the same.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        Labelled {
+            label: Lang.t("Mật khẩu hiện tại", "Current password");
+            first := SecretField { label: Lang.t("Mật khẩu hiện tại", "Current password"); text <=> root.old; accepted => { root.go-on(); } }
+        }
+        Labelled {
+            label: Lang.t("Mật khẩu mới, ít nhất 12 ký tự", "New password, at least 12 characters");
+            SecretField { label: Lang.t("Mật khẩu mới", "New password"); text <=> root.password; accepted => { root.go-on(); } }
+        }
+        Labelled {
+            label: Lang.t("Nhập lại mật khẩu mới", "New password again");
+            SecretField { label: Lang.t("Nhập lại mật khẩu mới", "New password again"); text <=> root.again; accepted => { root.go-on(); } }
+        }
+        DialogFooter {
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.changing = StepChange.none; } }
+            MaterialButton { text: Lang.t("Đổi mật khẩu", "Change password"); primary: true; enabled: root.ready; clicked => { root.go-on(); } }
+        }
+    }
+    init => { first.focus-input(); }
 }
 
 // A new mail address counts once the code sent there comes back.
@@ -669,7 +712,8 @@ export component AppWindow inherits Window {
     if State.form-open: Form { }
     if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
     if State.mail-open: MailAddress { }
-    if State.changing != StepChange.none: StepDialog { }
+    if State.changing == StepChange.new-password: NewPassword { }
+    if State.changing != StepChange.none && State.changing != StepChange.new-password: StepDialog { }
     if State.exporting: Export { }
     if State.coming.step != Coming.nothing: Import { }
     if State.twice.open && State.coming.step == Coming.nothing: Twice { }

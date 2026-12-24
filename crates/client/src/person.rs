@@ -238,13 +238,35 @@ impl Session {
         self.vault_key = vault_key;
     }
 
+    /// The other devices are logged out. The vault keeps its key, so nothing
+    /// in it changes.
+    pub fn change_password(&mut self, old: &str, new: &str) -> Result<()> {
+        let (login_key, wrapping) = keys::derive(old, &self.kdf)?;
+        let vault = VaultKey::unwrap(&self.vault_key.0, &wrapping, self.account)
+            .map_err(|_| Error::WrongPassword)?;
+        let change = ChangePassword {
+            old_login_key: Blob(login_key.as_bytes().to_vec()),
+            new: close(&vault, self.account, new)?,
+        };
+        self.api()?.tell(Method::PUT, "/api/password", &change)?;
+        self.set_password(change.new.kdf, change.new.vault_key);
+        Ok(())
+    }
+
+    /// Where the account is logged in.
+    pub fn devices(&self) -> Result<Vec<Device>> {
+        self.api()?.get("/api/devices")
+    }
+
+    pub fn remove_device(&self, device: Uuid) -> Result<()> {
+        let path = format!("/api/devices/{device}");
+        self.api()?.tell(Method::DELETE, &path, &())
+    }
+
     /// Logs this device out on the server.
     pub fn logout(&self) -> Result<()> {
-        let api = self.api()?;
-        let devices: Vec<Device> = api.get("/api/devices")?;
-        for device in devices.iter().filter(|device| device.current) {
-            let path = format!("/api/devices/{}", device.id);
-            api.tell(Method::DELETE, &path, &())?;
+        for device in self.devices()?.iter().filter(|device| device.current) {
+            self.remove_device(device.id)?;
         }
         Ok(())
     }
