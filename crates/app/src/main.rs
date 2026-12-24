@@ -23,7 +23,7 @@ use std::{
 use slint::ComponentHandle;
 use vault_cli::{broker, gateway, home::Home, Result};
 
-use desk::{Cmd, Computer, Desk};
+use desk::{Cmd, Computer, Desk, Files};
 use show::*;
 
 /// How long the app waits for a question after Windows started it. The question
@@ -131,8 +131,12 @@ impl System {
     }
 }
 
-fn backups() -> rfd::FileDialog {
-    rfd::FileDialog::new().add_filter("Home Vault", &["homevault"])
+fn chooser(files: Files) -> rfd::FileDialog {
+    let window = rfd::FileDialog::new();
+    match files {
+        Files::Backup => window.add_filter("Home Vault", &["homevault"]),
+        Files::Passwords => window,
+    }
 }
 
 impl Computer for System {
@@ -159,12 +163,22 @@ impl Computer for System {
         Ok(webbrowser::open(url)?)
     }
 
-    fn file_to_save(&mut self, name: &str) -> Option<PathBuf> {
-        backups().set_file_name(name).save_file()
+    fn file_to_save(&mut self, files: Files, name: &str) -> Option<PathBuf> {
+        let mut window = chooser(files).set_file_name(name);
+        if files == Files::Passwords {
+            // The one that is chosen says how to write it.
+            window = window.add_filter("JSON", &["json"]);
+            window = window.add_filter("CSV", &["csv"]);
+        }
+        window.save_file()
     }
 
-    fn file_to_open(&mut self) -> Option<PathBuf> {
-        backups().pick_file()
+    fn file_to_open(&mut self, files: Files) -> Option<PathBuf> {
+        let mut window = chooser(files);
+        if files == Files::Passwords {
+            window = window.add_filter("CSV, JSON", &["csv", "json", "txt"]);
+        }
+        window.pick_file()
     }
 
     fn tell_browsers(&self, home: &Home) -> Result<()> {

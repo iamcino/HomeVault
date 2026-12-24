@@ -7,7 +7,12 @@ use uuid::Uuid;
 use vault_api::{GivenShare, Use};
 use vault_core::{code::Code, generator, item::Kind, totp::Totp};
 
-use crate::{about, addresses, plain, Agent, Draft, Entry, Error, Field, Result, Vault};
+use crate::{
+    about, addresses, exchange, plain, streets, Agent, Draft, Entry, Error, Field, Result, Vault,
+};
+
+/// How many items are added before the page hears of it.
+const AT_ONCE: usize = 10;
 
 #[derive(Deserialize)]
 #[serde(tag = "call", rename_all = "snake_case")]
@@ -30,6 +35,15 @@ pub enum Call {
     },
     Delete {
         id: Uuid,
+    },
+    /// What is in a file of another app that is not here yet.
+    Look {
+        file: String,
+    },
+    /// Adds some of that. The page asks again until nothing is left, so that
+    /// it can say how far it is.
+    Bring {
+        file: String,
     },
     /// A strong password.
     Generate,
@@ -88,7 +102,7 @@ impl Call {
     pub fn run(self, vault: &Vault, entries: &mut [Entry], time: u64) -> Result<Done> {
         let changed = matches!(
             self,
-            Call::Save { .. } | Call::Delete { .. } | Call::Share { .. }
+            Call::Save { .. } | Call::Delete { .. } | Call::Share { .. } | Call::Bring { .. }
         );
         let answer = match self {
             Call::Items => {
@@ -115,6 +129,23 @@ impl Call {
             Call::Delete { id } => {
                 vault.delete(find(entries, id)?)?;
                 json!({})
+            }
+            Call::Look { file } => {
+                let mut found = exchange::read(file.as_bytes())?;
+                let known = found.leave_known(entries);
+                json!({ "new": found.items.len(), "known": known, "passkeys": found.passkeys })
+            }
+            Call::Bring { file } => {
+                let mut found = exchange::read(file.as_bytes())?;
+                found.leave_known(entries);
+                let left = found.items.len().saturating_sub(AT_ONCE);
+                found.items.truncate(AT_ONCE);
+                let all = streets::of(vault, &vault.sealed_items()?)?;
+                found.build_streets(vault, all)?;
+                for one in found.items {
+                    vault.add(one.item)?;
+                }
+                json!({ "left": left })
             }
             Call::Generate => {
                 json!({ "password": *generator::password(&Default::default())? })

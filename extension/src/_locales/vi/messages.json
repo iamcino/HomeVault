@@ -675,5 +675,68 @@
   },
   "isOff": {
     "message": "Chưa bật"
+  },
+  "exchange": {
+    "message": "Nhập và xuất"
+  },
+  "importTitle": {
+    "message": "Nhập mật khẩu"
+  },
+  "importHint": {
+    "message": "Từ tệp CSV của Chrome, Edge, Firefox, Safari, KeePass, 1Password..., hoặc tệp JSON của Bitwarden"
+  },
+  "chooseFile": {
+    "message": "Chọn tệp"
+  },
+  "importAsk": {
+    "message": "Nhập $1 mục?"
+  },
+  "importNothing": {
+    "message": "Mọi mục đã có trong kho"
+  },
+  "importKnown": {
+    "message": "Bỏ qua $1 mục đã có"
+  },
+  "importPasskeys": {
+    "message": "Chưa nhập được $1 passkey"
+  },
+  "importDo": {
+    "message": "Nhập"
+  },
+  "importDone": {
+    "message": "Đã nhập $1 mục. Hãy xóa tệp, vì ai cũng đọc được"
+  },
+  "exportTitle": {
+    "message": "Xuất mật khẩu"
+  },
+  "exportHint": {
+    "message": "Để chuyển sang app khác. Tệp không được mã hóa"
+  },
+  "exportTo": {
+    "message": "Xuất ra tệp"
+  },
+  "exportWarning": {
+    "message": "Ai mở tệp cũng đọc được mọi mật khẩu trong đó. Tệp không có passkey."
+  },
+  "exportDone": {
+    "message": "Đã xuất. Hãy xóa tệp khi dùng xong"
+  },
+  "fileKind": {
+    "message": "Loại tệp"
+  },
+  "kindJson": {
+    "message": "JSON, có đủ mọi thứ"
+  },
+  "kindCsv": {
+    "message": "CSV, cho trình duyệt"
+  },
+  "noPasswords": {
+    "message": "Không đọc được mật khẩu nào trong tệp này"
+  },
+  "closedFile": {
+    "message": "Tệp này đã mã hóa. Hãy xuất lại dạng JSON không mã hóa"
+  },
+  "tooLarge": {
+    "message": "Tệp quá lớn"
   }
 }

@@ -295,6 +295,24 @@ export component Settings {
             }
         }
         Leaf {
+            name: "exchange";
+            opened <=> root.opened;
+            icon: Glyphs.backup;
+            title: Lang.t("Nhập và xuất", "Import and export");
+            now: "CSV, JSON";
+            Row {
+                title: Lang.t("Nhập mật khẩu", "Import passwords");
+                subtitle: Lang.t("Từ tệp CSV của Chrome, Edge, Firefox, Safari, KeePass, 1Password..., hoặc tệp JSON của Bitwarden.", "From a CSV file of Chrome, Edge, Firefox, Safari, KeePass, 1Password and more, or a JSON file of Bitwarden.");
+                MaterialButton { text: Lang.t("Chọn tệp", "Choose a file"); clicked => { State.error = ""; State.read-file(); } }
+            }
+            Rule { }
+            Row {
+                title: Lang.t("Xuất mật khẩu", "Export passwords");
+                subtitle: Lang.t("Để chuyển sang app khác. Tệp không được mã hóa.", "For moving to another app. The file is not encrypted.");
+                MaterialButton { text: Lang.t("Xuất ra tệp", "Export to a file"); clicked => { State.error = ""; State.exporting = true; } }
+            }
+        }
+        Leaf {
             name: "browsers";
             opened <=> root.opened;
             icon: Glyphs.browser;

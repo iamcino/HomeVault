@@ -45,7 +45,10 @@ use vault_sync::{Provider, Service};
 
 use crate::{
     browser::{Asked, Question, Sealed},
-    desk::{Cmd, Computer, Desk, Listed, Offered, PasskeyQuestion, Place, Refusal, Verified, Wish},
+    desk::{
+        Cmd, Computer, Desk, Files, Listed, Offered, PasskeyQuestion, Place, Refusal, Verified,
+        Wish,
+    },
     show::{self, *},
 };
 
@@ -140,10 +143,10 @@ impl Computer for Copied {
     fn leaks(&self) -> String {
         self.0.leaks.borrow().clone()
     }
-    fn file_to_save(&mut self, _: &str) -> Option<PathBuf> {
+    fn file_to_save(&mut self, _: Files, _: &str) -> Option<PathBuf> {
         self.0.file.borrow().clone()
     }
-    fn file_to_open(&mut self) -> Option<PathBuf> {
+    fn file_to_open(&mut self, _: Files) -> Option<PathBuf> {
         self.0.file.borrow().clone()
     }
     fn tell_browsers(&self, _: &Home) -> Result<()> {
@@ -1786,4 +1789,68 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     app.sheet("Security");
     app.click(off);
     assert!(!kept.exists());
+}
+
+#[test]
+fn passwords_move_in_from_another_app_and_out_again() {
+    let mut app = App::new();
+    app.register();
+    let file = app.folder.join("Chrome Passwords.csv");
+    app.computer.file.replace(Some(file.clone()));
+    std::fs::write(&file, "hello").unwrap();
+    app.click("Import from a browser or another app");
+    assert!(app.state().get_error().contains("no passwords"));
+
+    app.add("GitHub", "cino", "s3cret", "");
+    let table = "folder,name,login_uri,login_username,login_password,login_totp,notes\n\
+        Work,GitHub,https://github.com,cino,s3cret,,\n\
+        Work,GitLab,https://gitlab.com,cino,\"a,b\",,mine\n\
+        Home/TV,Netflix,https://netflix.com,cino,x1,JBSWY3DPEHPK3PXP,\n\
+        ,The door,,,,,482913\n";
+    std::fs::write(&file, table).unwrap();
+    app.click("Settings");
+    app.sheet("Import and export");
+    app.shot("exchange-settings");
+    app.click("Choose a file");
+    let coming = app.state().get_coming();
+    assert_eq!((coming.new, coming.known, coming.folders), (3, 1, 2));
+    app.shot("exchange-ask");
+    // Nothing is there before the person says so.
+    assert_eq!(app.state().get_total(), 1);
+    app.click("Cancel");
+    assert_eq!(app.state().get_coming().step, Coming::Nothing);
+    app.click("Choose a file");
+    app.click("Import");
+    app.shot("exchange-running");
+    wait(&mut app, |app| {
+        app.state().get_coming().step == Coming::Done
+    });
+    app.shot("exchange-done");
+    assert_eq!(app.state().get_total(), 4);
+    let streets = app.ui.global::<Town>().get_streets();
+    let names: Vec<_> = streets.iter().map(|one| one.name.en).collect();
+    assert!(names.iter().any(|one| one == "Work"), "{names:?}");
+    assert!(names.iter().any(|one| one == "Home/TV"), "{names:?}");
+    app.click("Delete the file");
+    assert!(!file.exists());
+
+    for name in ["out.json", "out.csv"] {
+        let out = app.folder.join(name);
+        app.computer.file.replace(Some(out.clone()));
+        app.click("Export to a file");
+        app.write("Master password", "not the password");
+        app.click("Choose where");
+        assert!(app.state().get_error().contains("master password is wrong"));
+        assert!(!out.exists());
+        app.write("Master password", PASSWORD);
+        app.shot("exchange-export");
+        app.click("Choose where");
+        assert_eq!(app.state().get_error(), "");
+        assert!(!app.state().get_exporting());
+        // All of it is known here.
+        app.click("Choose a file");
+        let coming = app.state().get_coming();
+        assert_eq!((coming.new, coming.known), (0, 4), "{name}");
+        app.click("Close");
+    }
 }

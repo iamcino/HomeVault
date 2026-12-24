@@ -163,6 +163,9 @@ export const newTotp = async () => JSON.parse(await run("new_totp"));
 export const changeSecond = async (password, change) =>
   JSON.parse(await run("change_second", password, JSON.stringify(change)));
 
+/** The whole vault as the text of a file for other apps. */
+export const exported = (password, table) => run("export", password, table);
+
 export async function register({ server, invite, name, password, device }) {
   const recovery = await run("register", server, invite, name, password, device);
   // The account is there from here on, so the code must come out.

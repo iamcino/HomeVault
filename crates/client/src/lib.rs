@@ -3,6 +3,7 @@
 
 mod agent;
 mod edit;
+pub mod exchange;
 mod http;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod leaks;

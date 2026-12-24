@@ -6,6 +6,17 @@ import { Town } from "state.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, GlyphButton } from "touch.slint";
 
+export component Veil {
+    // The window gives the size, so that it can decide what fits.
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    TouchArea { }
+    Rectangle { background: Theme.scrim; }
+    @children
+}
+
 // The house with the keyhole, made the way the material is made. It fades while
 // the vault is locked.
 export component Mark {
@@ -258,7 +269,9 @@ export component Empty {
     in property <string> title;
     in property <string> body;
     in property <string> action;
+    in property <string> other;
     callback activated();
+    callback other-activated();
     accessible-role: groupbox;
     accessible-label: root.title;
     VerticalLayout {
@@ -269,5 +282,6 @@ export component Empty {
         Text { text: root.title; horizontal-alignment: center; font-size: Theme.fs-heading; font-weight: 600; color: Material.ink; }
         if root.body != "": Text { text: root.body; horizontal-alignment: center; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink2; }
         if root.action != "": HorizontalLayout { alignment: center; MaterialButton { text: root.action; primary: true; clicked => { root.activated(); } } }
+        if root.other != "": HorizontalLayout { alignment: center; MaterialButton { text: root.other; clicked => { root.other-activated(); } } }
     }
 }

@@ -335,6 +335,9 @@ class Test:
         page.get_by_role("button", name="Press again").click()
         expect(page.get_by_text("Router")).to_have_count(0)
 
+        self.exchange(page)
+        page.get_by_role("button", name="Passwords").click()
+
         # Nothing of the vault stays on the page once it is locked.
         page.get_by_role("button", name="Lock", exact=True).click()
         password = page.get_by_label("Master password")
@@ -344,6 +347,52 @@ class Test:
         page.keyboard.press("Enter")
         expect(page.locator(".pick").first).to_be_visible(timeout=20000)
         page.close()
+
+    def exchange(self, page):
+        """Passwords from another app, and for one."""
+        status = page.get_by_role("status")
+        rows = "".join(f"Site {at},https://s{at}.example,me,pw{at},\n" for at in range(23))
+        table = "name,url,username,password,note\n" + rows
+
+        def sheet():
+            page.get_by_role("button", name="Account").click()
+            made = page.locator("details").filter(has_text="Import and export")
+            if made.get_attribute("open") is None:
+                made.locator("summary").click()
+
+        def choose(text):
+            sheet()
+            with page.expect_file_chooser() as chooser:
+                page.get_by_role("button", name="Choose a file").click()
+            file = {"name": "Passwords.csv", "mimeType": "text/csv", "buffer": text.encode()}
+            chooser.value.set_files(file)
+
+        choose("hello")
+        expect(status).to_have_text("No passwords can be read from this file")
+        page.get_by_role("button", name="Passwords").click()
+        expect(page.locator(".pick").first).to_be_visible()
+        before = page.locator(".pick").count()
+        choose(table)
+        expect(page.get_by_role("heading", name="Import 23 items?")).to_be_visible()
+        self.picture(page, "vault-import")
+        page.get_by_role("button", name="Import", exact=True).click()
+        expect(page.locator(".pick")).to_have_count(before + 23, timeout=20000)
+        choose(table)
+        expect(page.get_by_role("heading", name="Everything is in the vault already")).to_be_visible()
+        page.get_by_role("button", name="Done").click()
+
+        sheet()
+        page.get_by_role("button", name="Export to a file").click()
+        page.get_by_label("Kind of file").select_option("csv")
+        page.get_by_label("Master password").fill("not the password")
+        page.get_by_role("button", name="Export to a file").click()
+        expect(status).to_have_text("The master password is wrong")
+        page.get_by_label("Master password").fill(common.MASTER)
+        self.picture(page, "vault-export")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export to a file").click()
+        made = pathlib.Path(download.value.path()).read_text("utf-8")
+        assert "Site 7,https://s7.example,me,pw7," in made, made[:300]
 
     def materials(self):
         page = self.own("vault.html")

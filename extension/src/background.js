@@ -293,6 +293,10 @@ const fromOwnWindows = {
     await needOpen();
     return server.changeSecond(password, change);
   },
+  export: async ({ password, table }) => {
+    await needOpen();
+    return { file: await server.exported(password, table) };
+  },
   account: () => server.account(),
   settings: () => server.settings(),
   change: async ({ wanted }) => {

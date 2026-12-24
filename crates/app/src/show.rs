@@ -108,6 +108,10 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_confirm_mail, |code| Cmd::ConfirmMail(code.into()));
     on!(on_backup, || Cmd::Backup);
     on!(on_restore, || Cmd::Restore);
+    on!(on_read_file, || Cmd::ReadFile);
+    on!(on_bring, || Cmd::Bring);
+    on!(on_leave_file, |delete| Cmd::LeaveFile { delete });
+    on!(on_export, |password| Cmd::Export(password.into()));
     on!(on_connect_cloud, |id| Cmd::ConnectCloud(id.into()));
     on!(on_disconnect_cloud, || Cmd::DisconnectCloud);
     on!(on_sync_now, || Cmd::SyncNow);
@@ -328,6 +332,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_error("".into());
                 state.set_form_open(false);
                 state.set_mail_open(false);
+                state.set_exporting(false);
                 state.set_changing(StepChange::None);
                 state.set_totp_secret("".into());
                 state.set_totp_qr(Image::default());
@@ -450,6 +455,21 @@ fn show(state: &State, town: &Town, view: View) {
         found: view.leaks.found as i32,
         busy: view.leaks.busy,
         failed: view.leaks.failed,
+    });
+    let coming = view.coming;
+    state.set_coming(ComingRow {
+        step: match coming.step {
+            desk::Step::Nothing => Coming::Nothing,
+            desk::Step::Asking => Coming::Asking,
+            desk::Step::Running => Coming::Running,
+            desk::Step::Done => Coming::Done,
+        },
+        file: coming.file.into(),
+        new: coming.new as i32,
+        known: coming.known as i32,
+        folders: coming.folders as i32,
+        passkeys: coming.passkeys as i32,
+        done: coming.done as i32,
     });
     state.set_total(view.total as i32);
     set(

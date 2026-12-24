@@ -76,6 +76,17 @@ Khi bật cách đầu tiên, bạn nhận 10 mã dự phòng, mỗi mã dùng m
 
 Bước thứ hai chặn người biết mật khẩu chính đăng nhập từ máy khác. Nó không mã hóa kho, và ai chiếm được máy chủ thì bỏ qua được nó, nên mật khẩu chính vẫn phải mạnh.
 
+### Chuyển từ app khác sang
+
+Cài đặt > "Nhập và xuất" > "Chọn tệp". Home Vault đọc được:
+
+- **CSV** của Chrome, Edge, Brave, Firefox, Safari, 1Password, LastPass, KeePass, KeePassXC, Dashlane, Proton Pass và app khác có cột tên, địa chỉ, mật khẩu.
+- **JSON** của Bitwarden, xuất ở dạng không mã hóa.
+
+Mục đã có trong kho thì bỏ qua. Thư mục cũ thành phố. Cột lạ được giữ lại thành trường ẩn. Passkey chưa nhập được, hãy tạo lại ở trang web đó. Nhập xong, app hỏi có xóa tệp không, vì ai cũng đọc được tệp này.
+
+"Xuất ra tệp" ghi cả kho ra JSON hoặc CSV để chuyển đi app khác, và hỏi lại mật khẩu chính trước. Trang kho trong extension và `hv import`, `hv export` cũng làm được như vậy.
+
 ### Tìm mật khẩu đã lộ
 
 Cài đặt > Bảo mật > "Tìm mật khẩu đã lộ" đối chiếu mật khẩu trong kho với [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Mặc định tắt. Khi bật, app hỏi lại mỗi tuần một lần, và cánh cửa của nhà có mật khẩu đã lộ sẽ hé mở.

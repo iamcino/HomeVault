@@ -74,6 +74,16 @@ fn recovery(vault: &VaultKey, account: Uuid, code: &Code) -> Result<Recovery> {
 }
 
 impl Entry {
+    #[cfg(test)]
+    pub(crate) fn new(item: Item, key: ItemKey) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            item,
+            revision: 0,
+            key,
+        }
+    }
+
     /// Goes up with every change.
     pub fn revision(&self) -> u64 {
         self.revision

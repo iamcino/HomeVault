@@ -80,6 +80,9 @@ globalThis.homeVault = (() => {
       "this passkey cannot be used here": "badPasskey",
       "too many attempts, try again later": "tooMany",
       "give the item a name": "noName",
+      "there are no passwords in this file that can be read": "noPasswords",
+      "this file is encrypted: export it again as JSON without encryption": "closedFile",
+      "the file is too large": "tooLarge",
       "give the agent a name": "noName",
     }[failed];
     if (said) return text(said);

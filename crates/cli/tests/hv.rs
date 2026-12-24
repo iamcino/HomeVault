@@ -1591,6 +1591,35 @@ fn a_new_device_asks_for_a_code_too() {
 }
 
 #[test]
+fn passwords_move_in_and_out() {
+    let world = World::new();
+    let path = |name: &str| world.folder.join(name).to_str().unwrap().to_owned();
+    let table = "name,url,username,password,note\nGitHub,https://github.com,cino,\"a,b\",\n";
+    fs::write(path("in.csv"), table).unwrap();
+    let out = world.owner(&["import", &path("in.csv")], &[]);
+    assert!(out.contains("Imported 1."), "{out}");
+    let out = world.owner(&["import", &path("in.csv")], &[]);
+    assert!(
+        out.contains("left out: 1.") && out.contains("Imported 0."),
+        "{out}"
+    );
+    for (name, why) in [("out.txt", ".json or .csv"), ("in.csv", "exists already")] {
+        let out = world.try_owner(&["export", &path(name)], &[]);
+        assert!(
+            !out.status.success() && stderr(&out).contains(why),
+            "{}",
+            stderr(&out)
+        );
+    }
+    world.owner(&["export", &path("out.json")], &[]);
+    let made = fs::read_to_string(path("out.json")).unwrap();
+    assert!(
+        made.contains("\"a,b\"") && !made.contains("encrypted\": true"),
+        "{made}"
+    );
+}
+
+#[test]
 fn a_forgotten_password_on_a_server_takes_both_codes() {
     let world = World::new();
     let recover = ["recover", "--server", &world.server];
