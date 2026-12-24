@@ -122,6 +122,8 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_touch, || Cmd::Touch);
     on!(on_refresh, || Cmd::Refresh);
     on!(on_search, |query| Cmd::Search(query.into()));
+    on!(on_step, |by| Cmd::Step(by));
+    on!(on_new_password, || Cmd::NewPassword);
     on!(on_select, |id| Cmd::Select(id.into()));
     on!(on_copy, |key| Cmd::Copy(key.into()));
     on!(on_copy_text, |text| Cmd::CopyText(text.into()));
@@ -381,6 +383,15 @@ fn show(state: &State, view: View) {
         |new| state.set_items(new),
         rows(view.items, item),
     );
+    state.set_at(view.at.map_or(-1, |at| at as i32));
+    set(
+        &state.get_actions(),
+        |new| state.set_actions(new),
+        rows(view.actions, |(id, name)| ActionRow {
+            id: id.into(),
+            name: words(name),
+        }),
+    );
     state.set_has_detail(view.detail.is_some());
     let detail = view.detail.unwrap_or_default();
     state.set_detail(item(detail.row));
@@ -483,6 +494,7 @@ fn show(state: &State, view: View) {
                 id: one.id,
                 name: one.username,
                 about: one.name,
+                has_password: false,
             })
         }),
     );
@@ -505,6 +517,7 @@ fn item(row: desk::Row) -> ItemRow {
         initial: first.into(),
         name: row.name.into(),
         about: row.about.into(),
+        has_password: row.has_password,
     }
 }
 

@@ -1,0 +1,499 @@
+// The window opens on one line to type in. What it finds is below, and the
+// chosen item lies beside it, ready to copy from.
+
+import { ListView } from "std-widgets.slint";
+import {
+    Theme, Lang, Row, MaterialSwitch, Page, Breakpoints, FocusRing, InputModality, Motion, Curves, RollingNumber,
+    Material, MaterialSurface, MaterialPart, MaterialButton, MaterialRule,
+} from "@cino-ui";
+import { State, Sharing, FieldRow, ShareRow, ItemRow, ActionRow } from "state.slint";
+import { Letter, Card, Rule, Empty } from "parts.slint";
+import { Glyphs, GlyphData } from "glyphs.slint";
+import { Glyph, GlyphButton, Touch, Hint, Countdown, Choose } from "touch.slint";
+
+export component Finder {
+    in property <bool> narrow;
+    callback typed();
+    // Enter, for whatever is chosen.
+    callback go();
+    out property <bool> has-focus: input.has-focus;
+    out property <string> text: input.text;
+    public function take-focus() { input.focus(); }
+    public function clear() { if (input.text != "") { input.text = ""; State.search(""); } }
+    height: 48px + Theme.line-grow;
+    horizontal-stretch: 1;
+    MaterialSurface {
+        width: 100%;
+        height: 100%;
+        part: MaterialPart.well;
+        radius: Material.r-key;
+        seed: 8;
+    }
+    // In ink a well has no edge. The brush draws one line under the words.
+    if Material.ink-kind: MaterialRule { x: 0; y: parent.height - 4px; width: parent.width; seed: 5; }
+    if !Material.ink-kind: Rectangle {
+        border-radius: Material.r-key;
+        border-width: input.has-focus ? 1.5px : 1px;
+        border-color: input.has-focus ? Material.words : Material.ink.with-alpha(0.18);
+        animate border-color { duration: Motion.fast; }
+    }
+    Glyph {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        size: 22px;
+        icon: Glyphs.search;
+        ink: input.has-focus ? Material.words : Material.ink2;
+        heat: input.has-focus ? 1 : 0;
+        animate heat { duration: Motion.base; }
+    }
+    if input.text == "": Text {
+        x: 48px;
+        width: max(0px, parent.width - 60px);
+        height: 100%;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.narrow ? Lang.t("Tìm", "Search") : State.total == 0 ? Lang.t("Tìm mục hoặc việc cần làm", "Search items and things to do")
+            : Lang.t("Tìm trong " + State.total + " mục, hoặc việc cần làm", "Search " + State.total + " items, or something to do");
+        font-size: Theme.fs-heading;
+        color: Material.ink2;
+    }
+    input := TextInput {
+        x: 48px;
+        width: max(0px, parent.width - 60px - (self.text == "" ? 0px : 36px));
+        height: 100%;
+        vertical-alignment: center;
+        single-line: true;
+        font-size: Theme.fs-title;
+        font-weight: 500;
+        color: Material.ink;
+        selection-background-color: Material.fill.with-alpha(0.3);
+        selection-foreground-color: Material.ink;
+        accessible-role: text-input;
+        accessible-label: Lang.t("Tìm trong kho", "Search the vault");
+        accessible-value: self.text;
+        accessible-action-set-value(text) => { self.text = text; root.typed(); State.search(text); }
+        edited => { root.typed(); State.search(self.text); }
+        accepted => { root.go(); }
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                root.typed();
+                State.step(event.text == Key.DownArrow ? 1 : -1);
+                return accept;
+            }
+            if (event.text == Key.Escape && self.text != "") {
+                root.clear();
+                return accept;
+            }
+            if (event.text == Key.Tab) { InputModality.tab(); }
+            reject
+        }
+    }
+    if input.text != "": GlyphButton {
+        x: parent.width - self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        size: 32px;
+        icon: Glyphs.close;
+        label: Lang.t("Xóa ô tìm", "Clear the search");
+        clicked => { root.clear(); input.focus(); }
+    }
+}
+
+// One item in the list. The chosen one has the colour of the material.
+component Found {
+    in property <ItemRow> item;
+    in property <bool> chosen;
+    callback clicked();
+    accessible-role: list-item;
+    accessible-label: root.item.name;
+    accessible-description: root.item.about;
+    accessible-item-selected: root.chosen;
+    accessible-item-selectable: true;
+    accessible-action-default => { root.clicked(); }
+    height: 54px + Theme.line-grow;
+    face := Touch {
+        x: 8px;
+        y: 2px;
+        width: root.width - 16px;
+        height: root.height - 4px;
+        on: root.chosen;
+        warm: area.has-hover;
+        down: area.pressed;
+        touch-x: area.pressed-x - 8px;
+        touch-y: area.pressed-y - 2px;
+        seed: 11;
+        radius: Material.r-key;
+    }
+    HorizontalLayout {
+        y: 0;
+        height: root.height;
+        padding-left: Theme.sp-4 + 2px;
+        padding-right: Theme.sp-4;
+        spacing: Theme.sp-3;
+        VerticalLayout { alignment: center; Letter { text: root.item.initial; bare: root.chosen; ink: face.ink; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text { text: root.item.name; overflow: elide; min-width: 40px; font-size: Theme.fs-body; font-weight: 500; color: face.ink; }
+            if root.item.about != "": Text { text: root.item.about; overflow: elide; min-width: 40px; font-size: Theme.fs-sub; color: face.ink2; }
+        }
+        if root.chosen: VerticalLayout { alignment: center; Hint { text: "Enter"; ink: face.ink; } }
+    }
+    area := TouchArea {
+        clicked => { Material.touched(4); root.clicked(); }
+    }
+}
+
+// Something to do, found by its name.
+component Deed {
+    in property <ActionRow> action;
+    in property <bool> first;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: Lang.t(root.action.name.vi, root.action.name.en);
+    accessible-action-default => { root.clicked(); }
+    height: 44px + Theme.line-grow;
+    face := Touch {
+        x: 8px;
+        y: 2px;
+        width: root.width - 16px;
+        height: root.height - 4px;
+        on: root.first;
+        warm: area.has-hover;
+        down: area.pressed;
+        touch-x: area.pressed-x - 8px;
+        touch-y: area.pressed-y - 2px;
+        seed: 13;
+        radius: Material.r-key;
+    }
+    HorizontalLayout {
+        y: 0;
+        height: root.height;
+        padding-left: Theme.sp-4 + 8px;
+        padding-right: Theme.sp-4;
+        spacing: Theme.sp-4;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                icon: root.action.id == "add" ? Glyphs.add : root.action.id == "password" ? Glyphs.generate : root.action.id == "agents" ? Glyphs.agent
+                    : root.action.id == "settings" ? Glyphs.settings : Glyphs.lock;
+                ink: face.ink;
+                heat: area.has-hover ? 1 : 0;
+            }
+        }
+        Text { text: Lang.t(root.action.name.vi, root.action.name.en); vertical-alignment: center; horizontal-stretch: 1; overflow: elide; font-size: Theme.fs-body; font-weight: 500; color: face.ink; }
+        if root.first: VerticalLayout { alignment: center; Hint { text: "Enter"; ink: face.ink; } }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A field of the item. The whole row copies: it takes the colour of the
+// material from where it was touched, says so, and lets it go again.
+component Value {
+    in property <FieldRow> field;
+    in property <string> key;
+    property <bool> copied;
+    property <string> what: Lang.t("Sao chép " + root.field.label.vi, "Copy " + root.field.label.en);
+    function act() {
+        root.shine();
+        State.copy(root.field.key);
+    }
+    property <bool> called: State.flash == root.field.key;
+    changed called => {
+        if (root.called) {
+            State.flash = "";
+            root.shine();
+        }
+    }
+    function shine() {
+        root.copied = true;
+        rest.running = false;
+        rest.running = true;
+    }
+    rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.copied = false; } }
+    min-height: line.min-height;
+    preferred-height: line.preferred-height;
+    face := Touch {
+        width: 100%;
+        height: 100%;
+        on: root.copied;
+        warm: area.has-hover;
+        down: area.pressed;
+        touch-x: area.pressed-x;
+        touch-y: area.pressed-y;
+        seed: 15;
+        radius: Material.r-key;
+    }
+    keys := FocusScope {
+        accessible-role: button;
+        accessible-label: root.what;
+        accessible-action-default => { root.act(); }
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { Material.touched(2); root.act(); } }
+    line := HorizontalLayout {
+        min-height: 48px;
+        padding: Theme.sp-2;
+        padding-left: Theme.sp-4;
+        spacing: Theme.sp-3;
+        VerticalLayout {
+            alignment: center;
+            Text { width: 116px; text: Lang.t(root.field.label.vi, root.field.label.en); overflow: elide; font-size: Theme.fs-sub; color: face.ink2; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.copied ? Lang.t("Đã sao chép", "Copied") : root.field.secret && root.field.value == "" ? "••••••••••••" : root.field.value;
+                font-size: Theme.fs-body;
+                font-weight: 500;
+                color: face.ink;
+                wrap: root.field.key == "notes" ? word-wrap : no-wrap;
+                overflow: elide;
+                min-width: 60px;
+            }
+        }
+        if root.key != "" && !root.copied: VerticalLayout { alignment: center; Hint { text: root.key; visible: area.has-hover || keys.has-focus; } }
+        if root.field.secret: VerticalLayout {
+            alignment: center;
+            GlyphButton {
+                size: 32px;
+                ink: face.ink2;
+                icon: root.field.value == "" ? Glyphs.eye-off : Glyphs.eye;
+                label: root.field.value == "" ? Lang.t("Hiện", "Show") : Lang.t("Ẩn", "Hide");
+                clicked => { State.reveal(root.field.key); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                Glyph { icon: root.copied ? Glyphs.check : Glyphs.copy; ink: face.ink2; heat: area.has-hover ? 1 : 0; press: area.pressed ? 1 : 0; animate heat { duration: Motion.base; } }
+            }
+        }
+    }
+}
+
+component OneTimeCode {
+    property <bool> copied;
+    function act() {
+        root.shine();
+        State.copy("totp");
+    }
+    property <bool> called: State.flash == "totp";
+    changed called => {
+        if (root.called) {
+            State.flash = "";
+            root.shine();
+        }
+    }
+    function shine() {
+        root.copied = true;
+        rest.running = false;
+        rest.running = true;
+    }
+    rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.copied = false; } }
+    min-height: line.min-height;
+    preferred-height: line.preferred-height;
+    face := Touch {
+        width: 100%;
+        height: 100%;
+        on: root.copied;
+        warm: area.has-hover;
+        down: area.pressed;
+        touch-x: area.pressed-x;
+        touch-y: area.pressed-y;
+        seed: 16;
+        radius: Material.r-key;
+    }
+    keys := FocusScope {
+        accessible-role: button;
+        accessible-label: Lang.t("Sao chép mã một lần", "Copy one-time code");
+        accessible-action-default => { root.act(); }
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { Material.touched(2); root.act(); } }
+    line := HorizontalLayout {
+        padding: Theme.sp-3;
+        padding-left: Theme.sp-4;
+        padding-right: Theme.sp-2;
+        spacing: Theme.sp-3;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 6px;
+            Text { text: root.copied ? Lang.t("Đã sao chép", "Copied") : Lang.t("Mã một lần", "One-time code"); font-size: Theme.fs-sub; color: face.ink2; }
+            Text { text: State.code; font-size: 34px; font-weight: 500; letter-spacing: 5px; color: face.ink; }
+            HorizontalLayout {
+                spacing: Theme.sp-3;
+                alignment: start;
+                VerticalLayout { alignment: center; Countdown { left: State.code-seconds; period: State.code-period; ink: Material.on-fill.mix(Material.words, face.legend); } }
+                Text { text: State.code-seconds + "s"; vertical-alignment: center; font-size: Theme.fs-sub; color: face.ink2; }
+            }
+        }
+        VerticalLayout { alignment: center; Hint { text: "Ctrl+T"; visible: area.has-hover || keys.has-focus; } }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                Glyph { icon: root.copied ? Glyphs.check : Glyphs.copy; ink: face.ink2; heat: area.has-hover ? 1 : 0; press: area.pressed ? 1 : 0; animate heat { duration: Motion.base; } }
+            }
+        }
+    }
+}
+
+component ShareLine {
+    in property <ShareRow> share;
+    VerticalLayout {
+        Row {
+            title: root.share.name;
+            subtitle: root.share.how == Sharing.auto ? Lang.t("Dùng không cần hỏi", "Uses it without asking")
+                : root.share.how == Sharing.ask ? Lang.t("Phải hỏi bạn", "Asks you first")
+                : Lang.t("Không thấy mục này", "Does not see this item");
+            Choose {
+                label: root.share.name;
+                choices: [
+                    { key: Lang.t("Không", "No"), name: Lang.t("Không", "No") },
+                    { key: Lang.t("Hỏi trước", "Ask"), name: Lang.t("Hỏi trước", "Ask") },
+                    { key: Lang.t("Tự động", "Auto"), name: Lang.t("Tự động", "Auto") },
+                ];
+                at: root.share.how == Sharing.no ? 0 : root.share.how == Sharing.ask ? 1 : 2;
+                selected(at) => {
+                    State.share(root.share.agent, at == 0 ? Sharing.no : at == 1 ? Sharing.ask : Sharing.auto, root.share.browser);
+                }
+            }
+        }
+        if root.share.how != Sharing.no: Row {
+            indent: Theme.sp-4;
+            title: Lang.t("Đăng nhập web trên máy của agent", "Log in to websites on the agent's machine");
+            subtitle: Lang.t("Mật khẩu sẽ tới máy đó. Đừng bật cho email chính hay ngân hàng.", "The password reaches that machine. Not for your main email or bank.");
+            MaterialSwitch {
+                label: Lang.t("Đăng nhập web trên máy của agent", "Log in to websites on the agent's machine");
+                checked: root.share.browser;
+                toggled(on) => { State.share(root.share.agent, root.share.how, on); }
+            }
+        }
+    }
+}
+
+export component Items {
+    // The window gives the size, so that it can decide what fits.
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    callback ask-delete();
+    callback do(action: string);
+    property <bool> wide: root.width >= 760px;
+    property <length> list-width: root.wide ? clamp(root.width * 0.38, 300px, 420px) : root.width;
+    property <int> at: State.at;
+    property <length> tall: 54px + Theme.line-grow;
+    // The keyboard moves through the list, which follows.
+    changed at => {
+        if (root.at >= 0) {
+            if (root.at * root.tall + list.content-y < 0px) {
+                list.content-y = -root.at * root.tall;
+            } else if ((root.at + 1) * root.tall + list.content-y > list.visible-height) {
+                list.content-y = list.visible-height - (root.at + 1) * root.tall;
+            }
+        }
+    }
+
+    if State.total == 0 && State.actions.length == 0: Empty {
+        icon: Glyphs.key;
+        title: Lang.t("Chưa có mục nào", "Nothing here yet");
+        body: Lang.t("Thêm mật khẩu đầu tiên, rồi chỉ cần gõ vài chữ là thấy.", "Add your first password. After that, a few letters find it.");
+        action: Lang.t("Thêm mục đầu tiên", "Add the first item");
+        activated => { State.edit(true); }
+    }
+    Rectangle {
+        x: 0;
+        width: root.list-width;
+        visible: (root.wide || !State.has-detail) && (State.total > 0 || State.actions.length > 0);
+        VerticalLayout {
+            padding-bottom: Theme.sp-2;
+            if State.items.length == 0 && State.total > 0 && State.actions.length == 0: Empty { icon: Glyphs.search; title: Lang.t("Không tìm thấy", "Nothing found"); }
+            list := ListView {
+                vertical-stretch: 1;
+                visible: State.items.length > 0;
+                min-height: 0px;
+                max-height: State.items.length == 0 ? 0px : 100000px;
+                for item in State.items: Found {
+                    item: item;
+                    chosen: State.has-detail && State.detail.id == item.id;
+                    clicked => { State.select(item.id); }
+                }
+            }
+            for action[at] in State.actions: Deed {
+                action: action;
+                first: at == 0 && State.items.length == 0;
+                clicked => { root.do(action.id); }
+            }
+            if State.items.length == 0: Rectangle { vertical-stretch: 1; }
+        }
+    }
+    if root.wide && State.total > 0 && !State.has-detail: Rectangle {
+        x: root.list-width;
+        width: root.width - self.x;
+        Empty { icon: Glyphs.house; title: Lang.t("Gõ để tìm, Enter để sao chép", "Type to find, Enter to copy"); }
+    }
+    if State.has-detail: Page {
+        x: root.wide ? root.list-width : 0px;
+        width: root.width - self.x;
+        height: root.height;
+        entrance: false;
+        top-inset: Theme.sp-2;
+        HorizontalLayout {
+            spacing: Theme.sp-3;
+            if !root.wide: VerticalLayout { alignment: center; GlyphButton { icon: Glyphs.back; label: Lang.t("Quay lại", "Back"); clicked => { State.select(""); } } }
+            VerticalLayout { alignment: center; Letter { text: State.detail.initial; size: 52px; } }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: State.detail.name; font-size: Theme.fs-page; font-weight: 600; color: Material.ink; overflow: elide; min-width: 80px; }
+                if State.detail.about != "": Text { text: State.detail.about; font-size: Theme.fs-body; color: Material.ink2; overflow: elide; min-width: 80px; }
+            }
+            VerticalLayout { alignment: center; GlyphButton { icon: Glyphs.edit; label: Lang.t("Sửa", "Edit"); clicked => { State.edit(false); } } }
+            VerticalLayout { alignment: center; GlyphButton { icon: Glyphs.delete; label: Lang.t("Xóa mục", "Delete item"); clicked => { root.ask-delete(); } } }
+        }
+        if State.has-code: Card { seed: 2; OneTimeCode { } }
+        if State.fields.length > 0 || State.passkeys != "": Card {
+            for field[at] in State.fields: VerticalLayout {
+                if at > 0: Rule { }
+                Value { field: field; key: field.key == "password" ? "Enter" : field.key == "username" ? "Ctrl+U" : ""; }
+            }
+            if State.passkeys != "": VerticalLayout {
+                if State.fields.length > 0: Rule { }
+                HorizontalLayout {
+                    padding: Theme.sp-3;
+                    padding-left: Theme.sp-4;
+                    spacing: Theme.sp-3;
+                    VerticalLayout { alignment: center; Text { width: 116px; text: "Passkey"; font-size: Theme.fs-sub; color: Material.ink2; } }
+                    Glyph { icon: Glyphs.passkey; ink: Material.words; }
+                    Text { text: State.passkeys; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; font-size: Theme.fs-body; font-weight: 500; color: Material.ink; }
+                }
+            }
+        }
+        if State.shares.length > 0: Card {
+            title: Lang.t("Agent được dùng", "Agents that may use it");
+            seed: 3;
+            for share[at] in State.shares: VerticalLayout {
+                if at > 0: Rule { }
+                ShareLine { share: share; }
+            }
+        }
+    }
+}

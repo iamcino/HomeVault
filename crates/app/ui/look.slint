@@ -1,8 +1,10 @@
 import {
-    Theme, Lang, Fluent, Row, Segmented, ToggleRow, AppearanceEvents, Material, FocusRing, InputModality,
+    Theme, Lang, Row, ToggleRow, AppearanceEvents, Material, FocusRing, InputModality,
 } from "@cino-ui";
 import { State } from "state.slint";
-import { Card, Rule, House } from "parts.slint";
+import { Rule } from "parts.slint";
+import { Glyphs } from "glyphs.slint";
+import { Glyph, Choose } from "touch.slint";
 
 // The app in each material. The kit has no way to paint a mark in a material
 // that is not the chosen one, so its colours are repeated here.
@@ -39,7 +41,7 @@ component Choice {
             height: root.art + 48px;
             source: Material.surface(root.kind, 0, root.art, root.art, root.radius, Theme.dark, root.fill, 1, 0, 0, 30px, 30px, 3, 1px / 1phx);
         }
-        House { size: root.art * 0.52; ink: root.on-fill; }
+        Glyph { x: (root.art - self.width) / 2; y: (root.art - self.height) / 2; size: root.art * 0.62; icon: Glyphs.house; kind: root.kind; ink: root.on-fill; }
         FocusRing { focused: keys.has-focus; radius: root.radius + 4px; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
     }
     Text {
@@ -73,9 +75,7 @@ component Choice {
     TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
 }
 
-export component Look inherits Card {
-    title: Lang.t("Giao diện", "Appearance");
-    seed: 6;
+export component Look inherits VerticalLayout {
     HorizontalLayout {
         padding: Theme.sp-3;
         padding-left: Theme.sp-4;
@@ -96,16 +96,14 @@ export component Look inherits Card {
     Rule { }
     if AppearanceEvents.has-os-dark: Row {
         title: Lang.t("Chế độ màu", "Colour mode");
-        Segmented {
-            accessible-label: Lang.t("Chế độ màu", "Colour mode");
-            preferred-width: 282px;
-            min-width: 210px;
-            options: [Lang.t("Tự động", "Auto"), Lang.t("Sáng", "Light"), Lang.t("Tối", "Dark")];
-            icons: [Fluent.dark-theme, Fluent.sun, Fluent.moon];
-            // A click ends a plain binding.
-            property <int> mode: AppearanceEvents.auto-dark ? 0 : Theme.dark ? 2 : 1;
-            current: self.mode;
-            changed mode => { self.current = self.mode; }
+        Choose {
+            label: Lang.t("Chế độ màu", "Colour mode");
+            choices: [
+                { key: Lang.t("Tự động", "Auto"), name: Lang.t("Tự động", "Auto") },
+                { key: Lang.t("Sáng", "Light"), name: Lang.t("Sáng", "Light") },
+                { key: Lang.t("Tối", "Dark"), name: Lang.t("Tối", "Dark") },
+            ];
+            at: AppearanceEvents.auto-dark ? 0 : Theme.dark ? 2 : 1;
             selected(at) => {
                 AppearanceEvents.auto-dark = at == 0;
                 if (at == 0) { AppearanceEvents.apply-auto(); } else { Theme.dark = at == 2; }
@@ -121,14 +119,14 @@ export component Look inherits Card {
     Rule { }
     Row {
         title: Lang.t("Ngôn ngữ", "Language");
-        Segmented {
-            accessible-label: Lang.t("Ngôn ngữ", "Language");
-            min-width: 210px;
-            options: AppearanceEvents.has-os-language ? [Lang.t("Tự động", "Auto"), "Tiếng Việt", "English"] : ["Tiếng Việt", "English"];
+        Choose {
+            label: Lang.t("Ngôn ngữ", "Language");
+            choices: AppearanceEvents.has-os-language
+                ? [{ key: Lang.t("Tự động", "Auto"), name: Lang.t("Tự động", "Auto") }, { key: "Tiếng Việt", name: "Tiếng Việt" }, { key: "English", name: "English" }]
+                : [{ key: "Tiếng Việt", name: "Tiếng Việt" }, { key: "English", name: "English" }];
             property <int> first: AppearanceEvents.has-os-language ? 1 : 0;
             property <int> mode: self.first == 1 && AppearanceEvents.auto-language ? 0 : self.first + (Lang.english ? 1 : 0);
-            current: self.mode;
-            changed mode => { self.current = self.mode; }
+            at: self.mode;
             selected(at) => {
                 AppearanceEvents.auto-language = at < self.first;
                 if (at < self.first) { AppearanceEvents.apply-auto(); } else { Lang.english = at > self.first; }

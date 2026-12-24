@@ -1,9 +1,11 @@
 import {
-    Theme, Lang, Fluent, Icon, Page, PageHeader, Row, ComboBox, TextField,
-    EmptyState, MaterialSurface, MaterialButton, NoticeStrip, NoticeKind,
+    Theme, Lang, Page, PageHeader, Row, TextField,
+    Material, MaterialSurface, MaterialButton, NoticeStrip, NoticeKind,
 } from "@cino-ui";
 import { State, WaitingRow, AgentRow } from "state.slint";
-import { SecretField, Labelled, Card, Rule } from "parts.slint";
+import { SecretField, Labelled, Card, Rule, Empty } from "parts.slint";
+import { Glyphs } from "glyphs.slint";
+import { Glyph, Pick } from "touch.slint";
 
 component Request {
     in property <WaitingRow> asked;
@@ -26,20 +28,29 @@ component Request {
         root.password = "";
     }
 
+    // The ones that wait lie under it.
+    if State.waiting.length > 2: MaterialSurface { x: 24px; y: 20px; width: root.width - 48px; height: root.height; opacity: 0.5; seed: 9; }
+    if State.waiting.length > 1: MaterialSurface { x: 12px; y: 10px; width: root.width - 24px; height: root.height; opacity: 0.8; seed: 8; }
     MaterialSurface {
         seed: 7;
         VerticalLayout {
-            padding: Theme.sp-4;
-            spacing: Theme.sp-3;
+            padding: Theme.sp-6;
+            spacing: Theme.sp-4;
+            HorizontalLayout {
+                spacing: Theme.sp-3;
+                Glyph { size: 24px; icon: Glyphs.agent; ink: Material.words; heat: 1; }
+                Rectangle { horizontal-stretch: 1; }
+                if State.waiting.length > 1: Text { text: Lang.t("1 trong " + State.waiting.length, "1 of " + State.waiting.length); vertical-alignment: center; font-size: Theme.fs-sub; color: Material.ink2; }
+            }
             VerticalLayout {
-                spacing: Theme.sp-1;
+                spacing: Theme.sp-2;
                 Text {
                     text: root.asked.passkey ? Lang.t(root.asked.agent + " muốn lưu passkey mới vào " + root.asked.items, root.asked.agent + " wants to save a new passkey in " + root.asked.items)
                         : root.asked.plan ? Lang.t(root.asked.agent + " muốn dùng " + root.asked.items + " nhiều lần", root.asked.agent + " wants to use " + root.asked.items + " as often as it needs")
                         : Lang.t(root.asked.agent + " muốn dùng " + root.asked.items, root.asked.agent + " wants to use " + root.asked.items);
-                    font-size: Theme.fs-body;
+                    font-size: Theme.fs-page;
                     font-weight: 600;
-                    color: Theme.label;
+                    color: Material.ink;
                     wrap: word-wrap;
                 }
                 if root.asked.purpose != "": Text {
@@ -69,7 +80,7 @@ component Request {
                 spacing: Theme.sp-3;
                 if !root.asked.passkey: Labelled {
                     label: Lang.t("Cho phép", "Allow");
-                    ComboBox {
+                    Pick {
                         min-width: 170px;
                         label: Lang.t("Cho phép trong bao lâu", "How long to allow it");
                         current-index <=> root.how;
@@ -115,7 +126,28 @@ export component Agents {
     pure function may-use(items: string) -> string {
         return items != "" ? Lang.t("Được dùng: ", "May use: ") + items : Lang.t("Chưa được chia sẻ mục nào", "Nothing is shared with it yet");
     }
-    VerticalLayout {
+    // A question that someone waits for has the window to itself.
+    if State.waiting.length > 0: Flickable {
+        content-height: max(self.height, question.preferred-height);
+        content-width: self.width;
+        question := VerticalLayout {
+            width: parent.width;
+            height: parent.content-height;
+            alignment: center;
+            padding: Theme.sp-6;
+            padding-bottom: Theme.sp-8;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(560px, root.width - 2 * Theme.sp-6);
+                    spacing: Theme.sp-3;
+                    if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+                    Request { asked: State.waiting[0]; }
+                }
+            }
+        }
+    }
+    if State.waiting.length == 0: VerticalLayout {
         PageHeader {
             title: "Agent";
             description: Lang.t("Claude, Codex và các AI khác dùng mục bạn chia sẻ, mà không thấy mật khẩu trong trò chuyện.", "Claude, Codex and other AIs use what you share, without seeing passwords in the chat.");
@@ -125,7 +157,6 @@ export component Agents {
             top-inset: Theme.sp-2;
             entrance: false;
             if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
-            for row in State.waiting: Request { asked: row; }
             if State.plans.length > 0: Card {
                 title: Lang.t("Đang được phép trên máy này", "Allowed on this computer");
                 for plan[at] in State.plans: VerticalLayout {
@@ -177,8 +208,8 @@ export component Agents {
                     }
                 }
             }
-            if State.agents.length == 0 && State.apps.length == 0: EmptyState {
-                icon: Fluent.apps;
+            if State.agents.length == 0 && State.apps.length == 0: Empty {
+                icon: Glyphs.agent;
                 title: Lang.t("Chưa có agent nào", "No agents yet");
                 body: Lang.t("Thêm một agent, rồi mở một mục để chọn agent nào được dùng.", "Add an agent, then open an item to choose who may use it.");
             }

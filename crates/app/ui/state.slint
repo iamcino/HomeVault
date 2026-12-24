@@ -10,7 +10,9 @@ export enum LoginWay { app, mail, backup }
 export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes }
 
 export struct Words { vi: string, en: string }
-export struct ItemRow { id: string, name: string, about: string, initial: string }
+export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool }
+// Something the app can do, found by its name.
+export struct ActionRow { id: string, name: Words }
 export struct FieldRow { key: string, label: Words, value: string, secret: bool }
 export struct ShareRow { agent: string, name: string, how: Sharing, browser: bool }
 export struct AgentRow { id: string, name: string, items: string }
@@ -101,6 +103,9 @@ export global State {
     in-out property <int> lock-after;
     in property <int> total;
     in property <[ItemRow]> items;
+    // Where the chosen one is among them, -1 when it is not.
+    in property <int> at: -1;
+    in property <[ActionRow]> actions;
     in-out property <bool> has-detail;
     in property <ItemRow> detail;
     in property <[FieldRow]> fields;
@@ -136,6 +141,8 @@ export global State {
     in-out property <string> error;
     in-out property <string> toast;
     in-out property <bool> toast-shown;
+    // The field that a key just copied, for its row to show it.
+    in-out property <string> flash;
     in-out property <string> recovery;
     in-out property <string> ticket;
     in-out property <string> ticket-agent;
@@ -185,6 +192,8 @@ export global State {
     callback touch();
     callback refresh();
     callback search(query: string);
+    callback step(by: int);
+    callback new-password();
     callback select(id: string);
     callback copy(key: string);
     callback copy-text(text: string);

@@ -168,6 +168,8 @@ pub enum Cmd {
     Tick,
     Refresh,
     Search(String),
+    /// To the next item in the list, or the one before.
+    Step(i32),
     Select(String),
     Copy(String),
     Reveal(String),
@@ -176,6 +178,8 @@ pub enum Cmd {
         new: bool,
     },
     Generate,
+    /// Makes a password that can be pasted right away.
+    NewPassword,
     Save(Draft),
     Delete,
     Share {
@@ -291,6 +295,10 @@ pub struct View {
     pub found: String,
     pub total: usize,
     pub items: Vec<Row>,
+    /// Where the chosen one is among them.
+    pub at: Option<usize>,
+    /// What else the search finds: things the app can do.
+    pub actions: Vec<(&'static str, Text)>,
     pub detail: Option<Detail>,
     /// The AIs on this computer.
     pub apps: Vec<AppRow>,
@@ -319,6 +327,7 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub about: String,
+    pub has_password: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -764,7 +773,27 @@ impl Desk {
                 open.fetch()?;
                 return Ok(vec![Update::Done(text("Đã xóa agent", "Agent removed"))]);
             }
-            Cmd::Search(query) => self.opened()?.query = query,
+            Cmd::Search(query) => {
+                let open = self.opened()?;
+                open.query = query;
+                // Enter works on the first one found, without choosing it.
+                if !open.query.trim().is_empty() {
+                    let found = open.found();
+                    if !found.iter().any(|entry| Some(entry.id) == open.chosen) {
+                        open.chosen = found.first().map(|entry| entry.id);
+                        open.revealed.clear();
+                    }
+                }
+            }
+            Cmd::Step(by) => {
+                let open = self.opened()?;
+                let found = open.found();
+                let at = found.iter().position(|one| Some(one.id) == open.chosen);
+                let last = found.len().saturating_sub(1);
+                let next = at.map_or(0, |at| at.saturating_add_signed(by as isize).min(last));
+                open.chosen = found.get(next).map(|entry| entry.id);
+                open.revealed.clear();
+            }
             Cmd::Select(id) => {
                 let open = self.opened()?;
                 open.chosen = id.parse().ok();
@@ -806,6 +835,14 @@ impl Desk {
             Cmd::Generate => {
                 let password = generator::password(&Default::default())?;
                 return Ok(vec![Update::Password(password.to_string())]);
+            }
+            Cmd::NewPassword => {
+                let password = generator::password(&Default::default())?;
+                self.copy(password.to_string())?;
+                return Ok(vec![Update::Done(text(
+                    "Đã sao chép một mật khẩu mới",
+                    "A new password is copied",
+                ))]);
             }
             Cmd::Save(draft) => {
                 self.opened()?.save(draft)?;
@@ -1134,6 +1171,53 @@ impl Desk {
     }
 }
 
+/// Without capitals and accents, so that "ngan hang" finds "Ngân hàng".
+fn fold(text: &str) -> String {
+    const PLAIN: [(char, &str); 7] = [
+        ('a', "àáảãạăằắẳẵặâầấẩẫậ"),
+        ('d', "đ"),
+        ('e', "èéẻẽẹêềếểễệ"),
+        ('i', "ìíỉĩị"),
+        ('o', "òóỏõọôồốổỗộơờớởỡợ"),
+        ('u', "ùúủũụưừứửữự"),
+        ('y', "ỳýỷỹỵ"),
+    ];
+    // Some systems write an accent as a letter of its own.
+    let letters = text.chars().flat_map(char::to_lowercase);
+    let letters = letters.filter(|letter| !('\u{300}'..='\u{36f}').contains(letter));
+    let plain = |letter| PLAIN.iter().find(|(_, all)| all.contains(letter));
+    letters
+        .map(|letter| plain(letter).map_or(letter, |(plain, _)| *plain))
+        .collect()
+}
+
+/// The things to do whose name has every word of the search.
+fn actions(query: &str) -> Vec<(&'static str, Text)> {
+    let words = fold(query);
+    let words: Vec<_> = words.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let all = [
+        ("add", text("Thêm mục", "Add item")),
+        (
+            "password",
+            text("Tạo mật khẩu và sao chép", "Make a password and copy it"),
+        ),
+        ("agents", text("Mở Agent", "Open Agents")),
+        ("settings", text("Mở Cài đặt", "Open Settings")),
+        ("lock", text("Khóa kho", "Lock the vault")),
+    ];
+    let fits = |(_, name): &(_, Text)| {
+        [&name.0, &name.1].into_iter().any(|name| {
+            let name = fold(name);
+            let starts = |word| name.split_whitespace().any(|one| one.starts_with(word));
+            words.iter().all(|word| starts(*word))
+        })
+    };
+    all.into_iter().filter(fits).collect()
+}
+
 impl Open {
     fn fetch(&mut self) -> Result<()> {
         let mut entries = self.vault.items()?;
@@ -1224,27 +1308,28 @@ impl Open {
         Ok(true)
     }
 
+    /// What the search leaves, in the order of the list.
+    fn found(&self) -> Vec<&Entry> {
+        let words = fold(&self.query);
+        let words: Vec<_> = words.split_whitespace().collect();
+        let fits = |entry: &&Entry| {
+            let text = [entry.item.name.as_str(), about(&entry.item)]
+                .into_iter()
+                .chain(entry.item.urls.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let text = fold(&text);
+            words.iter().all(|word| text.contains(word))
+        };
+        self.entries.iter().filter(fits).collect()
+    }
+
     fn show(&self, home: &Home, apps: &[(App, Option<Uuid>)], view: &mut View) {
-        let words: Vec<_> = self
-            .query
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
+        let found = self.found();
         view.total = self.entries.len();
-        view.items = self
-            .entries
-            .iter()
-            .filter(|entry| {
-                let text = [entry.item.name.as_str(), about(&entry.item)]
-                    .into_iter()
-                    .chain(entry.item.urls.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-                    .to_lowercase();
-                words.iter().all(|word| text.contains(word))
-            })
-            .map(row)
-            .collect();
+        view.at = found.iter().position(|one| Some(one.id) == self.chosen);
+        view.items = found.into_iter().map(row).collect();
+        view.actions = actions(&self.query);
         view.detail = self.chosen().ok().map(|entry| self.detail(entry));
         let names: HashMap<_, _> = self
             .entries
@@ -1385,6 +1470,7 @@ fn row(entry: &Entry) -> Row {
         id: entry.id.to_string(),
         name: plain(&entry.item.name),
         about: plain(about(&entry.item)),
+        has_password: Field::Password.of(&entry.item).is_some(),
     }
 }
 

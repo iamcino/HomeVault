@@ -1,0 +1,405 @@
+// Parts that answer a finger the way their material does. Glaze gives a short,
+// hard stop and its cobalt gets deeper. Glass moves its panes and lets light in.
+// Paper lifts off the sheet and is printed at once. Ink runs from the touch and
+// dries.
+
+import {
+    Theme, Lang, FocusRing, InputModality, Motion, Curves, TooltipBubble,
+    Material, MaterialSurface, MaterialPart, KeyFace, KeyPicker, KeyChoice,
+} from "@cino-ui";
+import { Glyphs, GlyphData } from "glyphs.slint";
+
+// An icon, as the chosen material makes it. `heat` is how much the pointer
+// warms it, `press` how far it is pushed.
+export component Glyph {
+    in property <GlyphData> icon;
+    in property <color> ink: Material.ink2;
+    in property <length> size: 20px;
+    in property <float> heat;
+    in property <float> press;
+    // The materials are for people who see them. A contrast theme gets the
+    // plain line of porcelain, and so does the season.
+    in property <int> kind: Material.drawn && Material.kind < 4 ? Material.kind : 0;
+    property <length> unit: root.size / 24;
+    property <length> down: root.kind == 0 ? root.press * 1.4px : root.kind == 2 ? root.press * 1px - root.heat * 1px : 0px;
+    width: root.size;
+    height: root.size;
+    if root.icon.body[root.kind] != "": Path {
+        y: root.down;
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill-rule: evenodd;
+        fill: root.ink.with-alpha(root.kind == 0 ? 0.20 + 0.22 * root.heat : root.kind == 1 ? 0.24 + 0.14 * root.heat : 0.34 + 0.24 * root.heat);
+        commands: root.icon.body[root.kind];
+    }
+    if root.kind == 1 && root.icon.pane != "": Path {
+        x: -root.heat * 1.6 * root.unit;
+        y: -root.heat * 1.6 * root.unit;
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill-rule: evenodd;
+        fill: root.ink.with-alpha(0.26 + 0.3 * root.press);
+        commands: root.icon.pane;
+    }
+    Path {
+        property <length> swell: root.kind == 3 ? root.heat * root.unit * 1.2 + root.press * root.unit * 1.2 : 0px;
+        x: -self.swell / 2;
+        y: root.down - self.swell / 2;
+        width: root.size + self.swell;
+        height: root.size + self.swell;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill-rule: evenodd;
+        fill: root.ink;
+        commands: root.icon.line[root.kind];
+    }
+}
+
+// The key that a row, a field or an icon lies on. It rises out of the material
+// under the pointer, goes down with the finger, and takes the colour when it
+// is on.
+export component Touch {
+    in property <bool> on;
+    in property <bool> warm;
+    in property <bool> down;
+    in property <length> radius: Material.r-small + 2px;
+    in property <int> seed: 3;
+    in property <length> touch-x: root.width / 2;
+    in property <length> touch-y: root.height / 2;
+    out property <float> legend: face.legend;
+    out property <length> sink: face.sink;
+    // What stands on it.
+    out property <color> ink: Material.on-fill.mix(Material.ink, face.legend);
+    out property <color> ink2: Material.on-fill.with-alpha(0.82).mix(Material.ink2, face.legend);
+    face := KeyFace {
+        width: 100%;
+        height: 100%;
+        on: root.on;
+        down: root.down;
+        latches: false;
+        radius: root.radius;
+        seed: root.seed;
+        touch-x: root.touch-x;
+        touch-y: root.touch-y;
+        opacity: root.on || root.down ? 1 : root.warm ? 0.7 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: root.on || root.down ? Material.press-time : Motion.fast; }
+    }
+}
+
+// A round of things to press: the key of the material with an icon on it.
+export component GlyphButton {
+    in property <GlyphData> icon;
+    in property <string> label;
+    // What it does is still true: the page is open, the word is shown.
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <color> ink: Material.ink2;
+    in property <length> size: 36px;
+    in property <length> glyph: 20px;
+    // How many things wait there.
+    in property <int> count;
+    callback clicked();
+    width: root.size;
+    height: root.size;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.act(); }
+    opacity: root.enabled ? 1 : 0.4;
+    function act() {
+        if (root.enabled) {
+            Material.touched(0);
+            root.clicked();
+        }
+    }
+    property <bool> warm: area.has-hover || (keys.has-focus && InputModality.keyboard);
+    property <float> heat: root.warm ? 1 : 0;
+    property <float> press: area.pressed ? 1 : 0;
+    animate heat { duration: Motion.reduced ? 0ms : Material.wet-time / 2; easing: ease-out; }
+    animate press { duration: Material.press-time; }
+    face := Touch {
+        width: 100%;
+        height: 100%;
+        on: root.on;
+        warm: root.warm;
+        down: area.pressed;
+        touch-x: area.pressed-x;
+        touch-y: area.pressed-y;
+        seed: 17;
+    }
+    Glyph {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        size: root.glyph;
+        icon: root.icon;
+        ink: Material.on-fill.mix(root.warm ? Material.ink : root.ink, face.legend);
+        heat: root.heat;
+        press: root.press;
+    }
+    if root.count > 0: Rectangle {
+        x: root.width - self.width + 2px;
+        y: -2px;
+        width: max(18px, number.preferred-width + 10px);
+        height: 18px;
+        border-radius: Material.paper ? 2px : 9px;
+        background: Theme.danger;
+        number := Text { text: root.count; font-size: Theme.fs-sub; font-weight: 600; color: white; }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.act();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.act(); }
+    }
+    Tooltip { TooltipBubble { text: root.label; } }
+}
+
+// The key to press for something.
+export component Hint {
+    in property <string> text;
+    in property <color> ink: Material.ink2;
+    width: words.preferred-width + 12px;
+    height: 20px;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    Rectangle {
+        border-radius: Material.paper ? 2px : 5px;
+        border-width: 1px;
+        border-color: root.ink.with-alpha(0.34);
+    }
+    words := Text { text: root.text; font-size: Theme.fs-sub; color: root.ink; }
+}
+
+// How long a one-time code still counts, told by the material: beads of cobalt
+// go out, light runs back in the glass, strips are torn off the paper, a stroke
+// of the brush dries.
+export component Countdown {
+    in property <int> left;
+    in property <int> period: 30;
+    in property <color> ink: Material.words;
+    property <float> part: clamp(root.left / max(1, root.period), 0, 1);
+    property <float> at: root.part;
+    // It falls a second at a time, and is full again at once.
+    animate at { duration: Motion.reduced ? 0ms : 900ms; easing: linear; }
+    property <color> live: root.left <= 5 ? Theme.danger-text : root.ink;
+    width: 240px;
+    height: 14px;
+    accessible-role: progress-indicator;
+    accessible-label: Lang.t("Số giây còn lại", "Seconds left");
+    accessible-value: root.left;
+    if !Material.drawn || Material.glass: Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: root.live.with-alpha(0.16);
+        Rectangle {
+            x: 0;
+            width: parent.width * root.at;
+            height: 100%;
+            border-radius: 3px;
+            background: @linear-gradient(90deg, root.live.with-alpha(0.45), root.live);
+        }
+        // The light at the cut edge.
+        if Material.glass: Rectangle {
+            x: clamp(parent.width * root.at - 5px, 0px, parent.width - 10px);
+            y: -2px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: white;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: root.live;
+        }
+    }
+    if Material.porcelain || Material.christmas: Rectangle {
+        for bead in 15: Rectangle {
+            property <float> lit: clamp(root.at * 15 - bead, 0, 1);
+            x: bead * 16.4px;
+            y: (parent.height - self.height) / 2;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            background: root.live.with-alpha(0.14);
+            Rectangle {
+                width: 9px * parent.lit;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.live;
+                if parent.lit > 0.6: Rectangle { x: 2px; y: 2px; width: 2.5px; height: 2px; border-radius: 1px; background: white.with-alpha(0.7); }
+            }
+        }
+    }
+    if Material.paper: Rectangle {
+        for strip in 15: Rectangle {
+            property <float> lit: clamp(root.at * 15 - strip, 0, 1);
+            x: strip * 16px;
+            // The one that is being torn hangs down before it goes.
+            y: (1 - self.lit) * 5px;
+            width: 15px;
+            height: 9px;
+            background: root.live;
+            opacity: self.lit;
+        }
+        Rectangle { y: 0; height: 1px; background: root.live.with-alpha(0.5); }
+    }
+    if Material.ink-kind: Rectangle {
+        for wet in [false, true]: Rectangle {
+            x: 0;
+            width: wet ? root.width * root.at : root.width;
+            height: 100%;
+            clip: true;
+            Path {
+                x: 0;
+                y: 2px;
+                width: 240px;
+                height: 10px;
+                viewbox-width: 240;
+                viewbox-height: 10;
+                fill-rule: evenodd;
+                fill: wet ? root.live : root.live.with-alpha(0.16);
+                commands: Glyphs.stroke;
+            }
+        }
+    }
+}
+
+// A few keys in a tray, one of them down.
+export component Choose {
+    in property <[KeyChoice]> choices;
+    in property <int> at;
+    in property <string> label;
+    in property <length> key-width: 76px;
+    callback selected(int);
+    // A click ends a plain binding, so the tray is told again.
+    changed at => { keys.current = root.at; }
+    min-width: keys.width;
+    max-width: keys.width;
+    height: keys.height;
+    keys := KeyPicker {
+        choices: root.choices;
+        label: root.label;
+        current: root.at;
+        key-width: root.key-width * (Theme.fs-body / 14px);
+        key-height: 30px + Theme.line-grow;
+        legend-size: 13px;
+        selected(at) => { root.selected(at); }
+    }
+}
+
+// One of many: a key that opens a sheet of them under it.
+export component Pick {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <string> label;
+    callback selected(int);
+    property <bool> open;
+    property <int> hot;
+    property <length> line: 34px + Theme.line-grow;
+    height: Theme.h-control + Theme.line-grow;
+    min-width: 130px;
+    horizontal-stretch: 1;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.model[root.current-index];
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.show(); }
+    accessible-action-expand => { root.show(); }
+    function show() {
+        root.hot = root.current-index;
+        Material.touched(6);
+        popup.show();
+    }
+    function take(at: int) {
+        if (at < 0 || at >= root.model.length) { return; }
+        root.current-index = at;
+        root.selected(at);
+    }
+    face := KeyFace {
+        width: 100%;
+        height: 100%;
+        on: false;
+        latches: false;
+        down: area.pressed || root.open;
+        radius: Material.r-small + 1px;
+        seed: 12;
+        touch-x: area.pressed-x;
+        touch-y: area.pressed-y;
+    }
+    HorizontalLayout {
+        y: face.sink;
+        height: root.height;
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: Theme.sp-2;
+        Text { text: root.model[root.current-index]; horizontal-stretch: 1; min-width: 0px; overflow: elide; vertical-alignment: center; font-size: Theme.fs-body; color: Material.ink; }
+        VerticalLayout { alignment: center; Glyph { size: 16px; icon: Glyphs.down; heat: area.has-hover ? 1 : 0; animate heat { duration: Motion.base; } } }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space || event.text == Key.F4) { root.show(); return accept; }
+            if (event.text == Key.UpArrow) { root.take(root.current-index - 1); return accept; }
+            if (event.text == Key.DownArrow) { root.take(root.current-index + 1); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px; radius: Material.r-small + 4px; }
+    area := TouchArea { clicked => { InputModality.pointer(); keys.focus(); root.show(); } }
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: max(root.width, 150px);
+        height: root.model.length * root.line + 12px;
+        close-policy: close-on-click-outside;
+        forward-focus: inside;
+        // Glass and ink would let the page through under the words.
+        Rectangle { background: Theme.dark ? #1c1d22 : #ffffff; border-radius: Material.r-well; border-width: 1px; border-color: Material.ink.with-alpha(0.16); drop-shadow-blur: 14px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000040; }
+        if !Material.ink-kind && !Material.glass: MaterialSurface { width: 100%; height: 100%; radius: Material.r-well; seed: 14; }
+        inside := FocusScope {
+            focus-changed-event => { root.open = self.has-focus; }
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) { InputModality.tab(); root.hot = max(0, root.hot - 1); return accept; }
+                if (event.text == Key.DownArrow) { InputModality.tab(); root.hot = min(root.model.length - 1, root.hot + 1); return accept; }
+                if (event.text == Key.Return || event.text == Key.Space) { root.take(root.hot); popup.close(); keys.focus(); return accept; }
+                if (event.text == Key.Escape || event.text == Key.Tab) { popup.close(); keys.focus(); return accept; }
+                reject
+            }
+        }
+        for name[at] in root.model: Rectangle {
+            x: 6px;
+            y: 6px + at * root.line;
+            width: parent.width - 12px;
+            height: root.line;
+            accessible-role: list-item;
+            accessible-label: name;
+            accessible-item-selectable: true;
+            accessible-item-selected: at == root.current-index;
+            accessible-action-default => { root.take(at); popup.close(); }
+            Rectangle { background: Material.words.with-alpha(root.hot == at ? 0.12 : 0); border-radius: Material.r-small; }
+            Text { x: 10px; width: parent.width - 38px; height: 100%; text: name; overflow: elide; vertical-alignment: center; font-size: Theme.fs-body; font-weight: at == root.current-index ? 600 : 400; color: Material.ink; }
+            if at == root.current-index: Glyph { x: parent.width - 26px; y: (parent.height - self.height) / 2; size: 16px; icon: Glyphs.check; ink: Material.words; }
+            row := TouchArea {
+                changed has-hover => { if (self.has-hover) { root.hot = at; } }
+                clicked => { root.take(at); popup.close(); keys.focus(); }
+            }
+        }
+    }
+}

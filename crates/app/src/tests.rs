@@ -14,7 +14,10 @@ use std::{
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use serde_json::{json, Value};
-use slint::{ComponentHandle, Model};
+use slint::{
+    platform::{Key, WindowEvent},
+    ComponentHandle, Model,
+};
 use uuid::Uuid;
 use vault_cli::{
     broker,
@@ -276,11 +279,39 @@ impl App {
         self.settle();
     }
 
+    /// Opens this sheet of the settings, if it is not open yet.
+    fn sheet(&mut self, name: &str) {
+        if self.button(name).accessible_expanded() != Some(true) {
+            self.click(name);
+        }
+    }
+
     /// For what is further down than the window shows.
     fn click_below(&mut self, label: &str) {
         let window = self.ui.window();
         cino_ui::render::render(window, 1100, 1500, 1.0, Duration::ZERO).unwrap();
         self.click(label);
+    }
+
+    /// What a hand does on the keyboard, one key after the other.
+    fn keys(&mut self, keys: impl IntoIterator<Item = impl Into<slint::SharedString>>) {
+        for text in keys {
+            let text = text.into();
+            let window = self.ui.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+            self.settle();
+        }
+    }
+
+    /// Like Ctrl+U.
+    fn with_ctrl(&mut self, key: &str) {
+        let text = slint::SharedString::from(Key::Control);
+        let window = self.ui.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        self.keys([key]);
+        let window = self.ui.window();
+        window.dispatch_event(WindowEvent::KeyReleased { text });
     }
 
     /// What a program can read here, an AI that drives the computer reads too.
@@ -671,6 +702,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
 
     // Pairing takes the master password.
     app.click("Settings");
+    app.sheet("Browsers");
     app.click_below("Pair a browser");
     app.write("Master password", "not this one");
     app.click("Continue");
@@ -756,6 +788,7 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     app.click("Unlock");
     assert_eq!(browser.ask(&mut app, hello.clone()), json!({}));
     app.click("Settings");
+    app.sheet("Browsers");
     app.click_below("Forget");
     assert_eq!(browser.send(&mut app, &hello)["error"], "unknown");
 }
@@ -921,7 +954,7 @@ fn a_person_without_a_server_keeps_the_vault_on_this_computer() {
 
     // Forgotten, and set again with the code.
     app.click("Settings");
-    app.click_below("Lock");
+    app.click("Lock the vault");
     app.shot("here-locked");
     app.click("Forgot the password");
     app.write("Recovery code", &code);
@@ -973,7 +1006,7 @@ fn a_forgotten_password_of_an_account_is_set_again() {
     assert_eq!(app.state().get_mail(), "cino@example.com");
     app.shot("mail-settings");
 
-    app.click_below("Lock");
+    app.click("Lock the vault");
     app.click("Forgot the password");
     app.shot("reset-ask");
     app.click("Mail me a code");
@@ -1056,6 +1089,7 @@ fn a_new_device_needs_a_second_step() {
     app.server = app.server.replace("127.0.0.1", "localhost");
     app.register();
     app.click("Settings");
+    app.sheet("Two-step login");
     app.shot("steps-off");
 
     // An authenticator app.
@@ -1104,6 +1138,7 @@ fn a_new_device_needs_a_second_step() {
     app.shot("steps-settings");
 
     let log_in = |app: &mut App| {
+        app.sheet("Account");
         app.click("Log out");
         app.click("Use my own server");
         let server = app.server.clone();
@@ -1142,6 +1177,7 @@ fn a_new_device_needs_a_second_step() {
 
     // Without the app, a passkey is what is left.
     app.click("Settings");
+    app.sheet("Two-step login");
     app.click("Turn off authenticator app");
     app.write("Master password", PASSWORD);
     app.click("Turn off");
@@ -1154,6 +1190,7 @@ fn a_new_device_needs_a_second_step() {
     assert_eq!(app.state().get_backup_left(), 0);
 
     // Codes by mail, once there is an address.
+    app.sheet("Account");
     app.click("Add address");
     app.write("Email", "cino@example.com");
     app.click("Send a code");
@@ -1162,6 +1199,7 @@ fn a_new_device_needs_a_second_step() {
     };
     app.write("Code from the mail", &mailed);
     app.click("Confirm");
+    app.sheet("Two-step login");
     app.click_below("Turn on codes by mail");
     app.write("Master password", PASSWORD);
     app.click("Turn on");
@@ -1199,6 +1237,7 @@ fn without_a_pin_the_app_says_what_is_missing() {
     app.click("Create vault");
     app.click("I wrote it down");
     app.click("Settings");
+    app.sheet("Security");
     app.shot("pin-settings");
     app.button("Make a PIN");
     assert!(!app.state().get_can_hello());
@@ -1209,6 +1248,7 @@ fn without_a_pin_the_app_says_what_is_missing() {
     assert!(app.all("Make a PIN").is_empty());
     assert!(app.state().get_can_hello());
 
+    app.sheet("Appearance");
     app.click_below("Paper");
     assert_eq!(app.ui.global::<Material>().get_kind(), 2);
     let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
@@ -1256,6 +1296,7 @@ fn two_computers_share_a_vault_through_google_drive() {
     one.click("I wrote it down");
     one.add("GitHub", "cino", "s3cret", "");
     one.click("Settings");
+    one.sheet("Sync between computers");
     one.shot("sync-off");
     one.click("Connect Google Drive");
     wait(&mut one, |app| about(app) == "Up to date");
@@ -1285,4 +1326,52 @@ fn two_computers_share_a_vault_through_google_drive() {
     one.click("Disconnect");
     assert!(!one.state().get_clouds().row_data(0).unwrap().linked);
     assert_eq!(count(&one), 2);
+}
+
+#[test]
+fn everything_is_found_and_done_from_the_keyboard() {
+    let mut app = App::new();
+    app.register();
+    app.add("Bank", "cino", "b4nk", "");
+    app.add("Điện lực", "cino@example.com", "d1en", TOTP);
+    app.add("GitHub", "octo", "s3cret", "");
+    let chosen = |app: &App| app.state().get_detail().name;
+
+    // The search has the keyboard at once, and needs no accents.
+    app.click("Lock the vault");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    app.keys("dien luc".chars().map(String::from));
+    assert_eq!(app.state().get_items().row_count(), 1);
+    assert_eq!(chosen(&app), "Điện lực");
+    app.shot("found");
+    app.keys([Key::Return]);
+    assert_eq!(*app.computer.copied.borrow(), "d1en");
+    app.shot("copied");
+    app.with_ctrl("u");
+    assert_eq!(*app.computer.copied.borrow(), "cino@example.com");
+    app.with_ctrl("t");
+    assert_eq!(app.computer.copied.borrow().len(), 6);
+
+    // The arrows walk through the list and stay inside it.
+    app.keys([Key::Escape]);
+    assert_eq!(app.state().get_items().row_count(), 3);
+    app.keys([Key::UpArrow, Key::UpArrow, Key::UpArrow]);
+    assert_eq!(chosen(&app), "Bank");
+    app.keys([Key::DownArrow]);
+    assert_ne!(chosen(&app), "Bank");
+
+    // What the app can do is found by its name.
+    app.keys("setting".chars().map(String::from));
+    assert_eq!(app.state().get_items().row_count(), 0);
+    app.shot("command");
+    app.keys([Key::Return]);
+    app.button("Appearance");
+    app.with_ctrl("f");
+    assert!(app.all("Appearance").is_empty());
+    app.with_ctrl("n");
+    assert!(app.state().get_form_open());
+    app.click("Cancel");
+    app.with_ctrl("l");
+    assert_eq!(app.state().get_stage(), Stage::Locked);
 }

@@ -1,26 +1,9 @@
 import {
-    Theme, Lang, Fluent, Icon, IconData, FocusRing, InputModality, Motion, TooltipBubble,
-    Material, MaterialSurface, MaterialPart, MaterialRule, MaterialGround, KeyFace,
+    Theme, Lang, FocusRing, InputModality,
+    Material, MaterialSurface, MaterialPart, MaterialRule, MaterialGround, KeyFace, MaterialButton,
 } from "@cino-ui";
-
-// The house of the logo, with its keyhole.
-export component House {
-    in property <length> size;
-    in property <color> ink;
-    width: root.size;
-    height: root.size;
-    Path {
-        width: 100%;
-        height: 100%;
-        viewbox-x: 90;
-        viewbox-y: 86;
-        viewbox-width: 332;
-        viewbox-height: 332;
-        fill-rule: evenodd;
-        fill: root.ink;
-        commands: "M233 98a36 36 0 0 1 46 0L404 202a40 40 0 0 1 14 31V366a50 50 0 0 1-50 50H144a50 50 0 0 1-50-50V233a40 40 0 0 1 14-31Z M256 227.6a41.6 41.6 0 0 1 20.8 77.6l14.4 57.6a9.6 9.6 0 0 1 -9.6 12h-51.2a9.6 9.6 0 0 1 -9.6 -12l14.4 -57.6a41.6 41.6 0 0 1 20.8 -77.6Z";
-    }
-}
+import { Glyphs, GlyphData } from "glyphs.slint";
+import { Glyph, GlyphButton } from "touch.slint";
 
 // The house with the keyhole, on a key of the material. It has its colour while
 // the vault is open.
@@ -39,7 +22,7 @@ export component Mark {
         latches: false;
         seed: 12;
     }
-    House { size: root.size * 0.52; ink: Material.on-fill.mix(Material.ink, face.legend); }
+    Glyph { x: (root.width - self.width) / 2; y: (root.height - self.height) / 2; size: root.size * 0.62; icon: Glyphs.house; ink: Material.on-fill.mix(Material.ink, face.legend); }
 }
 
 // Rows on one card of the material.
@@ -87,47 +70,6 @@ component Well {
         border-width: 1px;
         border-color: root.focused ? Theme.accent-fill : Material.ink.with-alpha(0.22);
     }
-}
-
-export component IconButton {
-    in property <IconData> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <color> ink: Theme.label2;
-    callback clicked();
-    width: 32px;
-    height: 32px;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    opacity: root.enabled ? 1 : 0.4;
-    Rectangle {
-        border-radius: Theme.r-control;
-        background: area.pressed ? Theme.sidebar-sel : area.has-hover ? Theme.sidebar-hover : transparent;
-        animate background { duration: Motion.fast; }
-    }
-    Icon { width: 16px; height: 16px; icon: root.icon; color: area.has-hover ? Theme.label : root.ink; }
-    keys := FocusScope {
-        enabled: root.enabled;
-        key-pressed(event) => {
-            if (event.text == Key.Space || event.text == Key.Return) {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-        focus-gained(reason) => {
-            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
-        }
-    }
-    FocusRing { focused: keys.has-focus; }
-    area := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    Tooltip { TooltipBubble { text: root.label; } }
 }
 
 // A field on a material. A secret one hides what is typed, with an eye to look
@@ -181,9 +123,11 @@ export component Field {
             reject
         }
     }
-    if root.secret: IconButton {
+    if root.secret: GlyphButton {
         x: parent.width - self.width - 2px;
-        icon: root.visible-text ? Fluent.eye-filled : Fluent.eye;
+        size: 28px;
+        glyph: 18px;
+        icon: root.visible-text ? Glyphs.eye : Glyphs.eye-off;
         label: root.visible-text ? Lang.t("Ẩn", "Hide") : Lang.t("Hiện", "Show");
         clicked => { root.visible-text = !root.visible-text; }
     }
@@ -261,9 +205,13 @@ export component Labelled {
 export component Letter {
     in property <string> text;
     in property <length> size: 32px;
+    // On a surface that has the colour already, the letter alone is enough.
+    in property <bool> bare;
+    in property <color> ink: Material.words;
     width: root.size;
     height: root.size;
-    MaterialSurface {
+    if root.bare: Rectangle { border-radius: Material.paper ? 3px : root.size * 0.28; border-width: 1px; border-color: root.ink.with-alpha(0.4); }
+    if !root.bare: MaterialSurface {
         width: 100%;
         height: 100%;
         part: MaterialPart.key;
@@ -272,7 +220,7 @@ export component Letter {
     }
     Text {
         text: root.text;
-        color: Material.words;
+        color: root.bare ? root.ink : Material.words;
         font-size: root.size * 0.44;
         font-weight: 600;
     }
@@ -300,5 +248,25 @@ export component Sheet {
         padding: Theme.sp-6;
         spacing: Theme.sp-4;
         @children
+    }
+}
+
+// Nothing here yet, and what to do about it.
+export component Empty {
+    in property <GlyphData> icon;
+    in property <string> title;
+    in property <string> body;
+    in property <string> action;
+    callback activated();
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.sp-3;
+        padding: Theme.sp-6;
+        HorizontalLayout { alignment: center; Glyph { size: 56px; icon: root.icon; ink: Material.words; } }
+        Text { text: root.title; horizontal-alignment: center; font-size: Theme.fs-heading; font-weight: 600; color: Material.ink; }
+        if root.body != "": Text { text: root.body; horizontal-alignment: center; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink2; }
+        if root.action != "": HorizontalLayout { alignment: center; MaterialButton { text: root.action; primary: true; clicked => { root.activated(); } } }
     }
 }
