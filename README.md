@@ -87,6 +87,17 @@ Mục đã có trong kho thì bỏ qua. Thư mục cũ thành phố. Cột lạ 
 
 "Xuất ra tệp" ghi cả kho ra JSON hoặc CSV để chuyển đi app khác, và hỏi lại mật khẩu chính trước. Trang kho trong extension và `hv import`, `hv export` cũng làm được như vậy.
 
+### Dọn mục trùng
+
+Khi có mục trùng, dòng "Mục trùng" hiện cạnh khu phố. Trùng là cùng trang web và cùng tên đăng nhập, cùng số thẻ, hoặc cùng ghi chú. App hiện từng nhóm và để bạn chọn:
+
+- **Gộp:** bản bạn chọn là bản chính và nhận thêm mọi thứ của bản kia. Mật khẩu khác nhau thì cái cũ thành trường ẩn. Agent đang dùng một bản thì dùng được mục đã gộp.
+- **Chỉ giữ bản này:** xóa các bản kia.
+- **Để riêng:** không phải trùng, app không nhắc lại trên máy này.
+- **Để sau:** xem nhóm kế tiếp.
+
+Những nhóm khớp nhau hoàn toàn thì gộp một lần được. Bước vừa làm hoàn tác được cho tới khi đóng phần này.
+
 ### Tìm mật khẩu đã lộ
 
 Cài đặt > Bảo mật > "Tìm mật khẩu đã lộ" đối chiếu mật khẩu trong kho với [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Mặc định tắt. Khi bật, app hỏi lại mỗi tuần một lần, và cánh cửa của nhà có mật khẩu đã lộ sẽ hé mở.

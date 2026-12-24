@@ -128,6 +128,23 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_bring, || Cmd::Bring);
     on!(on_leave_file, |delete| Cmd::LeaveFile { delete });
     on!(on_export, |password| Cmd::Export(password.into()));
+    let (window, tidy) = (ui.as_weak(), send.clone());
+    state.on_tidy(move |what, keep| {
+        let Some(ui) = window.upgrade() else { return };
+        let english = ui.global::<Lang>().get_english();
+        let keep = keep.into();
+        tidy(Cmd::Tidy(match what {
+            Tidy::Open => desk::Tidy::Open,
+            Tidy::Close => desk::Tidy::Close,
+            Tidy::Reveal => desk::Tidy::Reveal,
+            Tidy::Merge => desk::Tidy::Merge { keep, english },
+            Tidy::MergeAll => desk::Tidy::MergeAll { english },
+            Tidy::Keep => desk::Tidy::Keep(keep),
+            Tidy::Apart => desk::Tidy::Apart,
+            Tidy::Later => desk::Tidy::Later,
+            Tidy::Undo => desk::Tidy::Undo,
+        }))
+    });
     on!(on_connect_cloud, |id| Cmd::ConnectCloud(id.into()));
     on!(on_disconnect_cloud, || Cmd::DisconnectCloud);
     on!(on_sync_now, || Cmd::SyncNow);
@@ -487,6 +504,31 @@ fn show(state: &State, town: &Town, view: View) {
         passkeys: coming.passkeys as i32,
         done: coming.done as i32,
     });
+    let twice = view.twice;
+    state.set_twice(TwiceRow {
+        open: twice.open,
+        groups: twice.groups as i32,
+        plain: twice.plain as i32,
+        at: twice.at as i32,
+        same: twice.same,
+        seen: twice.seen,
+        agents: twice.agents.into(),
+        can_undo: twice.can_undo,
+    });
+    set(
+        &state.get_copies(),
+        |new| state.set_copies(new),
+        rows(twice.copies, |one| CopyRow {
+            id: one.id.into(),
+            name: one.name.into(),
+            about: one.about.into(),
+            sites: one.sites.into(),
+            password: one.password.into(),
+            has_password: one.has_password,
+            more: words(one.more),
+            agents: one.agents.into(),
+        }),
+    );
     state.set_total(view.total as i32);
     set(
         &state.get_items(),

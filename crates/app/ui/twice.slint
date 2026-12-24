@@ -1,0 +1,138 @@
+// Items that are there more than once: one group at a time, with every way to
+// deal with it.
+
+import { Theme, Lang, DialogHeader, NoticeStrip, NoticeKind, MaterialButton, Material, Motion, FocusRing, InputModality } from "@cino-ui";
+import { State, Tidy, CopyRow } from "state.slint";
+import { Sheet, Veil } from "parts.slint";
+import { Word } from "words.slint";
+
+component Small inherits Text {
+    font-size: 13px;
+    color: Material.ink2;
+    wrap: word-wrap;
+}
+
+component Copy {
+    in property <CopyRow> copy;
+    in property <bool> on;
+    callback picked();
+    function act() { Material.touched(4); root.picked(); }
+    height: inside.preferred-height;
+    accessible-role: radio-button;
+    accessible-label: root.copy.name + (root.copy.about != "" ? ", " + root.copy.about : "");
+    accessible-description: root.copy.sites;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.act(); }
+    Rectangle {
+        border-radius: Material.r-small;
+        border-width: root.on ? 2px : 1px;
+        border-color: root.on ? Material.words : Material.ink.with-alpha(area.has-hover ? 0.4 : 0.2);
+        background: Material.words.with-alpha(root.on ? 0.1 : 0);
+        animate background { duration: Motion.fast; }
+    }
+    inside := HorizontalLayout {
+        width: 100%;
+        padding: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: 1.5px;
+                border-color: root.on ? Material.words : Material.ink2;
+                if root.on: Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Material.words; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.copy.name; overflow: elide; min-width: 40px; font-size: Theme.fs-body; font-weight: 600; color: Material.ink; }
+            if root.copy.about != "": Text { text: root.copy.about; overflow: elide; min-width: 40px; font-size: Theme.fs-body; color: Material.ink; }
+            if root.copy.has-password: Text { text: root.copy.password != "" ? root.copy.password : "••••••••••"; wrap: char-wrap; min-width: 40px; font-size: Theme.fs-body; font-weight: 500; color: Material.ink; }
+            if root.copy.sites != "" && root.copy.sites != root.copy.about: Small { text: root.copy.sites; wrap: char-wrap; min-width: 40px; }
+            if root.copy.more.vi != "": Small { text: Lang.t(root.copy.more.vi, root.copy.more.en); min-width: 40px; }
+            if root.copy.agents != "": Small { text: Lang.t("Agent dùng được: ", "Agents that may use it: ") + root.copy.agents; min-width: 40px; }
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
+}
+
+export component Twice inherits Veil {
+    property <int> picked;
+    property <string> first: State.copies.length > 0 ? State.copies[0].id : "";
+    changed first => { root.picked = 0; }
+    property <bool> any: State.twice.groups > 0;
+    property <string> pick: root.picked < State.copies.length ? State.copies[root.picked].id : "";
+    function act(what: Tidy) {
+        if (!State.busy) {
+            State.busy = true;
+            State.error = "";
+            State.tidy(what, root.pick);
+        }
+    }
+    Sheet {
+        content-width: min(580px, root.width - 32px);
+        DialogHeader {
+            title: root.any ? Lang.t("Dọn mục trùng", "Tidy up duplicates") : Lang.t("Không còn mục trùng", "No duplicates left");
+            subtitle: !root.any ? ""
+                : Lang.t("Nhóm " + (State.twice.at + 1) + " trong " + State.twice.groups, "Group " + (State.twice.at + 1) + " of " + State.twice.groups)
+                    + (State.twice.same ? Lang.t(", các bản khớp nhau", ", the copies agree") : Lang.t(", các bản khác nhau", ", the copies differ"));
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if State.twice.plain > 1: HorizontalLayout {
+            spacing: 12px;
+            Small { text: Lang.t(State.twice.plain + " nhóm khớp nhau hoàn toàn, không cần chọn gì.", State.twice.plain + " groups agree in everything and need no choice."); vertical-alignment: center; horizontal-stretch: 1; min-width: 60px; }
+            VerticalLayout { alignment: center; MaterialButton { text: Lang.t("Gộp cả " + State.twice.plain + " nhóm", "Merge all " + State.twice.plain); enabled: !State.busy; clicked => { root.act(Tidy.merge-all); } } }
+        }
+        if root.any: list := Flickable {
+            height: min(rows.preferred-height, 220px);
+            content-width: self.width;
+            content-height: rows.preferred-height;
+            interactive: rows.preferred-height > self.height;
+            rows := VerticalLayout {
+                width: list.width;
+                spacing: 8px;
+                accessible-role: radio-group;
+                accessible-label: Lang.t("Bản chính", "Main copy");
+                for copy[at] in State.copies: Copy { copy: copy; on: at == root.picked; picked => { root.picked = at; } }
+            }
+        }
+        if root.any: HorizontalLayout {
+            alignment: start;
+            Word { flush: true; text: State.twice.seen ? Lang.t("Ẩn mật khẩu", "Hide passwords") : Lang.t("Xem mật khẩu", "Show passwords"); clicked => { State.tidy(Tidy.reveal, ""); } }
+        }
+        // Nobody leaves passwords open for long.
+        Timer { interval: 20s; running: State.twice.seen; triggered => { State.tidy(Tidy.reveal, ""); } }
+        if root.any: Small {
+            text: (State.twice.same ? Lang.t("Gộp: bản đang chọn nhận thêm mọi thứ của bản kia.", "Merge: the chosen copy gets everything the others have.")
+                    : Lang.t("Gộp: bản đang chọn là bản chính. Giá trị khác của bản kia thành trường ẩn, không mất gì.", "Merge: the chosen copy leads. What differs in the others becomes a hidden field, so nothing is lost."))
+                + " " + Lang.t("Chỉ giữ bản này: xóa các bản kia.", "Keep only this: the others are deleted.")
+                + (State.twice.agents != "" ? " " + Lang.t("Agent dùng được mục đã gộp: ", "Agents that may use the merged item: ") + State.twice.agents + "." : "");
+        }
+        if root.any: HorizontalLayout {
+            spacing: 8px;
+            alignment: end;
+            MaterialButton { text: Lang.t("Để riêng", "Keep apart"); enabled: !State.busy; clicked => { root.act(Tidy.apart); } }
+            MaterialButton { text: Lang.t("Chỉ giữ bản này", "Keep only this"); enabled: !State.busy; clicked => { root.act(Tidy.keep); } }
+            MaterialButton { text: Lang.t("Gộp", "Merge"); primary: true; enabled: !State.busy; clicked => { root.act(Tidy.merge); } }
+        }
+        HorizontalLayout {
+            Word { flush: true; text: Lang.t("Đóng", "Close"); label: Lang.t("Đóng phần dọn trùng", "Close duplicates"); clicked => { State.error = ""; State.tidy(Tidy.close, ""); } }
+            Rectangle { horizontal-stretch: 1; }
+            if State.twice.can-undo: Word { text: Lang.t("Hoàn tác", "Undo"); enabled: !State.busy; clicked => { root.act(Tidy.undo); } }
+            if State.twice.groups > 1: Word { text: Lang.t("Để sau", "Later"); clicked => { root.act(Tidy.later); } }
+        }
+    }
+}

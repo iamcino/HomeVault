@@ -35,10 +35,15 @@ export struct HouseRow {
     weak: bool,
     leaked: bool,
 }
-// The check for stolen passwords, and what it found.
 // A file of another app that is being taken in.
 export enum Coming { nothing, asking, running, done }
 export struct ComingRow { step: Coming, file: string, new: int, known: int, folders: int, passkeys: int, done: int }
+// Items that are there more than once: how many groups of them, and the one that
+// is looked at.
+export enum Tidy { open, close, reveal, merge, merge-all, keep, apart, later, undo }
+export struct TwiceRow { open: bool, groups: int, plain: int, at: int, same: bool, seen: bool, agents: string, can-undo: bool }
+export struct CopyRow { id: string, name: string, about: string, sites: string, password: string, has-password: bool, more: Words, agents: string }
+// The check for stolen passwords, and what it found.
 export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed: bool }
 export struct TreeRow { kind: int, x: length, y: length, size: float }
 export struct SignRow { name: Words, x: length }
@@ -156,6 +161,8 @@ export global State {
     in property <Words> leaked;
     in property <LeaksRow> leaks;
     in property <ComingRow> coming;
+    in property <TwiceRow> twice;
+    in property <[CopyRow]> copies;
     in-out property <bool> exporting;
     in property <bool> has-site;
     in property <int> guests-inside;
@@ -234,6 +241,7 @@ export global State {
     callback bring();
     callback leave-file(delete: bool);
     callback export(password: string);
+    callback tidy(what: Tidy, keep: string);
     callback pick-material(kind: int);
     // The look of the season can be chosen now.
     in property <bool> season;

@@ -8,6 +8,7 @@ mod leaks;
 mod passkeys;
 mod second;
 mod town;
+mod twice;
 
 use std::{
     collections::HashMap,
@@ -58,6 +59,7 @@ pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verifie
 pub use passkeys::{Refusal, Wish};
 pub use second::{SecondRows, SecondView};
 pub use town::{Place as Where, Town};
+pub use twice::{Tidy, TwiceView};
 
 type Result<T> = vault_cli::Result<T>;
 
@@ -150,6 +152,8 @@ pub enum Cmd {
     /// Writes a file for other apps. Everyone can read it, so it needs the
     /// master password.
     Export(String),
+    /// About items that are there more than once.
+    Tidy(Tidy),
     /// Keeps it the same as on other computers, through this storage.
     ConnectCloud(String),
     DisconnectCloud,
@@ -358,6 +362,7 @@ pub struct View {
     pub lock_after: u32,
     pub leaks: LeaksView,
     pub coming: ComingView,
+    pub twice: TwiceView,
     /// Where the vault can be kept in sync.
     pub clouds: Vec<CloudRow>,
     /// The browser is open for signing in there.
@@ -624,6 +629,7 @@ struct Open {
     uses: town::Uses,
     leaks: leaks::Leaks,
     coming: Option<exchange::Coming>,
+    twice: twice::Twice,
     place: Where,
     agents: Vec<Agent>,
     shares: Vec<GivenShare>,
@@ -833,6 +839,7 @@ impl Desk {
             Cmd::Bring => self.bring()?,
             Cmd::LeaveFile { delete } => return self.leave_file(delete),
             Cmd::Export(password) => return self.export(&password),
+            Cmd::Tidy(what) => return self.tidy(what),
             Cmd::Unlock(password) => {
                 let session = self.session.clone().ok_or("this device is not logged in")?;
                 self.open(session, &password)?;
@@ -866,6 +873,7 @@ impl Desk {
                 Browsers::forget_all(&self.home);
                 town::Uses::forget(&self.home);
                 leaks::Leaks::forget(&self.home);
+                twice::Twice::forget(&self.home);
                 // The next person is asked again.
                 self.settings.check_leaks = false;
                 self.save_settings()?;
@@ -1275,12 +1283,14 @@ impl Desk {
             true => leaks::Leaks::load(&self.home, &vault),
             false => leaks::Leaks::default(),
         };
+        let twice = twice::Twice::load(&self.home, &vault);
         let mut open = Open {
             vault,
             streets: Vec::new(),
             uses,
             leaks,
             coming: None,
+            twice,
             place: Where::Everywhere,
             entries: Vec::new(),
             agents: Vec::new(),
@@ -1453,6 +1463,7 @@ impl Desk {
             open.show(&self.home, &self.apps, &mut view);
             view.leaks = open.leaks_view(self.settings.check_leaks);
             view.coming = open.coming_view();
+            view.twice = open.twice_view();
             let browsers = open.browsers.paired.iter();
             view.browsers = browsers
                 .map(|one| BrowserRow {
@@ -1522,6 +1533,7 @@ fn actions(query: &str) -> Vec<(&'static str, Text)> {
             "password",
             text("Tạo mật khẩu và sao chép", "Make a password and copy it"),
         ),
+        ("twice", text("Dọn mục trùng", "Tidy up duplicates")),
         ("agents", text("Mở Agent", "Open Agents")),
         ("settings", text("Mở Cài đặt", "Open Settings")),
         ("lock", text("Khóa kho", "Lock the vault")),
@@ -1545,6 +1557,7 @@ impl Open {
         self.agents = self.vault.agents()?;
         self.shares = self.vault.shares()?;
         self.entries = entries;
+        self.twice.look(&self.entries);
         self.fetched = Instant::now();
         // What was looked at may be gone.
         let is_there = match self.place {

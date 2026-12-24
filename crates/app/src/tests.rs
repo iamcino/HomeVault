@@ -1854,3 +1854,123 @@ fn passwords_move_in_from_another_app_and_out_again() {
         app.click("Close");
     }
 }
+
+#[test]
+fn the_same_login_twice_becomes_one() {
+    let mut app = App::new();
+    app.register();
+    // The names differ, because each one also makes the address.
+    let table = "name,url,username,password,note\n\
+        GitHub,https://github.com,cino,one,\n\
+        github.com,https://www.github.com/login,Cino,one,mine\n\
+        Shop,https://shop.vn,cino,new,\n\
+        shop.vn,https://shop.vn/x,cino,old,\n\
+        GitLab,https://gitlab.com,cino,two,\n\
+        gitlab.com,https://gitlab.com/login,cino,two,\n\
+        Mail,https://mail.vn,cino,three,\n\
+        mail.vn,https://mail.vn/x,cino,four,\n";
+    let file = app.folder.join("Chrome.csv");
+    std::fs::write(&file, table).unwrap();
+    app.computer.file.replace(Some(file));
+    app.click("Import from a browser or another app");
+    app.click("Import");
+    wait(&mut app, |app| {
+        app.state().get_coming().step == Coming::Done
+    });
+    app.click("Keep the file");
+    assert_eq!(app.state().get_total(), 8);
+    app.shot("twice-town");
+
+    // An agent that may use one copy may use what becomes of it.
+    app.desk.handle(Cmd::AddAgent("claude".into()));
+    let find = |app: &App, name: &str| {
+        let items: Vec<_> = app.state().get_items().iter().collect();
+        let found = items.into_iter().find(|one| one.name == name);
+        found.map(|one| one.id)
+    };
+    let shop = find(&app, "shop.vn").unwrap();
+    app.state().invoke_select(shop);
+    app.settle();
+    let agent = app.state().get_shares().iter().next().unwrap().agent;
+    app.state().invoke_share(agent, Sharing::Ask, false);
+    app.settle();
+
+    app.click("Tidy up duplicates");
+    let twice = app.state().get_twice();
+    assert_eq!((twice.groups, twice.plain), (4, 2));
+    app.click("Merge all 2");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_total(), 6);
+    app.click("Undo");
+    assert_eq!(app.state().get_error(), "");
+    assert_eq!(app.state().get_total(), 8);
+    app.click("Merge all 2");
+    assert_eq!(app.state().get_twice().groups, 2);
+
+    while app
+        .state()
+        .get_copies()
+        .iter()
+        .all(|one| one.name != "Shop")
+    {
+        app.click("Later");
+    }
+    app.shot("twice-differ");
+    app.is_not_read_out("new");
+    app.click("Show passwords");
+    let seen = app.state().get_copies();
+    assert!(seen.iter().all(|one| !one.password.is_empty()));
+    app.click("Shop, cino");
+    app.click("Merge");
+    assert_eq!(app.state().get_error(), "");
+    assert!(app
+        .state()
+        .get_copies()
+        .iter()
+        .all(|one| one.password.is_empty()));
+    let shop = find(&app, "Shop").unwrap();
+    assert_eq!(find(&app, "shop.vn"), None);
+    let given = |app: &mut App, id: &slint::SharedString| {
+        app.state().invoke_select(id.clone());
+        app.settle();
+        let shares = app.state().get_shares();
+        shares.iter().any(|one| one.how == Sharing::Ask)
+    };
+    assert!(given(&mut app, &shop));
+    let fields: Vec<_> = app.state().get_fields().iter().collect();
+    assert!(fields
+        .iter()
+        .any(|one| one.label.en == "Password (other copy)"));
+
+    // All of it can be taken back, also what the agent may use.
+    app.click("Undo");
+    assert_eq!(app.state().get_error(), "");
+    assert!(!given(&mut app, &shop));
+    let again = find(&app, "shop.vn").unwrap();
+    assert!(given(&mut app, &again));
+
+    while app
+        .state()
+        .get_copies()
+        .iter()
+        .all(|one| one.name != "Shop")
+    {
+        app.click("Later");
+    }
+    app.click("Keep apart");
+    app.click("Mail, cino");
+    app.click("Keep only this");
+    assert_eq!(app.state().get_twice().groups, 0);
+    assert_eq!((find(&app, "mail.vn"), app.state().get_total()), (None, 5));
+    app.shot("twice-done");
+    app.click("Close duplicates");
+
+    // Those that the person wants apart are not shown again.
+    app.click("Lock the vault");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert_eq!(
+        (app.state().get_total(), app.state().get_twice().groups),
+        (5, 0)
+    );
+}

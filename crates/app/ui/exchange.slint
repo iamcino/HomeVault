@@ -28,6 +28,7 @@ export component Import inherits Veil {
         if root.asking && State.coming.known > 0 && State.coming.new > 0: Line { text: Lang.t("Bỏ qua " + State.coming.known + " mục đã có.", "Already here and left out: " + State.coming.known + "."); }
         if root.asking && State.coming.folders > 0: Line { text: Lang.t(State.coming.folders + " thư mục sẽ thành phố.", "Folders that become streets: " + State.coming.folders + "."); }
         if root.asking && State.coming.passkeys > 0: Line { text: Lang.t("Tệp có " + State.coming.passkeys + " passkey chưa nhập được. Hãy tạo lại ở trang web đó.", "Passkeys that cannot be imported yet: " + State.coming.passkeys + ". Make them again on their sites."); }
+        if root.done && State.twice.groups > 0: Line { text: Lang.t("Có " + State.twice.groups + " nhóm trùng nhau. Xem ở Mục trùng, cạnh khu phố.", "Groups of duplicates: " + State.twice.groups + ". Find them under Duplicates, beside the town."); }
         if root.running: VerticalLayout {
             spacing: Theme.sp-2;
             Line {
