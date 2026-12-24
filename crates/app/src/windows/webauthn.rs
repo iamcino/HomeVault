@@ -6,7 +6,7 @@
 use std::{ffi::c_void, ptr::null_mut};
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
-use vault_cli::Result;
+use vault_agents::Result;
 use vault_core::ctap;
 use windows::{
     core::{s, w, GUID, HRESULT, HSTRING, PCSTR, PCWSTR},

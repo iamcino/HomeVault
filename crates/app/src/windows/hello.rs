@@ -1,6 +1,6 @@
 //! A key that Windows keeps and that signs only after Windows Hello.
 
-use vault_cli::Result;
+use vault_agents::Result;
 use windows::{
     core::{Array, HSTRING},
     Security::{

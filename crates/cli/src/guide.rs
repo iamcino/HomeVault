@@ -3,7 +3,7 @@
 
 use std::{fs, path::PathBuf};
 
-use crate::Result;
+use vault_agents::Result;
 
 const TEXT: &str = include_str!("../../../skills/home-vault/SKILL.md");
 const GATEWAY: &str = include_str!("../../../skills/home-vault-gateway/SKILL.md");

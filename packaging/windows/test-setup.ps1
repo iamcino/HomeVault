@@ -1,0 +1,62 @@
+# Installs, updates and removes Home Vault for real, for the account that runs
+# this. Meant for a computer that is thrown away afterwards.
+#
+#   packaging/windows/setup.ps1 -Programs target/debug
+#   packaging/windows/test-setup.ps1
+param([string]$Out = "target/package")
+$ErrorActionPreference = "Stop"
+
+$folder = "$env:LOCALAPPDATA\Programs\Home Vault"
+$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Home Vault"
+$link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Home Vault.lnk"
+$vault = "$env:APPDATA\home-vault"
+$setup = (Get-Item "$Out/HomeVault-Setup-*.exe").FullName
+
+function Check($what, $is) {
+    if (!$is) { throw "wrong: $what" }
+    Write-Host "ok: $what"
+}
+function Run($program, $arguments) {
+    $run = Start-Process $program $arguments -PassThru
+    if (!$run.WaitForExit(120000)) { $run.Kill(); throw "$program does not end" }
+    $run.ExitCode
+}
+function Path { (Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames") }
+
+if (Test-Path $entry) { throw "Home Vault is installed here already" }
+$before = Path
+
+Check "a wrong word is refused" ((Run $setup "--wrong") -eq 2)
+Check "it installs" ((Run $setup "--silent") -eq 0)
+foreach ($name in "home-vault.exe", "hv.exe", "uninstall-home-vault.exe", "LICENSE") {
+    Check "$name is there" (Test-Path "$folder\$name")
+}
+$about = Get-ItemProperty $entry
+Check "Windows lists it" ($about.DisplayName -eq "Home Vault" -and $about.DisplayVersion)
+$target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+Check "the Start menu opens it" ($target -eq "$folder\home-vault.exe")
+Check "terminals find hv" ((Path).Split(";") -contains $folder)
+& "$folder\hv.exe" --version
+Check "hv runs" ($LASTEXITCODE -eq 0)
+
+# An update while a program without a window runs.
+New-Item -ItemType Directory -Force $vault | Out-Null
+Set-Content "$vault\kept.txt" "mine"
+$running = Start-Process "$folder\hv.exe" "broker" -PassThru -WindowStyle Hidden
+Start-Sleep 1
+Check "the broker runs" (!$running.HasExited)
+Check "it updates" ((Run $setup "--silent") -eq 0)
+Check "the old broker ended" $running.WaitForExit(1000)
+Check "nothing old is left" (!(Get-ChildItem $folder -Filter "*old-home-vault*"))
+Check "hv is in the list once" (@((Path).Split(";") -eq $folder).Count -eq 1)
+
+# Never back to an older version.
+Set-ItemProperty $entry DisplayVersion "999.0.0"
+Check "a newer version stays" ((Run $setup "--silent") -eq 4)
+
+Check "it is removed" ((Run "$folder\uninstall-home-vault.exe" "--silent") -eq 0)
+Check "the folder is gone" (!(Test-Path $folder))
+Check "Windows forgot it" (!(Test-Path $entry))
+Check "the Start menu is as before" (!(Test-Path $link))
+Check "the list of folders is as before" ((Path).TrimEnd(";") -eq $before.TrimEnd(";"))
+Check "what is mine stays" ((Get-Content "$vault\kept.txt") -eq "mine")

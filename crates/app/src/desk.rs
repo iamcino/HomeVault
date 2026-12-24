@@ -5,6 +5,7 @@ mod cloud;
 mod exchange;
 mod hello;
 mod leaks;
+mod newer;
 mod passkeys;
 mod second;
 mod town;
@@ -19,16 +20,16 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
-use vault_api::{Change, GivenShare, MailSettings, Proof, SecondSettings, Use};
-use vault_cli::{
+use vault_agents::{
     approve::{self, Reply},
     connect::{self, App, Folders},
     device_name, here,
     home::{shown, Home},
     now,
-    prompt::plain,
+    text::plain,
     wire::{self, Answer, Ask},
 };
+use vault_api::{Change, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_client::{
     about, second::LoginStep, site::Call, streets, Agent, Draft, Entry, Field, Lasts, Request,
     Session, Vault,
@@ -54,6 +55,7 @@ use second::Second;
 pub use cloud::CloudRow;
 pub use exchange::{ComingView, Step};
 pub use leaks::LeaksView;
+pub use newer::NewerView;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
@@ -61,7 +63,7 @@ pub use second::{SecondRows, SecondView};
 pub use town::{Place as Where, Town};
 pub use twice::{Tidy, TwiceView};
 
-type Result<T> = vault_cli::Result<T>;
+type Result<T> = vault_agents::Result<T>;
 
 /// How long a copied secret stays in the clipboard.
 const CLIPBOARD: Duration = Duration::from_secs(30);
@@ -170,6 +172,10 @@ pub enum Cmd {
     SetHello(bool),
     /// Whether to look for the passwords in lists of stolen ones.
     CheckLeaks(bool),
+    /// Whether to look for a newer version of this app.
+    CheckNewer(bool),
+    /// The page of the newer version.
+    OpenNewer,
     /// Where people make the PIN that Windows Hello needs.
     PinSettings,
     /// Whether Windows offers this app as a place for passkeys.
@@ -361,6 +367,7 @@ pub struct View {
     pub in_browser: bool,
     pub lock_after: u32,
     pub leaks: LeaksView,
+    pub newer: NewerView,
     pub coming: ComingView,
     pub twice: TwiceView,
     /// Where the vault can be kept in sync.
@@ -531,6 +538,8 @@ struct Settings {
     lock_after: u32,
     /// Asks others about the passwords, so only when the person wants it.
     check_leaks: bool,
+    /// Asks GitHub once a day.
+    check_newer: bool,
 }
 
 impl Default for Settings {
@@ -538,6 +547,7 @@ impl Default for Settings {
         Self {
             lock_after: 15,
             check_leaks: false,
+            check_newer: true,
         }
     }
 }
@@ -583,6 +593,10 @@ pub trait Computer {
     fn offered(&self) -> Offered {
         Offered::Cannot
     }
+    /// Who knows about newer versions. Empty for nobody.
+    fn releases(&self) -> String {
+        vault_client::newer::SERVICE.into()
+    }
     /// Who knows about stolen passwords.
     fn leaks(&self) -> String {
         vault_client::leaks::SERVICE.into()
@@ -603,6 +617,7 @@ pub trait Computer {
 }
 
 pub struct Desk {
+    newer: newer::Newer,
     home: Home,
     computer: Box<dyn Computer>,
     settings: Settings,
@@ -650,6 +665,7 @@ impl Desk {
         let settings = std::fs::read(home.path("app.json"));
         let settings = settings.map(|file| serde_json::from_slice(&file).unwrap_or_default());
         Self {
+            newer: newer::Newer::load(&home),
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
@@ -889,6 +905,8 @@ impl Desk {
                 self.save_settings()?;
             }
             Cmd::CheckLeaks(on) => self.check_leaks(on)?,
+            Cmd::CheckNewer(on) => self.check_newer(on)?,
+            Cmd::OpenNewer => self.open_newer()?,
             Cmd::Refresh => {
                 self.find_apps();
                 self.opened()?.fetch()?;
@@ -1228,7 +1246,7 @@ impl Desk {
                     if let Call::Hello { browser } = &call {
                         met = Some(browser.clone());
                     }
-                    let done = call.run(vault, entries, vault_cli::now())?;
+                    let done = call.run(vault, entries, vault_agents::now())?;
                     (in_use, changed) = (done.in_use, done.changed);
                     if let Some(value) = done.copy {
                         computer.set(&value)?;
@@ -1397,7 +1415,7 @@ impl Desk {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
         }
-        let leaks = self.tick_leaks();
+        let news = self.tick_leaks() | self.tick_newer();
         let Some(open) = &mut self.open else {
             return Vec::new();
         };
@@ -1407,7 +1425,7 @@ impl Desk {
             open.fetched = Instant::now();
             changed |= open.fetch().is_ok();
         }
-        if changed || leaks {
+        if changed || news {
             self.list_passkeys();
             return vec![self.view()];
         }
@@ -1461,6 +1479,7 @@ impl Desk {
             view.stage = Stage::Open;
             view.mail = open.mail.clone();
             open.show(&self.home, &self.apps, &mut view);
+            view.newer = self.newer_view();
             view.leaks = open.leaks_view(self.settings.check_leaks);
             view.coming = open.coming_view();
             view.twice = open.twice_view();
@@ -2080,7 +2099,7 @@ fn code(item: &Item) -> Option<Code> {
 }
 
 fn field(key: &str) -> Result<Field> {
-    let reference: vault_cli::reference::Reference = format!("hv://x/{key}").parse()?;
+    let reference: vault_agents::reference::Reference = format!("hv://x/{key}").parse()?;
     Ok(reference.field)
 }
 

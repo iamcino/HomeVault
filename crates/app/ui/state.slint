@@ -45,6 +45,8 @@ export struct TwiceRow { open: bool, groups: int, plain: int, at: int, same: boo
 export struct CopyRow { id: string, name: string, about: string, sites: string, password: string, has-password: bool, more: Words, agents: string }
 // The check for stolen passwords, and what it found.
 export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed: bool }
+// A later version of this app. Empty when there is none.
+export struct NewerRow { on: bool, version: string, current: string }
 export struct TreeRow { kind: int, x: length, y: length, size: float }
 export struct SignRow { name: Words, x: length }
 export struct StreetRow { id: string, name: Words, count: int, on: bool }
@@ -160,6 +162,7 @@ export global State {
     // How often it was seen among stolen passwords. Empty when it was not.
     in property <Words> leaked;
     in property <LeaksRow> leaks;
+    in property <NewerRow> newer;
     in property <ComingRow> coming;
     in property <TwiceRow> twice;
     in property <[CopyRow]> copies;
@@ -257,6 +260,8 @@ export global State {
     callback unlock-with-hello();
     callback set-hello(on: bool);
     callback check-leaks(on: bool);
+    callback check-newer(on: bool);
+    callback open-newer();
     callback pin-settings();
     callback offer-passkeys(on: bool);
     callback passkey-settings();

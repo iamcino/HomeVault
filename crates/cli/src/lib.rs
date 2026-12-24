@@ -2,31 +2,17 @@
 //! it, and agents use what the owner shares with them.
 
 mod agent;
-pub mod approve;
-pub mod broker;
-pub mod connect;
-pub mod gateway;
 mod guide;
-pub mod here;
-pub mod home;
-mod jobs;
-mod mask;
 mod owner;
-pub mod prompt;
-pub mod reference;
-pub mod wire;
+mod prompt;
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::{home::Home, prompt::Prompt};
+use vault_agents::{broker, gateway, home::Home, wire, Result, TICKET};
 
-pub type Error = Box<dyn std::error::Error + Send + Sync>;
-pub type Result<T> = std::result::Result<T, Error>;
-
-/// The variable that holds an agent's ticket.
-pub const TICKET: &str = "HV_AGENT";
+use crate::prompt::Prompt;
 
 /// Like `env` and `docker run`: tells a failure of `hv` from one of the command.
 const HV_FAILED: u8 = 125;
@@ -102,7 +88,7 @@ enum Command {
     /// Show what agents used on this machine
     Log,
     /// Serve this machine's agents that run elsewhere, over MCP
-    Gateway(gateway::Args),
+    Gateway(GatewayArgs),
     /// Hold the keys of this machine's agents. Starts by itself when needed
     Broker(BrokerArgs),
 }
@@ -115,6 +101,18 @@ struct BrokerArgs {
     /// Stop the broker that is running, for example before an update
     #[arg(long, conflicts_with = "idle_exit")]
     stop: bool,
+}
+
+#[derive(Args)]
+struct GatewayArgs {
+    /// Where to listen. Only addresses of this machine are allowed. Put
+    /// something with HTTPS in front, such as `tailscale serve`
+    #[arg(long, default_value = "127.0.0.1:8771")]
+    listen: SocketAddr,
+    /// Seconds until an agent is told to ask again later. Must be less than
+    /// its program waits, which is often 30 to 45 seconds
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(..=60))]
+    answer_after: u64,
 }
 
 pub fn main() -> ExitCode {
@@ -181,7 +179,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Approve(args) => owner.approve(args),
         Command::Plans(args) => owner.plans(args),
         Command::Log => owner.log(),
-        Command::Gateway(args) => gateway::run(owner.home, args),
+        Command::Gateway(args) => {
+            let options = gateway::Options {
+                listen: args.listen,
+                answer_after: Duration::from_secs(args.answer_after),
+            };
+            gateway::run(owner.home, options)
+        }
         Command::Guide { .. }
         | Command::Find(_)
         | Command::Run(_)
@@ -192,22 +196,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
     }?;
     Ok(ExitCode::SUCCESS)
-}
-
-pub fn device_name() -> String {
-    let name = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::fs::read_to_string("/etc/hostname"))
-        .unwrap_or_default();
-    match name.trim() {
-        "" => "hv".into(),
-        name => format!("hv on {name}"),
-    }
-}
-
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 #[cfg(test)]

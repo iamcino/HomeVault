@@ -25,7 +25,7 @@ serde_json = "1"
 slint = { version = "1.19.1", default-features = false, features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "software-renderer-path", "accessibility", "compat-1-2"] }
 uuid = { version = "1", features = ["v4"] }
 vault-api = { path = "../api" }
-vault-cli = { path = "../cli" }
+vault-agents = { path = "../agents" }
 vault-client = { path = "../client" }
 vault-core = { path = "../core" }
 vault-sync = { path = "../sync" }

@@ -1,0 +1,17 @@
+# docker compose up -d && docker compose logs
+# The log shows an invite code for the first account.
+services:
+  home-vault:
+    image: ghcr.io/iamcino/home-vault-server:latest
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Only this computer. A reverse proxy with HTTPS goes in front.
+    ports: ["127.0.0.1:8770:8770"]
+    environment:
+      # Set this only when nothing but the proxy can reach the port.
+      HOME_VAULT_BEHIND_PROXY: "1"
+    volumes: ["data:/data"]
+volumes:
+  data:

@@ -13,7 +13,7 @@ use std::{
 use data_encoding::BASE64;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use vault_cli::{home::Home, wire, Result};
+use vault_agents::{home::Home, wire, Result};
 use vault_client::{plain, site::Call, Vault};
 use vault_core::{
     code::Code,

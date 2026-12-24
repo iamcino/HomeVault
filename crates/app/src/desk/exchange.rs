@@ -188,7 +188,8 @@ impl Desk {
             false => Format::Json,
         };
         let (content, left) = exchange::write(format, &open.entries, &open.streets)?;
-        vault_cli::home::write_private(&file, &content).map_err(|_| "the file cannot be saved")?;
+        vault_agents::home::write_private(&file, &content)
+            .map_err(|_| "the file cannot be saved")?;
         let count = open.entries.len() - left;
         let mut said = Text(
             format!("Đã xuất {count} mục. Hãy xóa tệp khi dùng xong"),

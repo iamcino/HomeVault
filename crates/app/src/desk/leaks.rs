@@ -68,7 +68,7 @@ impl Leaks {
     fn save(&self, home: &Home, vault: &Vault) {
         let plain = serde_json::to_vec(&self.known).unwrap_or_default();
         if let Ok(sealed) = vault.seal(FILE, &plain) {
-            let _ = vault_cli::home::write_private(&home.path(FILE), &sealed);
+            let _ = vault_agents::home::write_private(&home.path(FILE), &sealed);
         }
     }
 

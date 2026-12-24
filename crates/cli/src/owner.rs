@@ -3,7 +3,10 @@
 
 use std::{collections::HashMap, path::Path, time::Duration};
 
-use clap::{Args, Subcommand};
+use clap::{
+    builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
+    Args, Subcommand,
+};
 use uuid::Uuid;
 use vault_api::{Proof, Use};
 use vault_client::{
@@ -19,17 +22,25 @@ use vault_core::{
 };
 use zeroize::Zeroizing;
 
-use crate::{
+use vault_agents::{
     approve::{self, Reply},
     connect::{self, App, Folders},
     device_name, here,
     home::{shown, write_private, Home, SavedPlan},
     now,
-    prompt::{duration, plain, Prompt},
     reference::{names, pick, Field, Reference},
+    text::{duration, plain},
     wire::{self, Answer, Ask, Waiting},
     Result, TICKET,
 };
+
+use crate::prompt::Prompt;
+
+/// The AIs by the names that their agents get.
+fn known_app() -> impl TypedValueParser<Value = App> {
+    let names = App::ALL.map(|app| PossibleValue::new(app.id()).help(app.title()));
+    PossibleValuesParser::new(names).try_map(|id| App::parse(&id).ok_or("there is no such app"))
+}
 
 pub struct Owner {
     pub home: Home,
@@ -136,9 +147,15 @@ pub enum AgentCommand {
         elsewhere: bool,
     },
     /// Give an AI on this machine an account, and write it into its settings
-    Connect { app: App },
+    Connect {
+        #[arg(value_parser = known_app())]
+        app: App,
+    },
     /// Delete that account, and what was written
-    Disconnect { app: App },
+    Disconnect {
+        #[arg(value_parser = known_app())]
+        app: App,
+    },
     /// Set up an existing agent again. Where it was before, it stops working
     Move {
         name: String,

@@ -1,0 +1,86 @@
+name: Release
+
+# Builds everything and leaves a draft under Releases. Nobody sees the draft
+# until a person presses Publish there, which also makes the tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
+            echo "::error::v$version is out already. Raise the version in Cargo.toml first."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  draft:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # Says in public which commit and which run made a file.
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: home-vault-*
+          path: files
+          merge-multiple: true
+      - name: Sum up
+        run: |
+          # Only for a trial: Windows refuses an unsigned package.
+          rm -f files/*.msix
+          cd files
+          ls -l
+          # 2 for Windows, 2 for each Linux, 2 extensions.
+          test "$(ls | wc -l)" = 8
+          sha256sum * > SHA256SUMS
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: files/*
+      - name: Leave a draft
+        run: |
+          # The draft of an earlier try. A published one is never touched.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" |
+            xargs -r -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/{}"
+          preview=()
+          case "$VERSION" in 0.*) preview=(--prerelease) ;; esac
+          sed "s/VERSION/$VERSION/g" packaging/release.md > notes.md
+          gh release create "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" \
+            --draft "${preview[@]}" --target "$GITHUB_SHA" \
+            --title "Home Vault $VERSION" --notes-file notes.md

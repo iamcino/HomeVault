@@ -1,4 +1,22 @@
+# Built
 /target
-/data
 /extension/dist/
 __pycache__/
+.venv/
+*.whl
+*.log
+
+# A server that runs from this folder
+/data
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pem
+*.pfx

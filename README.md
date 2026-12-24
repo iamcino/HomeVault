@@ -22,8 +22,10 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/server` | Máy chủ: tài khoản, đồng bộ, chia sẻ, gửi mail |
 | `crates/api` | Những gì app và máy chủ trao đổi |
 | `crates/client` | Nối máy chủ và mở kho, dùng chung cho `hv` và các app |
+| `crates/agents` | Phần `hv` và app dùng chung: agent trên máy, duyệt yêu cầu, cổng MCP |
 | `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
 | `crates/app` | App `home-vault` cho Windows và Linux |
+| `crates/setup` | Bộ cài cho Windows |
 | `crates/town` | Vẽ khu phố, nhà và logo theo từng chất liệu |
 | `crates/web` | Kho chạy trong extension, biên dịch từ cùng mã sang WebAssembly |
 | `extension` | Extension cho Chrome, Edge, Brave, Firefox và các trình duyệt cùng họ |
@@ -33,9 +35,28 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 cargo test
 ```
 
-Chưa có bản phát hành. Để dùng thử mà không cần Rust, mở lần chạy mới nhất của [Build](https://github.com/iamcino/HomeVault/actions/workflows/build.yml) và tải file cho Linux hoặc Windows ở cuối trang (cần đăng nhập GitHub).
+## Tải về
+
+Bản dùng thử nằm ở [Releases](https://github.com/iamcino/HomeVault/releases). Bản mới hơn nữa, chưa phát hành, nằm ở cuối trang của lần chạy mới nhất trong [Build](https://github.com/iamcino/HomeVault/actions/workflows/build.yml) (cần đăng nhập GitHub).
+
+- **Windows 10, 11:** chạy `HomeVault-Setup`. Không cần quyền quản trị, và gỡ được trong Cài đặt của Windows. Gỡ app không xóa kho của bạn. Bộ cài chưa có chữ ký số nên SmartScreen có thể cảnh báo.
+- **Linux:** giải nén `home-vault-…-linux`, trong đó có app `home-vault` và lệnh `hv`.
+- **Máy chủ:** dùng Docker, hoặc tệp `home-vault-server`.
+- **Trình duyệt:** giải nén tệp `home-vault-extension`, rồi làm như ở [phần extension](#dùng-extension).
+
+Mỗi tệp có chứng thực cho biết nó được build từ commit nào: `gh attestation verify TỆP --repo iamcino/HomeVault`.
 
 ## Chạy máy chủ
+
+Với Docker, lấy [compose.yaml](packaging/docker/compose.yaml) rồi chạy:
+
+```sh
+docker compose up -d
+docker compose logs     # có mã mời cho tài khoản đầu tiên
+docker compose exec home-vault vault-server help
+```
+
+Từ mã nguồn:
 
 ```sh
 cargo run --release -p vault-server
@@ -268,7 +289,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. App chỉ báo, không tự tải về. Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

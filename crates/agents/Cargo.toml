@@ -1,0 +1,31 @@
+[package]
+name = "vault-agents"
+description = "The agents of one computer: what they may use, and how the owner answers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+data-encoding = "2.11"
+dirs = "7"
+interprocess = "2.4"
+jsonc-parser = { version = "0.34", features = ["cst"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["net", "rt-multi-thread", "signal"] }
+toml_edit = "0.25"
+ureq = { version = "3", default-features = false }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+vault-api = { path = "../api" }
+vault-client = { path = "../client" }
+vault-core = { path = "../core" }
+vault-server = { path = "../server" }
+zeroize = "1.9"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }

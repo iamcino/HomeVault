@@ -47,7 +47,7 @@ impl Uses {
         used.last = now();
         let plain = serde_json::to_vec(&self).unwrap_or_default();
         if let Ok(sealed) = vault.seal(Self::FILE, &plain) {
-            let _ = vault_cli::home::write_private(&home.path(Self::FILE), &sealed);
+            let _ = vault_agents::home::write_private(&home.path(Self::FILE), &sealed);
         }
     }
 
