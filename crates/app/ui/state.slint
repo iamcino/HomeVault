@@ -327,6 +327,11 @@ export global Town {
     pure callback hill(kind: int, dark: bool, at: int, width: length) -> image;
     pure callback tree(kind: int, dark: bool, which: int, large: float) -> image;
     pure callback disc(kind: int, dark: bool, large: float) -> image;
+    // At Christmas: the sleigh, the large tree, a snowman and presents.
+    pure callback decor(dark: bool, which: int, large: float) -> image;
+    pure callback snow(dark: bool, large: float) -> image;
+    // Santa Claus has come. He comes once, and then he stays.
+    in-out property <bool> visited;
     pure callback section(kind: int, dark: bool, style: int, seed: int, large: float) -> image;
     pure callback logo(kind: int, dark: bool, size: length, large: float) -> image;
     // For the bar of Windows. It follows the season, not the material.

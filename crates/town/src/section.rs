@@ -1,6 +1,7 @@
 use crate::{
     house::{roof, roof_tint, seed, wall_tint, ROOM},
     material::{Kind, Picture, Piece},
+    noel,
     pen::Pen,
 };
 
@@ -55,6 +56,15 @@ pub fn section(kind: Kind, dark: bool, style: u8, any: u32, scale: f32) -> Pictu
     let size = (style, WALLS, SECTION_ROOF);
     let roof = roof(kind, dark, scale, size, seed(any) + 5.0, Some(&attic));
     out.lay(&roof, 0, 0);
+    if kind == Kind::Wool {
+        let bulbs: Vec<_> = (0..=16)
+            .map(|at| {
+                let sag = [0.0, 3.0, 4.0, 3.0][at % 4];
+                (ROOM + 12.0 + at as f32 * 26.0, SECTION_ROOF + 2.0 + sag)
+            })
+            .collect();
+        noel::lights(&mut out, dark, scale, 3.8, &bulbs);
+    }
     out
 }
 
@@ -74,12 +84,16 @@ pub fn door(kind: Kind, dark: bool, scale: f32) -> Picture {
         pen.fill();
     };
     let fold = |u: f32| if u < 40.0 { 0.3 } else { -0.3 };
-    Piece {
+    let mut out = Piece {
         tint: Some(roof_tint(kind, dark)),
         seed: 4.0,
         fold: Some(&fold),
         carve: Some(&handle),
         ..Piece::new(kind, dark, scale, DOOR, &shape)
     }
-    .paint()
+    .paint();
+    if kind == Kind::Wool {
+        noel::wreath(&mut out, dark, scale, (34.0, 74.0), 14.0);
+    }
+    out
 }

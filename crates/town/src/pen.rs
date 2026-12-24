@@ -12,6 +12,8 @@ pub struct Pen {
     /// How strong it draws, and how wide a line is.
     pub strength: f32,
     pub line: f32,
+    /// What is filled is taken away.
+    pub erase: bool,
 }
 
 impl Pen {
@@ -22,7 +24,13 @@ impl Pen {
             path: PathBuilder::new(),
             strength: 1.0,
             line: 1.0,
+            erase: false,
         })
+    }
+
+    /// Everything after this is drawn further on.
+    pub fn shift(&mut self, x: f32, y: f32) {
+        self.to = self.to.pre_translate(x, y);
     }
 
     /// How much of each pixel is covered.
@@ -97,7 +105,11 @@ impl Pen {
     }
 
     pub fn fill(&mut self) {
-        self.put(FillRule::Winding, BlendMode::SourceOver);
+        let blend = match self.erase {
+            true => BlendMode::DestinationOut,
+            false => BlendMode::SourceOver,
+        };
+        self.put(FillRule::Winding, blend);
     }
 
     /// Where the path lies inside itself, it is a hole.

@@ -1,0 +1,99 @@
+// What is only there at Christmas. The pictures are knitted in Rust.
+
+import { Theme, Motion } from "@cino-ui";
+import { Town } from "state.slint";
+
+// A string of lights. Those near the pointer shine more.
+export component Lights {
+    in property <length> pointer: -1000px;
+    property <int> bows: max(1, round(root.width / 210px));
+    property <length> bow: root.width / root.bows;
+    for at in root.bows: Path {
+        // The line needs its own width around it.
+        x: at * root.bow - 0.8px;
+        y: -0.8px;
+        width: root.bow + 1.6px;
+        height: 31.6px;
+        viewbox-width: root.bow / 1px;
+        viewbox-height: 30;
+        commands: "M 0 2 Q " + root.bow / 2px + " 42 " + root.bow / 1px + " 2";
+        stroke: Theme.dark ? #4c7a68 : #2f6a55;
+        stroke-width: 1.6px;
+    }
+    for at in root.bows * 6: Rectangle {
+        property <float> part: (mod(at, 6) + 0.5) / 6;
+        property <length> middle: (floor(at / 6) + self.part) * root.bow;
+        property <float> near: clamp(1 - abs(root.pointer - self.middle) / 130px, 0, 1);
+        property <color> tone: mod(at, 3) == 0 ? (Theme.dark ? #ff6a58 : #d1332a) : mod(at, 3) == 1 ? (Theme.dark ? #ffd166 : #eaa21f) : (Theme.dark ? #6fe0a4 : #23875a);
+        animate near { duration: Motion.reduced ? 0ms : 220ms; easing: ease-out; }
+        x: self.middle - self.width / 2;
+        y: 2px + 80px * self.part * (1 - self.part) - 1px;
+        width: 9px;
+        height: 12px;
+        border-radius: 4.5px;
+        background: self.tone;
+        drop-shadow-blur: Theme.dark ? 12px + 12px * self.near : 14px * self.near;
+        drop-shadow-color: self.tone.with-alpha(Theme.dark ? 0.6 + 0.4 * self.near : 0.9 * self.near);
+        Rectangle { x: 3px; y: -3px; width: 3px; height: 4px; background: Theme.dark ? #4c7a68 : #2f6a55; }
+        Rectangle { x: 2px; y: 2.5px; width: 2.5px; height: 3.5px; border-radius: 1.2px; background: #ffffff.with-alpha(0.65 + 0.35 * parent.near); }
+    }
+}
+
+// Snow, and Santa Claus on his way over the town. Both come to rest.
+export component Sky inherits Rectangle {
+    in property <length> inset;
+    in property <float> quality;
+    property <float> came: Town.visited ? 1 : 0;
+    animate came { duration: Motion.reduced ? 0ms : 3200ms; easing: cubic-bezier(0.2, 0.6, 0.2, 1); }
+    property <float> fallen: 0;
+    animate fallen { duration: Motion.reduced ? 0ms : 5s; easing: ease-out; }
+    init => { Town.visited = true; root.fallen = 1; }
+    property <length> free: root.width - root.inset;
+    // As large as the sky has room for.
+    property <float> large: clamp(min(root.free / 900px, (root.height - 120px) / 190px), 0, 1.15);
+    clip: true;
+    for at in ceil(root.width / 640px): Image {
+        x: at * 640px;
+        y: (root.fallen - 1) * 90px;
+        width: 640px;
+        height: 420px;
+        source: Town.snow(Theme.dark, root.quality);
+    }
+    if root.height > 420px: Rectangle {
+        y: 420px;
+        height: 420px;
+        for at in ceil(root.width / 640px): Image {
+            x: at * 640px;
+            y: (root.fallen - 1) * 90px;
+            width: 640px;
+            height: 420px;
+            source: Town.snow(Theme.dark, root.quality);
+        }
+    }
+    if root.large > 0.42: Image {
+        width: 466px * root.large;
+        height: 164px * root.large;
+        x: root.inset + (root.free - self.width) * 0.4 - (1 - root.came) * (root.free * 0.4 + self.width);
+        y: 40px + (root.height - 110px - self.height) * 0.45 + (1 - root.came) * 60px;
+        source: Town.decor(Theme.dark, 0, clamp(root.quality * ceil(root.large * 2) / 2, 1, 3));
+    }
+}
+
+// The tree, a snowman and presents, on the snow at the foot of a window.
+export component Yard {
+    in property <float> scale: 1;
+    property <float> quality: clamp(ceil(root.scale * (1px / 1phx) * 2) / 2, 1, 3);
+    width: 240px * root.scale;
+    height: 190px * root.scale;
+    for one in [
+        { which: 1, x: 0px, wide: 130px, high: 190px },
+        { which: 3, x: 98px, wide: 54px, high: 40px },
+        { which: 2, x: 166px, wide: 44px, high: 60px },
+    ]: Image {
+        x: (one.x - 18px) * root.scale;
+        y: root.height - (one.high + 18px) * root.scale;
+        width: (one.wide + 36px) * root.scale;
+        height: (one.high + 36px) * root.scale;
+        source: Town.decor(Theme.dark, one.which, root.quality);
+    }
+}

@@ -2,6 +2,7 @@ use std::f32::consts::PI;
 
 use crate::{
     material::{hash, rgb, Kind, Picture, Piece, Rgb, MARGIN},
+    noel,
     pen::Pen,
 };
 
@@ -117,6 +118,19 @@ impl House {
         .paint();
         let roof = roof(kind, dark, scale, (style, w, r), seed + 9.0, None);
         out.lay(&roof, 0, 0);
+        if kind == Kind::Wool {
+            // Along the eaves, or over the awning.
+            let y = if style == 2 { r * 0.68 } else { r + 2.5 };
+            let count = (w / 8.0) as usize;
+            let step = (w - 2.0) / count as f32;
+            let bulbs: Vec<_> = (0..=count)
+                .map(|at| (ROOM + 1.0 + at as f32 * step, y))
+                .collect();
+            noel::lights(&mut out, dark, scale, 1.5, &bulbs);
+            if !self.ajar {
+                noel::wreath(&mut out, dark, scale, (middle, h - 11.5), 3.4);
+            }
+        }
 
         let lamp = lamp(kind, dark);
         let place = |x: f32, y: f32| (x + MARGIN, y + MARGIN);
@@ -244,7 +258,8 @@ pub(crate) fn roof(
         false => -0.8,
     };
     let below = if big { 40.0 } else { 16.0 };
-    Piece {
+    let size = (w + 2.0 * ROOM, r + below);
+    let mut out = Piece {
         round: if big { 14.0 } else { 6.0 },
         seed,
         tint: Some(roof_tint(kind, dark)),
@@ -252,9 +267,26 @@ pub(crate) fn roof(
         mark: Some(rgb(mark[usize::from(dark)])),
         fold: Some(&fold),
         carve: Some(&tiles),
-        ..Piece::new(kind, dark, scale, (w + 2.0 * ROOM, r + below), &shape)
+        ..Piece::new(kind, dark, scale, size, &shape)
     }
-    .paint()
+    .paint();
+    // In the dark all of the roof is white already.
+    if kind == Kind::Wool && !dark {
+        let snow = |pen: &mut Pen| {
+            shape(pen);
+            pen.erase = true;
+            pen.shift(0.0, if big { 26.0 } else { 7.0 });
+            outline(pen, kind, style, (w, r), big);
+        };
+        let snow = Piece {
+            round: if big { 9.0 } else { 3.5 },
+            seed,
+            tint: Some(noel::SNOW),
+            ..Piece::new(kind, dark, scale, size, &snow)
+        };
+        out.lay(&snow.paint(), 0, 0);
+    }
+    out
 }
 
 fn tiles(pen: &mut Pen, kind: Kind, style: usize, w: f32, r: f32) {
@@ -390,7 +422,14 @@ pub(crate) fn flat(out: &mut Picture, scale: f32, colour: Rgb, part: f32, draw: 
     }
 }
 
-fn glow(out: &mut Picture, scale: f32, colour: Rgb, part: f32, blur: f32, draw: &dyn Fn(&mut Pen)) {
+pub(crate) fn glow(
+    out: &mut Picture,
+    scale: f32,
+    colour: Rgb,
+    part: f32,
+    blur: f32,
+    draw: &dyn Fn(&mut Pen),
+) {
     if let Some(mut pen) = Pen::new(out.width, out.height, scale, MARGIN) {
         draw(&mut pen);
         let (w, h) = (out.width as usize, out.height as usize);

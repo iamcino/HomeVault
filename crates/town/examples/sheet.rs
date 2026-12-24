@@ -14,6 +14,13 @@ fn main() {
         let map = Pixmap::from_vec(picture.pixels.concat(), size).expect("a picture");
         map.save_png(folder.join(name + ".png")).expect("a file");
     };
+    for dark in [false, true] {
+        let shade = if dark { "dark" } else { "light" };
+        for one in Decor::ALL {
+            save(format!("{one:?}-{shade}"), one.paint(dark, 2.0));
+        }
+        save(format!("Snow-{shade}"), snow(dark, (640.0, 420.0), 1.0));
+    }
     for kind in Kind::ALL {
         for dark in [false, true] {
             let name =
