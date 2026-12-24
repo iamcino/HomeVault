@@ -9,6 +9,13 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
   <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.webp">
 </picture>
 
+**Hướng dẫn sử dụng**
+
+| | Tiếng Việt | English |
+| --- | --- | --- |
+| Cho owner: giữ kho, chia sẻ và duyệt | [owner.vi.md](docs/owner.vi.md) | [owner.md](docs/owner.md) |
+| Cho agent: tìm, dùng và xin duyệt | [agent.vi.md](docs/agent.vi.md) | [agent.md](docs/agent.md) |
+
 | Thư mục | Nội dung |
 | --- | --- |
 | `crates/core` | Khóa, mã hóa và chia sẻ từng mục, tạo mật khẩu, mã 2FA |
@@ -261,7 +268,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ. Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép
