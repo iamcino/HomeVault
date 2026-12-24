@@ -7,18 +7,20 @@
 Every icon is written down once, as the path of a pen on a grid of 24. Each
 material then makes it the way it would be made: a painter's line with a wash
 of cobalt for porcelain, two panes that overlap for glass, straight cuts with a
-fold for paper, strokes of a brush for ink, yarn on a knitted patch for Christmas. The results are `crates/app/ui/glyphs.slint` for the app
+fold for paper, strokes of a brush for ink, yarn on a
+knitted patch for Christmas, crushed eggshell under a cut line for Tết. The results are `crates/app/ui/glyphs.slint` for the app
 and `extension/src/glyphs.js`.
 """
 
 import json
 import math
 import pathlib
+import random
 import sys
 
 from shapely import affinity
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon
-from shapely.ops import unary_union
+from shapely.geometry import LineString, MultiPoint, MultiPolygon, Point, Polygon
+from shapely.ops import unary_union, voronoi_diagram
 from svgelements import Path
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -283,6 +285,30 @@ def octagon(x, y, r):
     return Polygon([(x + r * math.cos(a), y + r * math.sin(a)) for a in (math.pi / 8 + k * math.pi / 4 for k in range(8))])
 
 
+def inlay(path, width=1.75):
+    """A strip that is cut, not drawn: straight ends, sharp corners."""
+    dots = points(path)
+    style = {"cap_style": "flat", "join_style": "mitre", "mitre_limit": 2.5}
+    if closed(path):
+        ring = Polygon(dots).buffer(0)
+        return ring.buffer(width / 2, **style).difference(ring.buffer(-width / 2, **style))
+    return LineString(dots).buffer(width / 2, **style)
+
+
+def lozenge(x, y, r):
+    return Polygon([(x, y - r), (x + r, y), (x, y + r), (x - r, y)])
+
+
+def shell(patch, seed):
+    """The patch in pieces of eggshell, with the coat between them."""
+    if patch.is_empty:
+        return patch
+    chance = random.Random(seed)
+    spots = [Point(x + chance.uniform(-1.3, 1.3), y + chance.uniform(-1.3, 1.3)) for x in range(2, 24, 4) for y in range(2, 24, 4)]
+    cells = voronoi_diagram(MultiPoint(spots), envelope=Polygon([(-9, -9), (33, -9), (33, 33), (-9, 33)]))
+    return unary_union([cell.buffer(-0.32, join_style="mitre").intersection(patch) for cell in cells.geoms])
+
+
 def draw(name):
     strokes, bodies, dots = ICONS[name]
     seed = sum(map(ord, name)) % 7
@@ -320,6 +346,10 @@ def draw(name):
     buttons = [Point(x, y).buffer(r * 1.15) for x, y, r in dots]
     yield unary_union([yarn(one) for one in strokes] + buttons), knit(body.buffer(-0.7))
 
+    # Inlay in lacquer: strips with cut ends, and eggshell pressed into the coat.
+    line = unary_union([inlay(one) for one in strokes] + [lozenge(x, y, r * 1.45) for x, y, r in dots])
+    yield line, shell(body.buffer(-0.5), seed)
+
 
 # --- the mark of the app ------------------------------------------------------------
 
@@ -351,6 +381,10 @@ def mark():
     hole = shape(HOLE).buffer(0.25)
     seam = yarn(HOUSE, 2.2)
     yield seam.union(hole), knit(house.buffer(-1.2)).difference(hole.buffer(0.7))
+    # A slip of lacquer with a line of gold inside its edge.
+    hole = shape(HOLE)
+    ring = house.buffer(-1.1).difference(house.buffer(-1.75))
+    yield house.difference(ring).difference(hole), Polygon()
 
 
 def text(solid, places=2):
@@ -377,8 +411,8 @@ def stroke():
 
 HEAD = """// Made by tools/icons.py. Change the icons there.
 
-// The same icon as each material makes it: porcelain, glass, paper, ink, wool. `line`
-// is drawn in full, `body` and `pane` are lighter.
+// The same icon as each material makes it: porcelain, glass, paper, ink,
+// wool, lacquer. `line` is drawn in full, `body` and `pane` are lighter.
 export struct GlyphData { line: [string], body: [string], pane: string }
 
 export global Glyphs {
@@ -401,7 +435,7 @@ def main():
         web[name] = [[text(one, 1) for one in part if text(one, 1)] for part in parts]
     WEB.write_text(
         "// Made by tools/icons.py. Change the icons there.\n"
-        "// For each icon: porcelain, glass, paper, ink, wool. The line first, then what is lighter.\n"
+        "// For each icon: porcelain, glass, paper, ink, wool, lacquer. The line first, then what is lighter.\n"
         f"globalThis.homeVaultGlyphs = {json.dumps(web, separators=(',', ':'))};\n",
         "utf-8",
     )
@@ -411,7 +445,7 @@ def main():
 
 def picture(made, to):
     """All of them side by side, to look at."""
-    inks = [("#1650b8", 0.2), ("#0a58d8", 0.22), ("#a5341d", 0.34), ("#15161a", 0), ("#a3201a", 0.4)]
+    inks = [("#1650b8", 0.2), ("#0a58d8", 0.22), ("#a5341d", 0.34), ("#15161a", 0), ("#a3201a", 0.4), ("#a3200f", 0.36)]
     size, names = 64, list(made)
     out = []
     for row, (ink, light) in enumerate(inks):
@@ -423,7 +457,7 @@ def picture(made, to):
                     if text(one):
                         out.append(f'<path {at} fill-opacity="{light + (0.24 if name == "house" else 0)}" d="{text(one)}"/>')
                 out.append(f'<path {at} d="{text(line)}"/>')
-    width, height = size * len(names), 200 * 5
+    width, height = size * len(names), 200 * 6
     pathlib.Path(to).write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect width="100%" height="100%" fill="#f6f7fa"/>{"".join(out)}</svg>'
     )

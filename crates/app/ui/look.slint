@@ -10,7 +10,7 @@ component Choice {
     in property <int> kind;
     property <bool> on: Material.kind == root.kind;
     property <length> art: 60px;
-    property <string> name: root.kind == 4 ? Material.season-name : Material.names[root.kind];
+    property <string> name: root.kind >= 4 ? Material.season-name : Material.names[root.kind];
     function pick() {
         Material.kind = root.kind;
         Material.touched(4);
@@ -105,7 +105,7 @@ export component Look inherits VerticalLayout {
         alignment: center;
         accessible-role: radio-group;
         accessible-label: Lang.t("Chất liệu", "Material");
-        for kind in State.season ? 5 : 4: Choice { kind: kind; }
+        for kind in State.season > 0 ? [0, 1, 2, 3, State.season] : [0, 1, 2, 3]: Choice { kind: kind; }
     }
     Rectangle { height: 1px; background: Material.ink.with-alpha(0.14); }
     HorizontalLayout {

@@ -19,7 +19,7 @@ export component Glyph {
     in property <float> press;
     // The materials are for people who see them. A contrast theme gets the
     // plain line of porcelain.
-    in property <int> kind: Material.drawn && Material.kind < 5 ? Material.kind : 0;
+    in property <int> kind: Material.drawn ? Material.kind : 0;
     property <length> unit: root.size / 24;
     property <length> down: root.kind == 0 ? root.press * 1.4px : root.kind == 2 ? root.press * 1px - root.heat * 1px : root.kind == 4 ? root.press * 1.6px - root.heat * 0.6px : 0px;
     width: root.size;
@@ -246,6 +246,28 @@ export component Countdown {
                 background: parent.glass.with-alpha(0.18 + 0.82 * parent.lit);
                 drop-shadow-blur: 6px * parent.lit;
                 drop-shadow-color: parent.glass.with-alpha(0.7 * parent.lit);
+            }
+        }
+    }
+    // Gold leaf that is rubbed off, one square after the other.
+    if Material.tet: Rectangle {
+        for leaf in 15: Rectangle {
+            property <float> lit: clamp(root.at * 15 - leaf, 0, 1);
+            x: leaf * 16.4px;
+            y: (parent.height - self.height) / 2;
+            width: 15px;
+            height: 7px;
+            border-radius: 1.5px;
+            border-width: 1px;
+            border-color: (root.left <= 5 ? root.live : Theme.dark ? #a8401f : #b0251a).with-alpha(0.35 + 0.35 * self.lit);
+            background: root.live.with-alpha(0.10);
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: (parent.width - 2px) * parent.lit;
+                height: parent.height - 2px;
+                border-radius: 1px;
+                background: root.left <= 5 ? root.live : Theme.dark ? #dda63c : #c98a1e;
             }
         }
     }

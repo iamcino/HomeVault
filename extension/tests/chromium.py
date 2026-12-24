@@ -622,14 +622,14 @@ class Test:
         expect(worn).to_have_attribute("data-material", "paper")
         page.reload()
         expect(worn).to_have_attribute("data-material", "paper")
-        # Christmas ends, and the one from before is back.
+        # A season ends, and the one from before is back.
         page.close()
-        for day, kept in (("2026-12-24", "wool"), ("2027-01-07", "paper")):
+        for day, kept in (("2026-12-24", "wool"), ("2027-01-07", "paper"), ("2027-02-06", "lacquer"), ("2027-02-14", "paper")):
             page = self.context.new_page()
             page.add_init_script("Date = class extends Date { constructor(...at) { super(...(at.length ? at : ['%sT12:00'])); } };" % day)
             page.goto(f"chrome-extension://{ID}/vault.html")
-            if kept == "wool":
-                page.evaluate("homeVaultLook.choose('wool')")
+            if kept != "paper":
+                page.evaluate("name => homeVaultLook.choose(name)", kept)
             expect(page.locator("html")).to_have_attribute("data-material", kept)
             page.close()
         page = self.own("vault.html")

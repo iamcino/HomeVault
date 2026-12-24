@@ -2,6 +2,7 @@
 // are: that comes from the browser.
 
 import "./glyphs.js";
+import "./season.js";
 import { Away, ask, forget, kind, link, server, show, status } from "./source.js";
 
 const OWN = chrome.runtime.getURL("");
@@ -173,13 +174,12 @@ chrome.tabs.onRemoved.addListener((tab) => {
 
 /** What the list in web pages draws, in the material that people chose. */
 const IN_LISTS = ["check", "clock", "close", "generate", "house", "key", "lock", "user"];
-const MATERIALS = ["porcelain", "glass", "paper", "ink", "wool"];
+const MATERIALS = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
 
 async function look() {
   const { material, before } = await chrome.storage.local.get(["material", "before"]);
-  const today = new Date();
-  const season = today.getMonth() === 11 || (today.getMonth() === 0 && today.getDate() <= 6);
-  const at = Math.max(0, MATERIALS.indexOf(material === "wool" && !season ? before : material));
+  const over = MATERIALS.indexOf(material) > 3 && material !== homeVaultSeason();
+  const at = Math.max(0, MATERIALS.indexOf(over ? before : material));
   const drawings = IN_LISTS.map((name) => [name, globalThis.homeVaultGlyphs[name][at]]);
   return { material: MATERIALS[at], drawings: Object.fromEntries(drawings) };
 }

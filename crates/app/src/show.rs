@@ -975,24 +975,25 @@ fn set<T: Clone + PartialEq + 'static>(
     }
 }
 
-/// The material to show, and the one to go back to after the season.
-pub fn kept_material(file: &Path, season: bool) -> (i32, i32) {
+/// The material to show, and the one to go back to after the season, which is 0
+/// when there is none.
+pub fn kept_material(file: &Path, season: i32) -> (i32, i32) {
     let known = std::fs::read_to_string(file).unwrap_or_default();
     let mut known = known.split_whitespace().map_while(|one| one.parse().ok());
     let chosen = known.next().unwrap_or(0);
     let before = match chosen {
-        SEASON => known.next().unwrap_or(0),
+        SEASONS.. => known.next().unwrap_or(0),
         _ => chosen,
     };
-    let before = before.clamp(0, SEASON - 1);
+    let before = before.clamp(0, SEASONS - 1);
     match chosen {
-        SEASON if season => (SEASON, before),
+        SEASONS.. if season == chosen => (season, before),
         _ => (before, before),
     }
 }
 
 /// Paints the material that was chosen the last time, and keeps the next choice.
-pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
+pub fn choose_material(ui: &AppWindow, file: PathBuf, season: i32) {
     // The material has its own colours, so these older choices do not count.
     ui.global::<Theme>().set_family(0);
     ui.global::<AppearanceEvents>().set_auto_accent(false);
@@ -1001,12 +1002,14 @@ pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
     let (kind, before) = kept_material(&file, season);
     material.set_kind(kind);
     ui.global::<State>().set_season(season);
-    let icon = if season { SEASON } else { 0 };
-    ui.global::<Town>().set_icon(paint::icon(icon));
+    if season > 0 {
+        material.set_season(season);
+    }
+    ui.global::<Town>().set_icon(paint::icon(season));
     let before = Cell::new(before);
     ui.global::<State>().on_pick_material(move |kind| {
         let text = match kind {
-            SEASON => format!("{SEASON} {}", before.get()),
+            SEASONS.. => format!("{kind} {}", before.get()),
             _ => {
                 before.set(kind);
                 kind.to_string()
@@ -1017,20 +1020,28 @@ pub fn choose_material(ui: &AppWindow, file: PathBuf, season: bool) {
     });
 }
 
-/// The number of Christmas among the materials of Cino UI.
-const SEASON: i32 = 4;
+/// The materials of Cino UI from this number on belong to a season.
+const SEASONS: i32 = 4;
 
-/// Christmas is offered from the first of December to the sixth of January.
-pub fn is_season(time: SystemTime) -> bool {
-    let days = time
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        / 86_400;
+/// The material that is only offered now, or 0: Christmas from the first of
+/// December to the sixth of January, and Tết from two weeks before its first
+/// day to a week after.
+pub fn season(time: SystemTime) -> i32 {
+    let days = time.duration_since(UNIX_EPOCH).unwrap_or_default();
     // Days since the first of March of the year 0, so that a leap day is the
-    // last day of a year. By then, December starts on day 275.
-    let days = (days + 719_468) % 146_097;
+    // last day of a year.
+    let days = (days.as_secs() / 86_400 + 719_468) as i64;
+    let (era, days) = (days / 146_097, days % 146_097);
     let year = (days - days / 1_460 + days / 36_524 - days / 146_096) / 365;
     let day = days - (365 * year + year / 4 - year / 100);
-    (275..=311).contains(&day)
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    let year = era * 400 + year + next;
+    let kind = cino_ui::season::on(year as i32, month as u32, day as u32);
+    kind.map_or(0, |kind| kind as i32)
 }

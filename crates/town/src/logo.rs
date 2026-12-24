@@ -152,6 +152,19 @@ pub fn logo(kind: Kind, dark: bool, size: f32, scale: f32, tile: bool) -> Pictur
                 ..part(made, &hole)
             });
         }
+        // One slip of lacquer, polished until the coats show at its edge. The
+        // keyhole goes down to the gold, or in gold leaf to the cinnabar.
+        Kind::Lacquer => {
+            let shape = |pen: &mut Pen| {
+                soft_house(pen, &at, 4.5 * grow);
+            };
+            lay(Piece {
+                round: 7.0 * grow,
+                mark: Some(rgb(if dark { 0x8f1a0e } else { 0xf0bf5a })),
+                carve: Some(&hole),
+                ..part(made, &shape)
+            });
+        }
         // Knitted, with snow on the roof.
         Kind::Wool => {
             let shape = |pen: &mut Pen| {
@@ -205,6 +218,8 @@ pub fn keyhole(kind: Kind, dark: bool, size: f32, scale: f32) -> Picture {
         Kind::Ink if dark => 0xe2553f,
         Kind::Ink => 0xb5301f,
         Kind::Wool => 0xf2c14b,
+        Kind::Lacquer if dark => 0xc8301c,
+        Kind::Lacquer => 0xffcf6a,
     };
     Piece {
         tone: Some(rgb(tone)),
@@ -244,7 +259,7 @@ fn part(
 
 /// What the house stands on.
 fn ground(kind: Kind, dark: bool, scale: f32) -> Picture {
-    let corner = kind.of([26.0, 24.0, 5.0, 6.0, 22.0]);
+    let corner = kind.of([26.0, 24.0, 5.0, 6.0, 22.0, 14.0]);
     let shape = |pen: &mut Pen| {
         pen.round_box(2.0, 2.0, 96.0, 96.0, corner);
         pen.fill();
@@ -255,6 +270,7 @@ fn ground(kind: Kind, dark: bool, scale: f32) -> Picture {
         (Kind::Ink, false) => Some(rgb(0xfafaf7)),
         (Kind::Ink, true) => Some(rgb(0x191a1e)),
         (Kind::Wool, false) => Some(rgb(0x2f6a55)),
+        (Kind::Lacquer, true) => Some(rgb(0x1c0e0a)),
         _ => None,
     };
     let ring = move |pen: &mut Pen| {
@@ -264,7 +280,7 @@ fn ground(kind: Kind, dark: bool, scale: f32) -> Picture {
         pen.stroke();
     };
     let mut piece = Piece {
-        round: kind.of([14.0, 12.0, 4.0, 4.0, 12.0]),
+        round: kind.of([14.0, 12.0, 4.0, 4.0, 12.0, 7.0]),
         tint,
         seed: 8.0,
         // As a line of cobalt runs round the foot of a bowl.

@@ -251,10 +251,12 @@ impl App {
         let queue = sent.clone();
         show::connect(&ui, move |cmd| queue.borrow_mut().push(cmd));
         // For the pictures, in the order of the app's settings.
+        let mut season = 4;
         if let Ok(material) = std::env::var("HOME_VAULT_MATERIAL") {
+            season = if material.starts_with('5') { 5 } else { 4 };
             std::fs::write(home.path("material"), material).unwrap();
         }
-        show::choose_material(&ui, home.path("material"), true);
+        show::choose_material(&ui, home.path("material"), season);
         ui.show().unwrap();
         let computer: Rc<Fake> = Rc::default();
         computer.apps.replace(folder.join("apps"));
@@ -1430,12 +1432,23 @@ fn without_a_pin_the_app_says_what_is_missing() {
     // The look of the season goes away with it, and the one before comes back.
     app.click("Christmas");
     assert_eq!(app.ui.global::<Material>().get_kind(), 4);
-    show::choose_material(&app.ui, app.home.path("material"), true);
+    show::choose_material(&app.ui, app.home.path("material"), 4);
     assert_eq!(app.ui.global::<Material>().get_kind(), 4);
-    show::choose_material(&app.ui, app.home.path("material"), false);
+    show::choose_material(&app.ui, app.home.path("material"), 0);
     assert_eq!(app.ui.global::<Material>().get_kind(), 2);
     app.settle();
     assert!(app.all("Christmas").is_empty());
+
+    // The next season is offered under its own name, and is not that one.
+    app.click("Paper");
+    std::fs::write(app.home.path("material"), "4 3").unwrap();
+    show::choose_material(&app.ui, app.home.path("material"), 5);
+    assert_eq!(app.ui.global::<Material>().get_kind(), 3);
+    app.settle();
+    app.click("Tết");
+    assert_eq!(app.ui.global::<Material>().get_kind(), 5);
+    let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
+    assert_eq!(kept, "5 3");
 }
 
 /// Lets the app go on until the other thread is done.
@@ -1742,8 +1755,9 @@ fn a_person_builds_streets_and_looks_into_houses() {
 }
 
 #[test]
-fn christmas_is_from_december_to_epiphany() {
-    let at = |seconds| show::is_season(UNIX_EPOCH + Duration::from_secs(seconds));
+fn seasons_come_and_go() {
+    let season = |seconds| show::season(UNIX_EPOCH + Duration::from_secs(seconds));
+    let at = |seconds| season(seconds) == 4;
     // 2026-11-30, 2026-12-01, 2027-01-06, 2027-01-07, and after a leap day 2028-12-01.
     assert!(!at(1_796_083_199));
     assert!(at(1_796_083_200));
@@ -1751,6 +1765,9 @@ fn christmas_is_from_december_to_epiphany() {
     assert!(!at(1_799_280_000));
     assert!(!at(1_859_241_599));
     assert!(at(1_859_241_600));
+    // 2027-01-22, 2027-01-23, 2027-02-13 and 2027-02-14.
+    let days = [1_800_662_399, 1_800_662_400, 1_802_563_199, 1_802_563_200];
+    assert_eq!(days.map(season), [0, 5, 5, 0]);
 }
 
 /// The extension shows the same materials. They are painted here, once:
@@ -1762,13 +1779,13 @@ fn surfaces_for_the_extension() {
     let folder = PathBuf::from(std::env::var_os("HOME_VAULT_SURFACES").unwrap());
     cino_ui::render::init().unwrap();
     let ui = AppWindow::new().unwrap();
-    show::choose_material(&ui, folder.join("none"), true);
+    show::choose_material(&ui, folder.join("none"), 5);
     let material = ui.global::<Material>();
     let save = |name: String, image: slint::Image| {
         let png = cino_ui::render::encode_png(&image.to_rgba8().unwrap());
         std::fs::write(folder.join(name + ".png"), png).unwrap();
     };
-    let names = ["porcelain", "glass", "paper", "ink", "wool"];
+    let names = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
     for (kind, name) in (0..).zip(names) {
         for (dark, mode) in [(false, "light"), (true, "dark")] {
             material.set_kind(kind);

@@ -2,12 +2,11 @@
 // the head of a page, so that nothing is seen in the wrong one first.
 
 globalThis.homeVaultLook = (() => {
-  const NAMES = ["porcelain", "glass", "paper", "ink", "wool"];
+  const NAMES = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
   const root = document.documentElement;
 
-  /** Christmas is offered from the first of December to the sixth of January. */
-  const isSeason = (day = new Date()) => day.getMonth() === 11 || (day.getMonth() === 0 && day.getDate() <= 6);
-  const offered = () => (isSeason() ? NAMES : NAMES.slice(0, 4));
+  // The seasons are in season.js.
+  const offered = () => NAMES.filter((name, at) => at < 4 || name === homeVaultSeason());
 
   /** Once the season is over, the one from before comes back. */
   function chosen() {
@@ -42,7 +41,7 @@ globalThis.homeVaultLook = (() => {
 
   function keep(name) {
     if (!NAMES.includes(name) || name === localStorage.material) return;
-    if (name === "wool") localStorage.before = chosen();
+    if (NAMES.indexOf(name) > 3) localStorage.before = chosen();
     localStorage.material = name;
     wear();
   }

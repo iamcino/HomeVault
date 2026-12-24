@@ -114,11 +114,15 @@ mod app {
         theme.set_dark(cino_ui::windows::windows_prefers_dark());
         theme.set_text_scale(cino_ui::windows::text_scale_factor());
         let upgrade = !removes && win::installed().is_some();
-        let season = win::is_season();
+        let season = win::season();
         let (material, before) = win::material(season);
-        ui.set_season(season && !removes);
+        ui.set_season(season > 0 && !removes);
         ui.set_material(material);
-        ui.global::<Material>().set_kind(material);
+        let theme = ui.global::<Material>();
+        theme.set_kind(material);
+        if season > 0 {
+            theme.set_season(season);
+        }
         ui.set_version(env!("CARGO_PKG_VERSION").into());
         ui.set_with_hv(with_hv);
         ui.set_state(if removes {

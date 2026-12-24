@@ -9,13 +9,13 @@ import { Glyph } from "touch.slint";
 
 // The colours of the town that the materials of the kit do not have.
 export global Paints {
-    out property <color> sheet: Theme.dark ? (Material.paper ? #1f0f07 : Material.ink-kind ? #111215 : Material.christmas ? #0f1f1a : #0b1226)
-        : (Material.paper ? #fbf1de : Material.ink-kind ? #fafaf9 : Material.christmas ? #eef3f0 : #f4f8ff);
+    out property <color> sheet: Theme.dark ? (Material.paper ? #1f0f07 : Material.ink-kind ? #111215 : Material.christmas ? #0f1f1a : Material.tet ? #1c0e0a : #0b1226)
+        : (Material.paper ? #fbf1de : Material.ink-kind ? #fafaf9 : Material.christmas ? #eef3f0 : Material.tet ? #fbf4e4 : #f4f8ff);
     out property <color> lamp: Material.ink-kind ? #ffffff : Theme.dark ? #ffcf70 : #ffb93d;
     out property <color> room-top: Material.ink-kind ? (Theme.dark ? #2a2b30 : #fdfdfc) : Material.glass ? (Theme.dark ? #22346e : #ffffff) : (Theme.dark ? #5a4320 : #fff6df);
     out property <color> room-low: Material.ink-kind ? (Theme.dark ? #17181b : #e6e6e4) : Material.glass ? (Theme.dark ? #101a40 : #e4ecff) : (Theme.dark ? #2c2010 : #ffe3a6);
-    out property <color> cellar: Theme.dark ? (Material.glass ? #131d42 : Material.paper ? #2a150a : Material.ink-kind ? #1d1e22 : Material.christmas ? #12261f : #10182e)
-        : (Material.glass ? #d3dcf6 : Material.paper ? #dcc49c : Material.ink-kind ? #d9d9d8 : Material.christmas ? #b9cdc4 : #c9d7ee);
+    out property <color> cellar: Theme.dark ? (Material.glass ? #131d42 : Material.paper ? #2a150a : Material.ink-kind ? #1d1e22 : Material.christmas ? #12261f : Material.tet ? #2a120b : #10182e)
+        : (Material.glass ? #d3dcf6 : Material.paper ? #dcc49c : Material.ink-kind ? #d9d9d8 : Material.christmas ? #b9cdc4 : Material.tet ? #e2cba2 : #c9d7ee);
 }
 
 // Something to do, as a word.

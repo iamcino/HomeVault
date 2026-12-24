@@ -219,9 +219,11 @@ pub fn disc(kind: i32, dark: bool, scale: f32) -> Painted {
     vault_town::disc(Kind::from_number(kind), dark, scale).into()
 }
 
-/// What Christmas brings: a sleigh, the tree, a snowman and presents.
+/// What a season brings: something in the sky, the large tree, and two things
+/// for the front row.
 #[wasm_bindgen]
-pub fn decor(_kind: i32, dark: bool, scale: f32, which: usize) -> Painted {
-    let all = Decor::ALL;
-    all[which.min(all.len() - 1)].paint(dark, scale).into()
+pub fn decor(kind: i32, dark: bool, scale: f32, which: usize) -> Painted {
+    Decor::of(Kind::from_number(kind), which)
+        .paint(dark, scale)
+        .into()
 }

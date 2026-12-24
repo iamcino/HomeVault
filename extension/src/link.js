@@ -122,7 +122,7 @@ export const state = () =>
 
 /** Wears what the app wears. */
 async function follow(number) {
-  const material = ["porcelain", "glass", "paper", "ink", "wool"][number];
+  const material = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"][number];
   const known = await chrome.storage.local.get("material");
   if (material && known.material !== material) await chrome.storage.local.set({ material });
 }

@@ -275,8 +275,8 @@ export global State {
     callback export(password: string);
     callback tidy(what: Tidy, keep: string);
     callback pick-material(kind: int);
-    // The look of the season can be chosen now.
-    in property <bool> season;
+    // The material that can be chosen in this season, 4 or 5, or 0.
+    in property <int> season;
     callback connect-cloud(id: string);
     callback disconnect-cloud();
     callback sync-now();
@@ -394,10 +394,11 @@ export global Town {
     pure callback hill(kind: int, dark: bool, at: int, width: length) -> image;
     pure callback tree(kind: int, dark: bool, which: int, large: float) -> image;
     pure callback disc(kind: int, dark: bool, large: float) -> image;
-    // At Christmas: the sleigh, the large tree, a snowman and presents.
-    pure callback decor(dark: bool, which: int, large: float) -> image;
-    pure callback snow(dark: bool, large: float) -> image;
-    // Santa Claus has come. He comes once, and then he stays.
+    // What a season brings: something in the sky, the large tree, and two
+    // things for the front row. And what falls from the sky.
+    pure callback decor(kind: int, dark: bool, which: int, large: float) -> image;
+    pure callback air(kind: int, dark: bool, large: float) -> image;
+    // It has come through the sky. It comes once, and then it stays.
     in-out property <bool> visited;
     pure callback section(kind: int, dark: bool, style: int, seed: int, large: float) -> image;
     pure callback logo(kind: int, dark: bool, size: length, large: float) -> image;

@@ -1,9 +1,9 @@
-// What is only there at Christmas. The pictures are knitted in Rust.
+// What is only there at Christmas and at Tết. The pictures are painted in Rust.
 
-import { Theme, Motion } from "@cino-ui";
+import { Theme, Motion, Material } from "@cino-ui";
 import { Town } from "state.slint";
 
-// A string of lights. Those near the pointer shine more.
+// A string of lights, or of lanterns at Tết. Those near the pointer shine more.
 export component Lights {
     in property <length> pointer: -1000px;
     property <int> bows: max(1, round(root.width / 210px));
@@ -17,10 +17,10 @@ export component Lights {
         viewbox-width: root.bow / 1px;
         viewbox-height: 30;
         commands: "M 0 2 Q " + root.bow / 2px + " 42 " + root.bow / 1px + " 2";
-        stroke: Theme.dark ? #4c7a68 : #2f6a55;
+        stroke: Material.kind == 5 ? (Theme.dark ? #a8772c : #9a5a1e) : Theme.dark ? #4c7a68 : #2f6a55;
         stroke-width: 1.6px;
     }
-    for at in root.bows * 6: Rectangle {
+    for at in Material.kind == 5 ? 0 : root.bows * 6: Rectangle {
         property <float> part: (mod(at, 6) + 0.5) / 6;
         property <length> middle: (floor(at / 6) + self.part) * root.bow;
         property <float> near: clamp(1 - abs(root.pointer - self.middle) / 130px, 0, 1);
@@ -37,9 +37,33 @@ export component Lights {
         Rectangle { x: 3px; y: -3px; width: 3px; height: 4px; background: Theme.dark ? #4c7a68 : #2f6a55; }
         Rectangle { x: 2px; y: 2.5px; width: 2.5px; height: 3.5px; border-radius: 1.2px; background: #ffffff.with-alpha(0.65 + 0.35 * parent.near); }
     }
+    for at in Material.kind == 5 ? root.bows * 3 : 0: lantern := Rectangle {
+        property <float> part: (mod(at, 3) + 0.5) / 3;
+        property <length> middle: (floor(at / 3) + self.part) * root.bow;
+        property <float> near: clamp(1 - abs(root.pointer - self.middle) / 130px, 0, 1);
+        property <color> gold: Theme.dark ? #e9b04c : #b97a1c;
+        animate near { duration: Motion.reduced ? 0ms : 220ms; easing: ease-out; }
+        x: self.middle - self.width / 2;
+        y: 2px + 80px * self.part * (1 - self.part) - 1px;
+        width: 20px;
+        height: 25px;
+        Rectangle { y: 0px; width: 8px; height: 2.5px; border-radius: 1px; background: parent.gold; }
+        Rectangle {
+            y: 2px;
+            height: 15px;
+            border-radius: 7.5px;
+            background: @radial-gradient(circle, (Theme.dark ? #ffb65a : #f0643a).mix(#ffd98a, 1 - 0.6 * parent.near) 0%, Theme.dark ? #e8432a : #c22a18 78%);
+            drop-shadow-blur: Theme.dark ? 12px + 12px * parent.near : 14px * parent.near;
+            drop-shadow-color: #ff6a30.with-alpha(Theme.dark ? 0.55 + 0.45 * parent.near : 0.8 * parent.near);
+            Rectangle { width: 9px; height: 14px; border-radius: 4.5px; border-width: 1px; border-color: lantern.gold.with-alpha(0.8); }
+        }
+        Rectangle { y: 16.5px; width: 8px; height: 2.5px; border-radius: 1px; background: parent.gold; }
+        for thread in 3: Rectangle { x: 7px + thread * 2.6px; y: 19px; width: 1px; height: 6px; background: parent.gold; }
+    }
 }
 
-// Snow, and Santa Claus on his way over the town. Both come to rest.
+// Snow, and Santa Claus on his way over the town. At Tết petals, and swallows
+// by day or fireworks by night. All of it comes to rest.
 export component Sky inherits Rectangle {
     in property <length> inset;
     in property <float> quality;
@@ -63,7 +87,7 @@ export component Sky inherits Rectangle {
         y: (root.fallen - 1) * 90px;
         width: 640px;
         height: 420px;
-        source: Town.snow(Theme.dark, root.quality);
+        source: Town.air(Material.kind, Theme.dark, root.quality);
     }
     if root.height > 420px: Rectangle {
         y: 420px;
@@ -73,26 +97,33 @@ export component Sky inherits Rectangle {
             y: (root.fallen - 1) * 90px;
             width: 640px;
             height: 420px;
-            source: Town.snow(Theme.dark, root.quality);
+            source: Town.air(Material.kind, Theme.dark, root.quality);
         }
     }
+    // Fireworks open where they are.
+    property <bool> opens: Material.kind == 5 && Theme.dark;
+    property <float> open: root.opens ? 0.35 + 0.65 * root.came : 1;
     if root.large > 0.42: Image {
         width: 466px * root.large;
         height: 164px * root.large;
-        x: root.inset + (root.above ? (root.free - self.width) * 0.4 : (root.tree - root.inset - self.width) / 2) - (1 - root.came) * (root.free * 0.4 + self.width);
-        y: 40px + ((root.above ? root.tip : root.height - 50px) - 40px - self.height) * 0.5 + (1 - root.came) * 60px;
-        source: Town.decor(Theme.dark, 0, clamp(root.quality * ceil(root.large * 2) / 2, 1, 3));
+        transform-scale: root.open;
+        opacity: root.opens ? min(1, root.came * 2) : 1;
+        x: root.inset + (root.above ? (root.free - self.width) * 0.4 : (root.tree - root.inset - self.width) / 2) - (root.opens ? 0 : 1 - root.came) * (root.free * 0.4 + self.width);
+        y: 40px + ((root.above ? root.tip : root.height - 50px) - 40px - self.height) * 0.5 + (root.opens ? 0 : 1 - root.came) * 60px;
+        source: Town.decor(Material.kind, Theme.dark, 0, clamp(root.quality * ceil(root.large * 2) / 2, 1, 3));
     }
 }
 
-// The tree, a snowman and presents, on the snow at the foot of a window.
+// The large tree and what stands beside it, at the foot of a window.
 export component Yard {
     in property <float> scale: 1;
     property <float> quality: clamp(ceil(root.scale * (1px / 1phx) * 2) / 2, 1, 3);
     width: 240px * root.scale;
     height: 190px * root.scale;
-    for one in [
-        { which: 1, x: 0px, wide: 130px, high: 190px },
+    property <{ which: int, x: length, wide: length, high: length }> tree: { which: 1, x: 0px, wide: 130px, high: 190px };
+    // The scene of Tết in the kit has its own pot and cakes.
+    for one in Material.kind == 5 ? [root.tree] : [
+        root.tree,
         { which: 3, x: 98px, wide: 54px, high: 40px },
         { which: 2, x: 166px, wide: 44px, high: 60px },
     ]: Image {
@@ -100,6 +131,6 @@ export component Yard {
         y: root.height - (one.high + 18px) * root.scale;
         width: (one.wide + 36px) * root.scale;
         height: (one.high + 36px) * root.scale;
-        source: Town.decor(Theme.dark, one.which, root.quality);
+        source: Town.decor(Material.kind, Theme.dark, one.which, root.quality);
     }
 }

@@ -4,6 +4,7 @@ use crate::{
     material::{hash, rgb, Kind, Picture, Piece, Rgb, MARGIN},
     noel,
     pen::Pen,
+    tet,
 };
 
 /// Room for the eaves on both sides of a house.
@@ -131,6 +132,13 @@ impl House {
                 noel::wreath(&mut out, dark, scale, (middle, h - 11.5), 3.4);
             }
         }
+        if kind == Kind::Lacquer {
+            tet::couplets(&mut out, dark, scale, (middle, h), 1.0);
+            // Under both ends of the eaves.
+            for x in [ROOM - 3.0, ROOM + w + 3.0] {
+                tet::lantern(&mut out, dark, scale, (x, r + 1.0), 3.6);
+            }
+        }
 
         let lamp = lamp(kind, dark);
         let place = |x: f32, y: f32| (x + MARGIN, y + MARGIN);
@@ -200,6 +208,7 @@ pub(crate) fn fill(kind: Kind, dark: bool) -> Rgb {
         [0xb23a22, 0xf09a55],
         [0x15161a, 0xeeeff2],
         [0xb3221a, 0xb8281f],
+        [0xa3200f, 0xd9a23c],
     ]);
     rgb(pair[usize::from(dark)])
 }
@@ -224,6 +233,7 @@ pub(crate) fn roof_tint(kind: Kind, dark: bool) -> Rgb {
         [0xd9825c, 0xa8562c],
         [0x1d1e22, 0xececf0],
         [0xc9473c, 0xeef3f0],
+        [0xa62a16, 0x8a2412],
     ]);
     rgb(pair[usize::from(dark)])
 }
@@ -252,6 +262,7 @@ pub(crate) fn roof(
         [0xfbf3e2, 0xf0b07a],
         [0xa9aab0, 0x77787f],
         [0xf7f4ea, 0xc23027],
+        [0xe6ad4f, 0xe0853f],
     ]);
     let fold = move |u: f32| match u < middle {
         true => 0.35,
@@ -302,6 +313,23 @@ fn tiles(pen: &mut Pen, kind: Kind, style: usize, w: f32, r: f32) {
             x += 7.0;
         }
     }
+    if kind == Kind::Lacquer {
+        // Scales, as the tiles of a village hall.
+        pen.line = 0.9;
+        pen.strength = 0.7;
+        let (step, mut y, mut odd) = (6.0, r * 0.12, false);
+        while y < r {
+            let mut x = ROOM - 8.0 + if odd { step / 2.0 } else { 0.0 };
+            while x < ROOM + w + 8.0 {
+                pen.to(x, y);
+                pen.quad(x + step / 2.0, y + 5.0, x + step, y);
+                x += step;
+            }
+            pen.stroke();
+            y += 4.6;
+            odd = !odd;
+        }
+    }
     if style == 2 {
         pen.strength = 0.9;
         let stripe = (w + 10.0) / 5.0;
@@ -315,7 +343,7 @@ fn gable(pen: &mut Pen, kind: Kind, left: f32, right: f32, top: f32, y: f32) {
     let middle = (left + right) / 2.0;
     let (h, half) = (y - top, (right - left) / 2.0);
     match kind {
-        Kind::Porcelain | Kind::Ink => {
+        Kind::Porcelain | Kind::Ink | Kind::Lacquer => {
             pen.to(left - 8.0, y - 7.0);
             pen.quad(left + half * 0.55, y - h * 0.18, middle - 5.0, top);
             pen.line(middle + 5.0, top);
@@ -379,7 +407,7 @@ fn outline(pen: &mut Pen, kind: Kind, style: usize, (w, r): (f32, f32), big: boo
             pen.fill();
         }
         // Homes: a chimney.
-        3 if big && matches!(kind, Kind::Porcelain | Kind::Ink) => {
+        3 if big && matches!(kind, Kind::Porcelain | Kind::Ink | Kind::Lacquer) => {
             // Steeper, so that the attic fits under it.
             let (h, half) = (r, w / 2.0);
             pen.to(left - 8.0, r - 9.0);

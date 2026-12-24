@@ -46,7 +46,7 @@ def main():
             quality = 97 if path.stem.endswith("-ground") else 82
             picture.save(OUT / f"{path.stem}.webp", quality=quality, alpha_quality=90, method=6)
 
-    noel()
+    seasons()
 
 
 # In units of the picture: its size, and the room around it.
@@ -64,27 +64,33 @@ def put(scene, picture, left, foot, high):
     scene.paste(Image.alpha_composite(scene.crop(box), small), box)
 
 
-def noel():
-    """What stands at the foot of the pop-up, and beside the lock, at Christmas."""
+def seasons():
+    """What stands at the foot of the pop-up, and beside the lock, at Christmas
+    and at Tết."""
     with tempfile.TemporaryDirectory() as made:
-        paint = ["cargo", "run", "--locked", "-p", "vault-town", "--example", "noel", "--", made]
+        paint = ["cargo", "run", "--locked", "-p", "vault-town", "--example", "seasons", "--", made]
         subprocess.run(paint, cwd=ROOT, check=True)
         for shade in ("light", "dark"):
-            of = {name: Image.open(pathlib.Path(made) / f"{name}-{shade}.png") for name in ("sleigh", "tree", "snowman", "presents", "snow")}
-            foot = Image.new("RGBA", (720, 216))
-            # Only the crest of the hill.
-            snow = of["snow"].crop((100, 60, 820, 160))
-            foot.alpha_composite(snow, (0, 150))
-            put(foot, of["tree"], 14, 100, 88)
-            put(foot, of["presents"], 58, 101, 20)
-            put(foot, of["snowman"], 96, 101, 36)
-            put(foot, of["sleigh"], 130, 70, 58)
-            yard = Image.new("RGBA", (560, 460))
-            put(yard, of["tree"], 16, 214, 190)
-            put(yard, of["presents"], 114, 214, 42)
-            put(yard, of["snowman"], 184, 214, 64)
-            for name, picture in (("foot", foot), ("yard", yard)):
-                picture.save(OUT / f"wool-{shade}-{name}.webp", quality=88, alpha_quality=90, method=6)
+            of = {path.stem.split("-")[0]: Image.open(path) for path in pathlib.Path(made).glob(f"*-{shade}.png")}
+            for name, ground, sky, tree, small, tall in (
+                ("wool", "snow", "sleigh", "tree", "presents", "snowman"),
+                ("lacquer", "ground", "sky", "peach", "cakes", "pot"),
+            ):
+                foot = Image.new("RGBA", (720, 216))
+                # Only the crest of the hill.
+                foot.alpha_composite(of[ground].crop((100, 60, 820, 160)), (0, 150))
+                put(foot, of[tree], 14, 100, 88)
+                put(foot, of[small], 74 if name == "lacquer" else 58, 101, 20)
+                put(foot, of[tall], 108 if name == "lacquer" else 96, 101, 36)
+                put(foot, of[sky], 146 if name == "lacquer" else 130, 70, 58)
+                yard = Image.new("RGBA", (560, 460))
+                put(yard, of[tree], 16, 214, 190)
+                if name == "wool":
+                    # The scene of Tết has its own pot and cakes.
+                    put(yard, of[small], 114, 214, 42)
+                    put(yard, of[tall], 184, 214, 64)
+                for part, picture in (("foot", foot), ("yard", yard)):
+                    picture.save(OUT / f"{name}-{shade}-{part}.webp", quality=88, alpha_quality=90, method=6)
 
 
 if __name__ == "__main__":
