@@ -5,6 +5,7 @@ mod cloud;
 mod exchange;
 mod hello;
 mod leaks;
+mod logos;
 mod newer;
 mod passkeys;
 mod second;
@@ -55,6 +56,7 @@ use second::Second;
 pub use cloud::CloudRow;
 pub use exchange::{ComingView, Step};
 pub use leaks::LeaksView;
+pub use logos::{read as read_logo, LogosView, Png};
 pub use newer::NewerView;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
@@ -172,6 +174,7 @@ pub enum Cmd {
     SetHello(bool),
     /// Whether to look for the passwords in lists of stolen ones.
     CheckLeaks(bool),
+    FetchLogos(bool),
     /// Whether to look for a newer version of this app.
     CheckNewer(bool),
     /// The page of the newer version.
@@ -367,6 +370,7 @@ pub struct View {
     pub in_browser: bool,
     pub lock_after: u32,
     pub leaks: LeaksView,
+    pub logos: LogosView,
     pub newer: NewerView,
     pub coming: ComingView,
     pub twice: TwiceView,
@@ -435,6 +439,7 @@ pub struct Detail {
     pub strength: Option<i32>,
     /// How often it was seen among stolen ones.
     pub leaked: Option<Text>,
+    pub logo: Option<Png>,
     /// Who has the same password.
     pub twins: String,
     pub has_site: bool,
@@ -538,6 +543,8 @@ struct Settings {
     lock_after: u32,
     /// Asks others about the passwords, so only when the person wants it.
     check_leaks: bool,
+    /// Asks the websites themselves, so only when the person wants it.
+    fetch_logos: bool,
     /// Asks GitHub once a day.
     check_newer: bool,
 }
@@ -547,6 +554,7 @@ impl Default for Settings {
         Self {
             lock_after: 15,
             check_leaks: false,
+            fetch_logos: false,
             check_newer: true,
         }
     }
@@ -643,6 +651,7 @@ struct Open {
     streets: Vec<Street>,
     uses: town::Uses,
     leaks: leaks::Leaks,
+    logos: logos::Logos,
     coming: Option<exchange::Coming>,
     twice: twice::Twice,
     place: Where,
@@ -889,9 +898,11 @@ impl Desk {
                 Browsers::forget_all(&self.home);
                 town::Uses::forget(&self.home);
                 leaks::Leaks::forget(&self.home);
+                logos::Logos::forget(&self.home);
                 twice::Twice::forget(&self.home);
                 // The next person is asked again.
                 self.settings.check_leaks = false;
+                self.settings.fetch_logos = false;
                 self.save_settings()?;
                 self.forget_hello()?;
                 if self.offered != Offered::Cannot {
@@ -905,6 +916,7 @@ impl Desk {
                 self.save_settings()?;
             }
             Cmd::CheckLeaks(on) => self.check_leaks(on)?,
+            Cmd::FetchLogos(on) => self.fetch_logos(on)?,
             Cmd::CheckNewer(on) => self.check_newer(on)?,
             Cmd::OpenNewer => self.open_newer()?,
             Cmd::Refresh => {
@@ -1301,12 +1313,17 @@ impl Desk {
             true => leaks::Leaks::load(&self.home, &vault),
             false => leaks::Leaks::default(),
         };
+        let logos = match self.settings.fetch_logos {
+            true => logos::Logos::load(&self.home, &vault),
+            false => logos::Logos::default(),
+        };
         let twice = twice::Twice::load(&self.home, &vault);
         let mut open = Open {
             vault,
             streets: Vec::new(),
             uses,
             leaks,
+            logos,
             coming: None,
             twice,
             place: Where::Everywhere,
@@ -1415,7 +1432,7 @@ impl Desk {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
         }
-        let news = self.tick_leaks() | self.tick_newer();
+        let news = self.tick_leaks() | self.tick_logos() | self.tick_newer();
         let Some(open) = &mut self.open else {
             return Vec::new();
         };
@@ -1481,6 +1498,7 @@ impl Desk {
             open.show(&self.home, &self.apps, &mut view);
             view.newer = self.newer_view();
             view.leaks = open.leaks_view(self.settings.check_leaks);
+            view.logos = open.logos_view(self.settings.fetch_logos);
             view.coming = open.coming_view();
             view.twice = open.twice_view();
             let browsers = open.browsers.paired.iter();
@@ -1892,6 +1910,8 @@ impl Open {
             let key = format!("{HIDDEN}{at}");
             self.field(item, &key, Text(name.clone(), name), true)
         });
+        let logo = self.field(item, LOGO, text("Logo", "Logo"), false);
+        let fields = rest.iter().copied().map(shown).chain([logo]).chain(hidden);
         let uses = match self.shares.iter().any(|share| share.item == entry.id) {
             true => home.uses(),
             false => Vec::new(),
@@ -1940,11 +1960,12 @@ impl Open {
                 .unwrap_or_default(),
             first: shown(first),
             safe: safe.map(shown).unwrap_or_default(),
-            fields: rest.iter().copied().map(shown).chain(hidden).collect(),
+            fields: fields.collect(),
             codes: codes.collect(),
             codes_seen,
             strength: password.map(|password| Strength::of(password) as i32),
             leaked: self.leaks.times(entry).map(leaks::counted),
+            logo: self.logo(entry),
             twins: twins.join(", "),
             has_site: site(item).is_some(),
             shares: shares.collect(),
@@ -1957,10 +1978,13 @@ impl Open {
 /// What the parts are called that only the owner has.
 const CODES: &str = "codes";
 const HIDDEN: &str = "hidden:";
+const LOGO: &str = "logo";
 
 fn value(item: &Item, key: &str) -> Option<String> {
     let value = if key == CODES {
         item.own.codes_text()
+    } else if key == LOGO {
+        item.own.logo.as_ref()?.link.clone()
     } else if let Some(at) = key.strip_prefix(HIDDEN) {
         let one = item.own.hidden.get(at.parse::<usize>().ok()?)?;
         one.value.as_str().into()
@@ -1976,6 +2000,8 @@ fn value(item: &Item, key: &str) -> Option<String> {
 fn set_value(item: &mut Item, key: &str, value: &str) -> Result<()> {
     if key == CODES {
         item.own.set_codes(value, now());
+    } else if key == LOGO {
+        item.own.logo = logos::chosen(value)?;
     } else if key == "name" {
         if value.trim().is_empty() {
             return Err("give the item a name".into());
@@ -2292,6 +2318,12 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
         (
             "Windows Hello was cancelled",
             "Bạn chưa xác nhận bằng Windows Hello",
+        ),
+        ("this is not a web address", "Đây không phải là link web"),
+        ("the site cannot be reached", "Không vào được trang này"),
+        (
+            "there is no logo that can be shown",
+            "Ở đó không có logo nào dùng được",
         ),
         ("the item is gone", "Mục này không còn nữa"),
         (

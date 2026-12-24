@@ -26,6 +26,7 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/cli` | `hv`, dòng lệnh cho người và cho AI agent |
 | `crates/app` | App `home-vault` cho Windows và Linux |
 | `crates/setup` | Bộ cài cho Windows |
+| `crates/logo` | Tìm logo của trang web, đổi thành PNG nhỏ |
 | `crates/town` | Vẽ khu phố, nhà và logo theo từng chất liệu |
 | `crates/web` | Kho chạy trong extension, biên dịch từ cùng mã sang WebAssembly |
 | `extension` | Extension cho Chrome, Edge, Brave, Firefox và các trình duyệt cùng họ |
@@ -131,6 +132,12 @@ Những nhóm khớp nhau hoàn toàn thì gộp một lần được. Bước v
 Cài đặt > Bảo mật > "Tìm mật khẩu đã lộ" đối chiếu mật khẩu trong kho với [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Mặc định tắt. Khi bật, app hỏi lại mỗi tuần một lần, và cánh cửa của nhà có mật khẩu đã lộ sẽ hé mở.
 
 App chỉ gửi 5 ký tự đầu của mã băm SHA-1, rồi tự so phần còn lại trên máy. Dịch vụ đó không nhận mật khẩu, tên đăng nhập hay tên trang. Họ vẫn thấy địa chỉ IP của bạn và những nhóm 5 ký tự được hỏi. Kết quả nằm trong một tệp đã mã hóa trên máy và bị xóa khi tắt.
+
+### Logo của trang web
+
+Cài đặt > Bảo mật > "Lấy logo của trang web" mặc định tắt. Khi bật, app tự hỏi trang chủ của từng trang, không qua dịch vụ trung gian. Trang ngoài internet không thể dẫn app vào thiết bị trong mạng nhà. Mỗi mục còn nhận link PNG hoặc SVG do bạn dán.
+
+### Chất liệu
 
 Cài đặt > "Giao diện" có bốn chất liệu: sứ, kính, giấy và mực, mỗi loại có bản sáng và tối.
 
@@ -289,7 +296,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. App chỉ báo, không tự tải về. Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ, và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. App chỉ báo, không tự tải về. Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

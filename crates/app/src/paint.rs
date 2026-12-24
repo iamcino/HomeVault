@@ -5,7 +5,10 @@ use std::{cell::RefCell, collections::HashMap, thread};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use vault_town::{self as town, Decor, House, Kind, Picture};
 
-use crate::show::Town;
+use crate::{
+    desk::{read_logo, Png},
+    show::Town,
+};
 
 /// What a picture depends on. The size is in hundredths.
 type Key = (&'static str, i32, bool, [i32; 5], u32);
@@ -15,6 +18,7 @@ type Key = (&'static str, i32, bool, [i32; 5], u32);
 const ROOM: usize = 160 << 20;
 /// The material of Christmas.
 const WOOL: i32 = 4;
+const MANY_LOGOS: usize = 2000;
 /// As many more houses are painted at once.
 const MOST: usize = 63;
 
@@ -26,6 +30,7 @@ struct Painted {
 
 thread_local! {
     static PAINTED: RefCell<Painted> = RefCell::default();
+    static LOGOS: RefCell<HashMap<Png, Image>> = RefCell::default();
     static HOUSES: RefCell<Vec<(usize, bool, House)>> = RefCell::default();
 }
 
@@ -52,6 +57,29 @@ fn once(key: Key, paint: impl FnOnce(Kind, f32) -> Picture) -> Image {
     known(&key).unwrap_or_else(|| {
         let picture = paint(Kind::from_number(key.1), key.4 as f32 / 100.0);
         keep(key, picture)
+    })
+}
+
+/// Empty when there is none.
+pub fn logo(png: Option<&Png>) -> Image {
+    let Some(png) = png else {
+        return Image::default();
+    };
+    LOGOS.with_borrow_mut(|logos| {
+        if let Some(image) = logos.get(png) {
+            return image.clone();
+        }
+        if logos.len() > MANY_LOGOS {
+            logos.clear();
+        }
+        let pixels = read_logo(png).and_then(|png| vault_logo::pixels(&png));
+        let image = pixels.map_or_else(Image::default, |one| {
+            let pixels =
+                SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&one.rgba, one.width, one.height);
+            Image::from_rgba8(pixels)
+        });
+        logos.insert(png.clone(), image.clone());
+        image
     })
 }
 

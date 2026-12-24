@@ -79,6 +79,7 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 
 - **Dọn mục trùng:** dòng "Mục trùng" hiện cạnh khu phố khi có. Với mỗi nhóm bạn có thể gộp, chỉ giữ một bản, để riêng, hoặc để sau. Có thể hoàn tác cho tới khi đóng phần này.
 - **Tìm mật khẩu đã lộ:** Cài đặt > "Bảo mật". Mặc định tắt. App chỉ gửi 5 ký tự đầu của mã băm tới Have I Been Pwned, không gửi mật khẩu.
+- **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm" ở dòng Logo và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
 - **Cửa hé mở** nghĩa là mật khẩu của nhà đó yếu hoặc đã lộ. Vào nhà, đổi mật khẩu ở trang web rồi lưu bản mới.
 - **Xác thực hai bước:** dành cho tài khoản trên máy chủ. Thiết bị mới phải có thêm mã 6 số, passkey hoặc mã qua email. Đừng chỉ lưu mã này trong chính Home Vault, vì bạn cần nó để vào kho.
 

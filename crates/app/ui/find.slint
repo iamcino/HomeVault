@@ -6,7 +6,7 @@ import {
 import { State, ActionRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
 import { Glyph, GlyphButton, Touch, Hint } from "touch.slint";
-import { Word } from "words.slint";
+import { Word, LogoTile } from "words.slint";
 
 export component Finder {
     in property <bool> narrow;
@@ -161,6 +161,7 @@ export component Answers {
             padding-left: Theme.sp-4;
             padding-right: Theme.sp-3;
             spacing: Theme.sp-2;
+            if State.logo.width > 0: VerticalLayout { alignment: center; padding-right: 4px; LogoTile { size: 32px; logo: State.logo; } }
             VerticalLayout {
                 alignment: center;
                 horizontal-stretch: 1;

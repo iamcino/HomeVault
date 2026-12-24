@@ -7,7 +7,7 @@ import {
 import { State, Town, HouseRow, TreeRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
 import { Glyph, Hint } from "touch.slint";
-import { Word, Paints } from "words.slint";
+import { Word, LogoTile, Paints } from "words.slint";
 import { Lights, Sky } from "noel.slint";
 
 // An agent carries a light, so that one sees where it is.
@@ -62,6 +62,8 @@ component Home {
             source: Town.house(Material.kind, Theme.dark, root.home.style, root.home.seed, root.home.grown, root.home.lit, root.home.ajar, root.quality);
         }
         if root.home.agents > 0: Lantern { x: root.width - self.width * 0.62; y: root.height - self.height + 3px; size: max(17px, 22px * root.scale); }
+        // The sign of the house, across from the guest.
+        if root.home.logo.width > 0: LogoTile { x: -self.width * 0.38; y: root.height - self.height + 3px; size: max(18px, 23px * root.scale); logo: root.home.logo; }
         name := Rectangle {
             property <bool> on: root.warm || root.home.chosen;
             x: (root.width - self.width) / 2;

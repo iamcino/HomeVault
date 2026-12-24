@@ -2948,6 +2948,9 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "color_quant",
+ "gif",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -6304,6 +6307,7 @@ dependencies = [
  "vault-api",
  "vault-client",
  "vault-core",
+ "vault-logo",
  "vault-server",
  "vault-sync",
  "vault-town",
@@ -6381,6 +6385,20 @@ dependencies = [
  "thiserror 2.0.23",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "vault-logo"
+version = "0.1.0"
+dependencies = [
+ "data-encoding",
+ "image",
+ "percent-encoding",
+ "resvg",
+ "rustls",
+ "thiserror 2.0.23",
+ "ureq",
+ "url",
 ]
 
 [[package]]

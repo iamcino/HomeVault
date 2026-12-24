@@ -230,6 +230,7 @@ pub fn merge(item: &mut Item, others: &[&Item], shared: bool, called: impl Fn(Fi
         }
         let own = &other.own;
         item.own.street = item.own.street.or(own.street);
+        item.own.logo = item.own.logo.take().or_else(|| own.logo.clone());
         for code in &own.codes {
             let known = item.own.codes.iter_mut().find(|one| one.code == code.code);
             match known {
