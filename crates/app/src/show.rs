@@ -1,6 +1,9 @@
 //! Between the window and the rest of the app.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -430,4 +433,19 @@ fn set<T: Clone + PartialEq + 'static>(
             Some(_) => known.set_row_data(at, row),
         }
     }
+}
+
+/// Paints the material that was chosen the last time, and keeps the next choice.
+pub fn choose_material(ui: &AppWindow, file: PathBuf) {
+    // The material has its own colours, so these older choices do not count.
+    ui.global::<Theme>().set_family(0);
+    ui.global::<AppearanceEvents>().set_auto_accent(false);
+    let material = ui.global::<Material>();
+    cino_ui::bind_materials!(&material);
+    let known = std::fs::read_to_string(&file).unwrap_or_default();
+    material.set_kind(known.trim().parse().unwrap_or(0).clamp(0, 3));
+    ui.global::<State>().on_pick_material(move |kind| {
+        // When it cannot be kept, it only is the old one at the next start.
+        let _ = std::fs::write(&file, kind.to_string());
+    });
 }

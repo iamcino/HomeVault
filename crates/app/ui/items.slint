@@ -1,10 +1,10 @@
 import { ListView } from "std-widgets.slint";
 import {
-    Theme, Lang, Fluent, Pane, Splitter, SearchBox, ListRow, EmptyState, GroupBox, Row, RowSeparator,
-    PillButton, Segmented, Switch, RingProgress, Breakpoints, Page,
+    Theme, Lang, Fluent, Pane, Splitter, SearchBox, ListRow, EmptyState, Row,
+    MaterialButton, Segmented, Switch, RingProgress, Breakpoints, Page,
 } from "@cino-ui";
 import { State, Sharing, FieldRow, ShareRow } from "state.slint";
-import { IconButton, Letter } from "parts.slint";
+import { IconButton, Letter, Card, Rule } from "parts.slint";
 
 component Value {
     in property <FieldRow> field;
@@ -124,7 +124,6 @@ export component Items {
     HorizontalLayout {
         if root.wide || !State.has-detail: Pane {
             width: root.wide ? root.list-width : root.width;
-            raised: true;
             VerticalLayout {
                 HorizontalLayout {
                     padding: Theme.sp-3;
@@ -191,27 +190,27 @@ export component Items {
                         horizontal-stretch: 1;
                         Text { text: State.detail.name; font-size: Theme.fs-page; font-weight: 600; color: Theme.label; overflow: elide; min-width: 80px; }
                     }
-                    VerticalLayout { alignment: center; PillButton { text: Lang.t("Sửa", "Edit"); clicked => { State.edit(false); } } }
+                    VerticalLayout { alignment: center; MaterialButton { text: Lang.t("Sửa", "Edit"); clicked => { State.edit(false); } } }
                     VerticalLayout { alignment: center; IconButton { icon: Fluent.delete; label: Lang.t("Xóa mục", "Delete item"); clicked => { root.ask-delete(); } } }
                 }
-                if State.fields.length > 0 || State.has-code: GroupBox {
+                if State.fields.length > 0 || State.has-code: Card {
                     for field[at] in State.fields: VerticalLayout {
-                        if at > 0: RowSeparator { }
+                        if at > 0: Rule { }
                         Value { field: field; }
                     }
                     if State.has-code: VerticalLayout {
-                        if State.fields.length > 0: RowSeparator { }
+                        if State.fields.length > 0: Rule { }
                         OneTimeCode { }
                     }
                     if State.passkeys != "": VerticalLayout {
-                        RowSeparator { }
+                        Rule { }
                         Row { title: "Passkey"; subtitle: State.passkeys; }
                     }
                 }
-                if State.shares.length > 0: GroupBox {
+                if State.shares.length > 0: Card {
                     title: Lang.t("Agent được dùng", "Agents that may use it");
                     for share[at] in State.shares: VerticalLayout {
-                        if at > 0: RowSeparator { }
+                        if at > 0: Rule { }
                         ShareLine { share: share; }
                     }
                 }

@@ -1,9 +1,9 @@
 import {
-    Theme, Lang, Fluent, Icon, Page, PageHeader, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
-    EmptyState, GlassSurface, NoticeStrip, NoticeKind,
+    Theme, Lang, Fluent, Icon, Page, PageHeader, Row, ComboBox, TextField,
+    EmptyState, MaterialSurface, MaterialButton, NoticeStrip, NoticeKind,
 } from "@cino-ui";
 import { State, WaitingRow, AgentRow } from "state.slint";
-import { SecretField, Labelled } from "parts.slint";
+import { SecretField, Labelled, Card, Rule } from "parts.slint";
 
 component Request {
     in property <WaitingRow> asked;
@@ -26,7 +26,8 @@ component Request {
         root.password = "";
     }
 
-    GlassSurface {
+    MaterialSurface {
+        seed: 7;
         VerticalLayout {
             padding: Theme.sp-4;
             spacing: Theme.sp-3;
@@ -93,8 +94,8 @@ component Request {
             HorizontalLayout {
                 alignment: end;
                 spacing: Theme.sp-2;
-                PillButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(root.asked.request, "no", ""); } }
-                PillButton { text: Lang.t("Cho phép", "Allow"); primary: true; enabled: root.password != "" || State.hello; loading: State.busy; clicked => { root.allow(); } }
+                MaterialButton { text: Lang.t("Từ chối", "Refuse"); enabled: !State.busy; clicked => { State.answer(root.asked.request, "no", ""); } }
+                MaterialButton { text: Lang.t("Cho phép", "Allow"); primary: true; enabled: !State.busy && (root.password != "" || State.hello); clicked => { root.allow(); } }
             }
         }
     }
@@ -118,40 +119,40 @@ export component Agents {
         PageHeader {
             title: "Agent";
             description: Lang.t("Claude, Codex và các AI khác dùng mục bạn chia sẻ, mà không thấy mật khẩu trong trò chuyện.", "Claude, Codex and other AIs use what you share, without seeing passwords in the chat.");
-            PillButton { text: Lang.t("Thêm agent", "Add agent"); clicked => { root.add(); } }
+            MaterialButton { text: Lang.t("Thêm agent", "Add agent"); clicked => { root.add(); } }
         }
         Page {
             top-inset: Theme.sp-2;
             entrance: false;
             if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
             for row in State.waiting: Request { asked: row; }
-            if State.plans.length > 0: GroupBox {
+            if State.plans.length > 0: Card {
                 title: Lang.t("Đang được phép trên máy này", "Allowed on this computer");
                 for plan[at] in State.plans: VerticalLayout {
-                    if at > 0: RowSeparator { }
+                    if at > 0: Rule { }
                     Row {
                         title: plan.agent-name + " · " + plan.item-name;
                         subtitle: Lang.t("Còn hiệu lực: " + plan.lasts.vi, "Lasts: " + plan.lasts.en)
                             + (plan.changes ? Lang.t(", kể cả thay đổi", ", also changes") : "");
-                        PillButton { text: Lang.t("Thu hồi", "Take back"); clicked => { State.stop(plan.agent, plan.item); } }
+                        MaterialButton { text: Lang.t("Thu hồi", "Take back"); clicked => { State.stop(plan.agent, plan.item); } }
                     }
                 }
             }
-            if State.apps.length > 0: GroupBox {
+            if State.apps.length > 0: Card {
                 title: Lang.t("AI trên máy này", "AIs on this computer");
                 for app[at] in State.apps: VerticalLayout {
-                    if at > 0: RowSeparator { }
+                    if at > 0: Rule { }
                     Row {
                         title: app.title;
                         subtitle: app.connected ? Lang.t("Đã kết nối với tên ", "Connected as ") + app.agent.name + ". " + root.may-use(app.agent.items)
                             : Lang.t("Chưa kết nối", "Not connected");
-                        if app.connected: PillButton {
+                        if app.connected: MaterialButton {
                             text: Lang.t("Ngắt kết nối", "Disconnect");
                             accessible-label: self.text + " " + app.title;
                             enabled: !State.busy;
                             clicked => { root.remove(app.agent, app.id, app.title); }
                         }
-                        if !app.connected: PillButton {
+                        if !app.connected: MaterialButton {
                             text: Lang.t("Kết nối", "Connect");
                             accessible-label: self.text + " " + app.title;
                             enabled: !State.busy;
@@ -160,14 +161,14 @@ export component Agents {
                     }
                 }
             }
-            if State.agents.length > 0: GroupBox {
+            if State.agents.length > 0: Card {
                 title: Lang.t("Agent khác", "Other agents");
                 for agent[at] in State.agents: VerticalLayout {
-                    if at > 0: RowSeparator { }
+                    if at > 0: Rule { }
                     Row {
                         title: agent.name;
                         subtitle: root.may-use(agent.items);
-                        PillButton {
+                        MaterialButton {
                             text: Lang.t("Xóa", "Remove");
                             accessible-label: self.text + " " + agent.name;
                             enabled: !State.busy;
