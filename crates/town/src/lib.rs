@@ -16,7 +16,7 @@ mod section;
 
 pub use house::{House, Size, ROOM};
 pub use land::{disc, hill, tree, HILLS, HILL_MARGIN, TREES};
-pub use logo::logo;
+pub use logo::{keyhole, logo};
 pub use material::{hash, Kind, Picture, MARGIN};
 pub use noel::{snow, Decor};
 pub use section::{door, section, DOOR, SECTION, SECTION_ROOF};

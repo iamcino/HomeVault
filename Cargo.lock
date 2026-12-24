@@ -3382,6 +3382,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6377,6 +6386,21 @@ dependencies = [
  "uuid",
  "vault-api",
  "vault-core",
+]
+
+[[package]]
+name = "vault-setup"
+version = "0.1.0"
+dependencies = [
+ "cino-ui",
+ "dirs",
+ "lzma-rust2",
+ "slint",
+ "slint-build",
+ "vault-town",
+ "windows",
+ "windows-registry",
+ "winresource",
 ]
 
 [[package]]

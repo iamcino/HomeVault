@@ -21,18 +21,7 @@ pub fn logo(kind: Kind, dark: bool, size: f32, scale: f32, tile: bool) -> Pictur
     // Without a tile the house has all the room.
     let grow = if tile { 1.0 } else { 1.42 };
     let at = move |x: f32| 50.0 + (x - 50.0) * grow;
-    let hole = move |pen: &mut Pen| {
-        let (w, y) = (4.6 * grow, at(56.5));
-        pen.arc(50.0, y, 7.6 * grow, 7.6 * grow, 0.0, TAU);
-        pen.close();
-        pen.fill();
-        pen.to(50.0 - w * 0.62, y + 3.0 * grow);
-        pen.line(50.0 + w * 0.62, y + 3.0 * grow);
-        pen.line(50.0 + w * 1.25, y + 17.0 * grow);
-        pen.line(50.0 - w * 1.25, y + 17.0 * grow);
-        pen.close();
-        pen.fill();
-    };
+    let hole = move |pen: &mut Pen| keyhole_shape(pen, grow);
     let cut = move |pen: &mut Pen| {
         // Both parts at once would leave their edge between them.
         let (w, y) = (4.6 * grow, at(56.5));
@@ -203,6 +192,40 @@ pub fn logo(kind: Kind, dark: bool, size: f32, scale: f32, tile: bool) -> Pictur
         }
     }
     out
+}
+
+/// What fills the keyhole of a logo without a tile: the light inside the house.
+/// It is as large as that logo, so it goes on top of it.
+pub fn keyhole(kind: Kind, dark: bool, size: f32, scale: f32) -> Picture {
+    let grow = 1.42;
+    let shape = |pen: &mut Pen| keyhole_shape(pen, grow);
+    let tone = match kind {
+        Kind::Porcelain | Kind::Glass => 0xf6f9ff,
+        Kind::Paper => 0xffd27a,
+        Kind::Ink if dark => 0xe2553f,
+        Kind::Ink => 0xb5301f,
+        Kind::Wool => 0xf2c14b,
+    };
+    Piece {
+        tone: Some(rgb(tone)),
+        round: 3.0,
+        shadow: false,
+        ..part((kind, dark, scale * size / 100.0, grow), &shape)
+    }
+    .paint()
+}
+
+fn keyhole_shape(pen: &mut Pen, grow: f32) {
+    let (w, y) = (4.6 * grow, 50.0 + 6.5 * grow);
+    pen.arc(50.0, y, 7.6 * grow, 7.6 * grow, 0.0, TAU);
+    pen.close();
+    pen.fill();
+    pen.to(50.0 - w * 0.62, y + 3.0 * grow);
+    pen.line(50.0 + w * 0.62, y + 3.0 * grow);
+    pen.line(50.0 + w * 1.25, y + 17.0 * grow);
+    pen.line(50.0 - w * 1.25, y + 17.0 * grow);
+    pen.close();
+    pen.fill();
 }
 
 /// A part of the house, in the colour of the material.

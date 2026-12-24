@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/server", "crates/sync", "crates/town", "crates/web"]
+members = ["crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/server", "crates/setup", "crates/sync", "crates/town", "crates/web"]
 # Everything but the part for browsers, which only makes sense there.
-default-members = ["crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/server", "crates/sync", "crates/town"]
+default-members = ["crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/server", "crates/setup", "crates/sync", "crates/town"]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,6 +26,9 @@ opt-level = 3
 [profile.dev.package.vault-town]
 opt-level = 3
 [profile.dev.package.tiny-skia]
+opt-level = 3
+# Packs the installer.
+[profile.dev.package.lzma-rust2]
 opt-level = 3
 
 # Small downloads.

@@ -1,0 +1,84 @@
+import {
+    Theme, Lang, Material, SetupLayout, SetupStage, SetupState, WindowFrame, WindowShell,
+} from "@cino-ui";
+import { BeVietnamPro } from "@cino-ui-fonts/be-vietnam-pro.slint";
+
+export { Theme, Lang, Material, SetupStage, SetupState, WindowFrame, BeVietnamPro }
+
+export component SetupWindow inherits Window {
+    title: Lang.t("Bộ cài Home Vault", "Home Vault Setup");
+    no-frame: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    preferred-width: 760px;
+    preferred-height: 500px;
+    min-width: 760px;
+    min-height: 500px;
+    max-width: 760px;
+    max-height: 500px;
+
+    in property <WindowFrame> frame: {
+        active: true, resizable: false, minimize: false, maximize: false,
+        radius: Theme.r-window, caption-height: 0px, button-width: 0px,
+    };
+    in property <SetupState> state;
+    in property <float> progress: -1;
+    in property <string> version;
+    in property <string> failure;
+    in property <bool> season;
+    in-out property <int> material;
+    // Agents and the terminal find `hv`.
+    in-out property <bool> with-hv: true;
+    // What the program ends with.
+    in-out property <int> result;
+    callback install();
+    callback remove();
+    callback close-window();
+    callback drag-window();
+    callback open-app();
+
+    property <bool> busy: root.state == SetupState.working || root.state == SetupState.removing;
+
+    WindowShell {
+        x: 0px;
+        y: 0px;
+        frame: root.frame;
+        maximized: false;
+        FocusScope {
+            width: 100%;
+            height: 100%;
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape && !root.busy) {
+                    root.close-window();
+                    return accept;
+                }
+                reject
+            }
+            SetupLayout {
+                width: 100%;
+                height: 100%;
+                app: "Home Vault";
+                version: root.version;
+                state: root.state;
+                progress: root.progress;
+                season: root.season;
+                about: Lang.t("Mật khẩu của bạn, ở nhà bạn.", "Your passwords, at home.");
+                material <=> root.material;
+                material-chosen(kind) => { Material.kind = kind; }
+                option: root.state == SetupState.upgrade ? ""
+                    : Lang.t("Cho AI trong Terminal dùng lệnh hv", "Add the hv command for AIs");
+                option-on <=> root.with-hv;
+                remove-option: "";
+                remove-about: Lang.t("Kho và cài đặt vẫn ở lại trên máy này.", "Your vault and settings stay on this computer.");
+                done-title: Lang.t("Nhà đã xong", "Welcome home");
+                done-text: Lang.t("Mở ra và chọn nơi để kho.", "Open it and choose where your vault is.");
+                error: root.failure;
+                install => { root.install(); }
+                remove => { root.remove(); }
+                open-app => { root.open-app(); }
+                close => { if (!root.busy) { root.close-window(); } }
+                drag => { root.drag-window(); }
+            }
+        }
+    }
+}
