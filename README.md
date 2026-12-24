@@ -5,8 +5,8 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 Đang ở giai đoạn đầu, chưa có ai ngoài dự án kiểm tra bảo mật. **Chưa dùng để lưu mật khẩu thật.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/item-dark-vi.png">
-  <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/item-dark-vi.webp">
+  <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.webp">
 </picture>
 
 | Thư mục | Nội dung |
@@ -58,6 +58,8 @@ Lần đầu mở, app hỏi kho nằm ở đâu: trên máy này, hay trên má
 Trong app, bạn thêm và tìm mật khẩu, lấy mã 2FA, chọn agent nào được dùng mục nào, và trả lời yêu cầu của agent trên máy đó. Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa sau 15 phút không dùng, đổi được trong Cài đặt.
 
 Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn được.
+
+Cài đặt > "Giao diện" có bốn chất liệu: sứ, kính, giấy và mực, mỗi loại có bản sáng và tối.
 
 App và `hv` dùng chung tài khoản và agent trên một máy, nên dùng cái nào cũng được.
 

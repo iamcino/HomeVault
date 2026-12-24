@@ -20,6 +20,9 @@ opt-level = 1
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+# Paints the materials.
+[profile.dev.package.cino-ui]
+opt-level = 3
 
 # Small downloads.
 [profile.release]
@@ -35,4 +38,6 @@ opt-level = 3
 [profile.release.package.chacha20]
 opt-level = 3
 [profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.cino-ui]
 opt-level = 3

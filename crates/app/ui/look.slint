@@ -1,0 +1,139 @@
+import {
+    Theme, Lang, Fluent, Row, Segmented, ToggleRow, AppearanceEvents, Material, FocusRing, InputModality,
+} from "@cino-ui";
+import { State } from "state.slint";
+import { Card, Rule, House } from "parts.slint";
+
+// The app in each material. The kit has no way to paint a mark in a material
+// that is not the chosen one, so its colours are repeated here.
+component Choice {
+    in property <int> kind;
+    property <bool> on: Material.kind == root.kind;
+    property <length> art: 60px;
+    property <length> radius: root.kind == 2 ? 6px : 16px;
+    property <color> fill: Theme.dark ? [#2f62c4, #55adff, #f09a55, #eeeff2][root.kind] : [#1650b8, #0a58d8, #b23a22, #15161a][root.kind];
+    property <color> on-fill: Theme.dark ? [#ffffff, #04101f, #2a1003, #0c0d10][root.kind] : [#ffffff, #ffffff, #fffaf0, #ffffff][root.kind];
+    function pick() {
+        Material.kind = root.kind;
+        Material.touched(4);
+        State.pick-material(root.kind);
+    }
+    width: 84px;
+    height: root.art + 30px + Theme.line-grow;
+    accessible-role: radio-button;
+    accessible-label: Material.names[root.kind];
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.pick(); }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 2px;
+        width: root.art;
+        height: root.art;
+        border-radius: root.radius;
+        background: Material.drawn ? transparent : root.fill;
+        if Material.drawn: Image {
+            x: -24px;
+            y: -24px;
+            width: root.art + 48px;
+            height: root.art + 48px;
+            source: Material.surface(root.kind, 0, root.art, root.art, root.radius, Theme.dark, root.fill, 1, 0, 0, 30px, 30px, 3, 1px / 1phx);
+        }
+        House { size: root.art * 0.52; ink: root.on-fill; }
+        FocusRing { focused: keys.has-focus; radius: root.radius + 4px; x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px; }
+    }
+    Text {
+        y: root.art + 8px;
+        width: 100%;
+        horizontal-alignment: center;
+        text: Material.names[root.kind];
+        font-size: Theme.fs-sub;
+        font-weight: root.on ? 600 : 400;
+        color: root.on ? Material.words : Material.ink2;
+    }
+    Rectangle {
+        y: parent.height - 3px;
+        width: 20px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.on ? Material.words : transparent;
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.pick();
+                return accept;
+            }
+            reject
+        }
+        focus-gained(reason) => {
+            if (reason == FocusReason.tab-navigation) { InputModality.tab(); }
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+}
+
+export component Look inherits Card {
+    title: Lang.t("Giao diện", "Appearance");
+    seed: 6;
+    HorizontalLayout {
+        padding: Theme.sp-3;
+        padding-left: Theme.sp-4;
+        spacing: Theme.sp-3;
+        Text {
+            text: Lang.t("Chất liệu", "Material");
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            font-size: Theme.fs-body;
+            color: Theme.label;
+        }
+        HorizontalLayout {
+            accessible-role: radio-group;
+            accessible-label: Lang.t("Chất liệu", "Material");
+            for kind in 4: Choice { kind: kind; }
+        }
+    }
+    Rule { }
+    if AppearanceEvents.has-os-dark: Row {
+        title: Lang.t("Chế độ màu", "Colour mode");
+        Segmented {
+            accessible-label: Lang.t("Chế độ màu", "Colour mode");
+            preferred-width: 282px;
+            min-width: 210px;
+            options: [Lang.t("Tự động", "Auto"), Lang.t("Sáng", "Light"), Lang.t("Tối", "Dark")];
+            icons: [Fluent.dark-theme, Fluent.sun, Fluent.moon];
+            // A click ends a plain binding.
+            property <int> mode: AppearanceEvents.auto-dark ? 0 : Theme.dark ? 2 : 1;
+            current: self.mode;
+            changed mode => { self.current = self.mode; }
+            selected(at) => {
+                AppearanceEvents.auto-dark = at == 0;
+                if (at == 0) { AppearanceEvents.apply-auto(); } else { Theme.dark = at == 2; }
+                AppearanceEvents.changed();
+            }
+        }
+    }
+    if !AppearanceEvents.has-os-dark: ToggleRow {
+        title: Lang.t("Chế độ tối", "Dark mode");
+        checked <=> Theme.dark;
+        toggled(_) => { AppearanceEvents.auto-dark = false; AppearanceEvents.changed(); }
+    }
+    Rule { }
+    Row {
+        title: Lang.t("Ngôn ngữ", "Language");
+        Segmented {
+            accessible-label: Lang.t("Ngôn ngữ", "Language");
+            min-width: 210px;
+            options: AppearanceEvents.has-os-language ? [Lang.t("Tự động", "Auto"), "Tiếng Việt", "English"] : ["Tiếng Việt", "English"];
+            property <int> first: AppearanceEvents.has-os-language ? 1 : 0;
+            property <int> mode: self.first == 1 && AppearanceEvents.auto-language ? 0 : self.first + (Lang.english ? 1 : 0);
+            current: self.mode;
+            changed mode => { self.current = self.mode; }
+            selected(at) => {
+                AppearanceEvents.auto-language = at < self.first;
+                if (at < self.first) { AppearanceEvents.apply-auto(); } else { Lang.english = at > self.first; }
+                AppearanceEvents.changed();
+            }
+        }
+    }
+}

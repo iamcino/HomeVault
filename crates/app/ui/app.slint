@@ -1,16 +1,17 @@
 import {
-    Theme, Lang, Fluent, NavigationView, Page, GroupBox, Row, RowSeparator, PillButton, ComboBox, TextField,
-    AppearanceGroup, Dialog, DialogFrame, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
+    Theme, Lang, Fluent, SidebarItem, Breakpoints, Page, Row, ComboBox,
+    Dialog, Material, MaterialGround, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Segmented, Toast, LinkText,
 } from "@cino-ui";
 import { State, Stage, Draft, Offered, AgentRow } from "state.slint";
-import { SecretField, LongField, Labelled } from "parts.slint";
+import { SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet } from "parts.slint";
+import { Look } from "look.slint";
 import { Welcome } from "welcome.slint";
 import { Items } from "items.slint";
 import { Agents } from "agents.slint";
 import { AboutSlint, Palette } from "std-widgets.slint";
 
-export { Theme, Lang, AppearanceEvents, Motion } from "@cino-ui";
+export { Theme, Lang, AppearanceEvents, Motion, Material } from "@cino-ui";
 export { State }
 
 component Veil {
@@ -39,7 +40,7 @@ component Form inherits Veil {
             }
             reject
         }
-        DialogFrame {
+        Sheet {
             content-width: min(460px, root.width - 32px);
             DialogHeader { title: State.draft.id == "" ? Lang.t("Thêm mục", "Add an item") : Lang.t("Sửa mục", "Edit item"); }
             if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
@@ -52,16 +53,16 @@ component Form inherits Veil {
                 }
                 Labelled {
                     label: Lang.t("Tên", "Name");
-                    name := TextField { label: Lang.t("Tên", "Name"); placeholder: "GitHub"; text <=> State.draft.name; accepted => { root.save(); } }
+                    name := Field { label: Lang.t("Tên", "Name"); placeholder: "GitHub"; text <=> State.draft.name; accepted => { root.save(); } }
                 }
                 if State.draft.login: Labelled {
                     label: Lang.t("Tên đăng nhập", "User name");
-                    TextField { label: Lang.t("Tên đăng nhập", "User name"); text <=> State.draft.username; accepted => { root.save(); } }
+                    Field { label: Lang.t("Tên đăng nhập", "User name"); text <=> State.draft.username; accepted => { root.save(); } }
                 }
                 if State.draft.login: Labelled {
                     label: Lang.t("Mật khẩu", "Password");
                     SecretField { label: Lang.t("Mật khẩu", "Password"); text <=> State.draft.password; accepted => { root.save(); } }
-                    PillButton { text: Lang.t("Tạo", "Generate"); clicked => { State.generate(); } }
+                    MaterialButton { text: Lang.t("Tạo", "Generate"); clicked => { State.generate(); } }
                 }
                 if State.draft.login: Labelled {
                     label: Lang.t("Mã thiết lập 2FA", "One-time code setup");
@@ -73,7 +74,7 @@ component Form inherits Veil {
                         spacing: Theme.sp-2;
                         for one[at] in State.addresses: HorizontalLayout {
                             spacing: Theme.sp-2;
-                            TextField {
+                            Field {
                                 label: Lang.t("Trang web", "Website");
                                 placeholder: "https://github.com";
                                 text: one.url;
@@ -103,8 +104,8 @@ component Form inherits Veil {
                 }
             }
             DialogFooter {
-                PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.cancel(); } }
-                PillButton { text: Lang.t("Lưu", "Save"); primary: true; loading: State.busy; clicked => { root.save(); } }
+                MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.cancel(); } }
+                MaterialButton { text: Lang.t("Lưu", "Save"); primary: true; enabled: !State.busy; clicked => { root.save(); } }
             }
         }
     }
@@ -129,7 +130,7 @@ component AddAgent inherits Veil {
         State.add-agent(root.name);
         root.closed();
     }
-    DialogFrame {
+    Sheet {
         content-width: min(420px, root.width - 32px);
         DialogHeader {
             title: Lang.t("Thêm agent", "Add an agent");
@@ -137,11 +138,11 @@ component AddAgent inherits Veil {
         }
         Labelled {
             label: Lang.t("Tên", "Name");
-            field := TextField { label: Lang.t("Tên agent", "Agent name"); placeholder: "claude"; text <=> root.name; accepted => { root.add(); } }
+            field := Field { label: Lang.t("Tên agent", "Agent name"); placeholder: "claude"; text <=> root.name; accepted => { root.add(); } }
         }
         DialogFooter {
-            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.closed(); } }
-            PillButton { text: Lang.t("Thêm", "Add"); primary: true; enabled: root.name != ""; clicked => { root.add(); } }
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.closed(); } }
+            MaterialButton { text: Lang.t("Thêm", "Add"); primary: true; enabled: root.name != ""; clicked => { root.add(); } }
         }
     }
 }
@@ -153,7 +154,7 @@ component Once inherits Veil {
     in property <string> value;
     in property <string> close;
     callback closed();
-    DialogFrame {
+    Sheet {
         content-width: min(460px, root.width - 32px);
         DialogHeader { title: root.title; subtitle: root.body; }
         TextInput {
@@ -166,8 +167,8 @@ component Once inherits Veil {
             accessible-label: root.title;
         }
         DialogFooter {
-            PillButton { text: Lang.t("Sao chép", "Copy"); clicked => { State.copy-text(root.value); } }
-            PillButton { text: root.close; primary: true; clicked => { root.closed(); } }
+            MaterialButton { text: Lang.t("Sao chép", "Copy"); clicked => { State.copy-text(root.value); } }
+            MaterialButton { text: root.close; primary: true; clicked => { root.closed(); } }
         }
     }
 }
@@ -183,7 +184,7 @@ component PairBrowser inherits Veil {
             State.pair-browser(root.password);
         }
     }
-    DialogFrame {
+    Sheet {
         content-width: min(420px, root.width - 32px);
         DialogHeader {
             title: Lang.t("Ghép trình duyệt", "Pair a browser");
@@ -195,8 +196,54 @@ component PairBrowser inherits Veil {
             field := SecretField { label: Lang.t("Mật khẩu chính", "Master password"); text <=> root.password; accepted => { root.go-on(); } }
         }
         DialogFooter {
-            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; root.closed(); } }
-            PillButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.go-on(); } }
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; root.closed(); } }
+            MaterialButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != "" && !State.busy; clicked => { root.go-on(); } }
+        }
+    }
+}
+
+// The places of the app. It stands on the same ground as they do.
+component Menu {
+    in property <bool> wide;
+    in property <int> current;
+    callback picked(page: int);
+    VerticalLayout {
+        padding: root.wide ? Theme.sp-3 : Theme.sp-1;
+        padding-top: Theme.sp-4;
+        spacing: Theme.sp-1;
+        HorizontalLayout {
+            padding-left: root.wide ? Theme.sp-2 : 8px;
+            padding-bottom: Theme.sp-4;
+            spacing: Theme.sp-3;
+            alignment: start;
+            Mark { size: 32px; }
+            if root.wide: Text { text: "Home Vault"; vertical-alignment: center; font-size: Theme.fs-title; font-weight: 600; color: Material.ink; }
+        }
+        SidebarItem {
+            text: Lang.t("Mật khẩu", "Passwords");
+            icon: Fluent.key;
+            selected-icon: Fluent.key-filled;
+            compact: !root.wide;
+            selected: root.current == 0;
+            clicked => { root.picked(0); }
+        }
+        SidebarItem {
+            text: State.waiting.length > 0 ? "Agent (" + State.waiting.length + ")" : "Agent";
+            icon: Fluent.apps;
+            selected-icon: Fluent.apps-filled;
+            dot: State.waiting.length > 0 ? Theme.warning : transparent;
+            compact: !root.wide;
+            selected: root.current == 1;
+            clicked => { root.picked(1); }
+        }
+        Rectangle { vertical-stretch: 1; }
+        SidebarItem {
+            text: Lang.t("Cài đặt", "Settings");
+            icon: Fluent.settings;
+            selected-icon: Fluent.settings-filled;
+            compact: !root.wide;
+            selected: root.current == 2;
+            clicked => { root.picked(2); }
         }
     }
 }
@@ -212,7 +259,7 @@ component Passkey inherits Veil {
             State.use-passkey(root.chosen, root.password);
         }
     }
-    DialogFrame {
+    Sheet {
         content-width: min(420px, root.width - 32px);
         DialogHeader {
             title: State.passkey-new ? Lang.t("Tạo passkey cho " + State.passkey-site, "Create a passkey for " + State.passkey-site)
@@ -230,16 +277,16 @@ component Passkey inherits Veil {
                 init => { self.focus-input(); }
             }
         }
-        if !State.passkey-password: GroupBox {
+        if !State.passkey-password: Card {
             for one in State.passkey-choices: Row {
                 title: one.name;
                 subtitle: one.about;
-                PillButton { text: Lang.t("Dùng", "Use"); enabled: !State.busy; clicked => { root.chosen = one.id; root.go-on(); } }
+                MaterialButton { text: Lang.t("Dùng", "Use"); enabled: !State.busy; clicked => { root.chosen = one.id; root.go-on(); } }
             }
         }
         DialogFooter {
-            PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.refuse-passkey(); } }
-            if State.passkey-password: PillButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != ""; loading: State.busy; clicked => { root.go-on(); } }
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.refuse-passkey(); } }
+            if State.passkey-password: MaterialButton { text: Lang.t("Tiếp tục", "Continue"); primary: true; enabled: root.password != "" && !State.busy; clicked => { root.go-on(); } }
         }
     }
 }
@@ -254,44 +301,44 @@ component Settings {
     Page {
         title: Lang.t("Cài đặt", "Settings");
         entrance: false;
-        GroupBox {
+        Card {
             title: Lang.t("Tài khoản", "Account");
             Row {
                 title: State.account;
                 subtitle: State.here ? Lang.t("Kho nằm trên máy này", "The vault is on this computer") : State.server;
-                PillButton { text: Lang.t("Đăng xuất", "Log out"); clicked => { State.logout(); } }
+                MaterialButton { text: Lang.t("Đăng xuất", "Log out"); clicked => { State.logout(); } }
             }
-            if State.here: RowSeparator { }
+            if State.here: Rule { }
             if State.here: Row {
                 title: Lang.t("Sao lưu", "Backup");
                 subtitle: Lang.t("Lưu cả kho vào một tệp, chỉ mở được bằng mật khẩu chính. Hãy cất tệp ở nơi khác.", "Saves the whole vault to one file that opens only with your master password. Keep it somewhere else.");
-                PillButton { text: Lang.t("Lưu vào tệp", "Save to a file"); clicked => { State.backup(); } }
+                MaterialButton { text: Lang.t("Lưu vào tệp", "Save to a file"); clicked => { State.backup(); } }
             }
         }
-        if State.here && State.clouds.length > 0: GroupBox {
+        if State.here && State.clouds.length > 0: Card {
             title: Lang.t("Đồng bộ giữa các máy", "Sync between computers");
             for cloud[at] in State.clouds: VerticalLayout {
-                if at > 0: RowSeparator { }
+                if at > 0: Rule { }
                 Row {
                     title: cloud.title;
                     subtitle: Lang.t(cloud.about.vi, cloud.about.en);
-                    if cloud.linked && !cloud.ended: PillButton { text: Lang.t("Đồng bộ ngay", "Sync now"); clicked => { State.sync-now(); } }
-                    if !cloud.linked || cloud.ended: PillButton {
+                    if cloud.linked && !cloud.ended: MaterialButton { text: Lang.t("Đồng bộ ngay", "Sync now"); clicked => { State.sync-now(); } }
+                    if !cloud.linked || cloud.ended: MaterialButton {
                         text: cloud.ended ? Lang.t("Kết nối lại", "Connect again") : Lang.t("Kết nối", "Connect");
                         accessible-label: self.text + " " + cloud.title;
                         enabled: !State.signing-in;
                         clicked => { State.connect-cloud(cloud.id); }
                     }
-                    if cloud.linked: PillButton { text: Lang.t("Ngắt", "Disconnect"); clicked => { State.disconnect-cloud(); } }
+                    if cloud.linked: MaterialButton { text: Lang.t("Ngắt", "Disconnect"); clicked => { State.disconnect-cloud(); } }
                 }
             }
-            if State.signing-in: RowSeparator { }
+            if State.signing-in: Rule { }
             if State.signing-in: Row {
                 title: Lang.t("Tiếp tục trong trình duyệt", "Go on in your browser");
-                PillButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.leave-cloud(); } }
+                MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.leave-cloud(); } }
             }
         }
-        GroupBox {
+        Card {
             title: Lang.t("Bảo mật", "Security");
             Row {
                 title: Lang.t("Tự khóa khi không dùng", "Lock when not used");
@@ -309,57 +356,57 @@ component Settings {
                 }
             }
             if State.can-hello: VerticalLayout {
-                RowSeparator { }
+                Rule { }
                 Row {
                     title: "Windows Hello";
                     subtitle: Lang.t("Mở kho và duyệt agent bằng vân tay, khuôn mặt hoặc PIN.", "Unlock and answer agents with a finger, a face or the PIN.");
-                    PillButton { text: State.hello ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on"); clicked => { State.set-hello(!State.hello); } }
+                    MaterialButton { text: State.hello ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on"); clicked => { State.set-hello(!State.hello); } }
                 }
             }
             if State.needs-pin: VerticalLayout {
-                RowSeparator { }
+                Rule { }
                 Row {
                     title: "Windows Hello";
                     subtitle: Lang.t("Máy này chưa có mã PIN. Tạo mã PIN để mở kho bằng Windows Hello và dùng passkey.", "This computer has no PIN yet. Make one to unlock with Windows Hello and to use passkeys.");
-                    PillButton { text: Lang.t("Tạo mã PIN", "Make a PIN"); clicked => { State.pin-settings(); } }
+                    MaterialButton { text: Lang.t("Tạo mã PIN", "Make a PIN"); clicked => { State.pin-settings(); } }
                 }
             }
             if State.offered != Offered.cannot: VerticalLayout {
-                RowSeparator { }
+                Rule { }
                 Row {
                     title: Lang.t("Passkey của Windows", "Passkeys of Windows");
                     subtitle: State.needs-pin && State.offered != Offered.yes ? Lang.t("Cần có mã PIN Windows Hello trước.", "Needs a Windows Hello PIN first.")
                         : State.offered == Offered.waiting ? Lang.t("Còn một bước: cho phép Home Vault trong Cài đặt của Windows.", "One step left: allow Home Vault in the settings of Windows.")
                         : Lang.t("Mọi app và trình duyệt trên máy lưu và dùng passkey trong kho này.", "Every app and browser here keeps and uses passkeys in this vault.");
-                    if State.offered == Offered.waiting && !State.needs-pin: PillButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
-                    PillButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); enabled: !State.needs-pin || State.offered != Offered.no; clicked => { State.offer-passkeys(State.offered == Offered.no); } }
+                    if State.offered == Offered.waiting && !State.needs-pin: MaterialButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
+                    MaterialButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); enabled: !State.needs-pin || State.offered != Offered.no; clicked => { State.offer-passkeys(State.offered == Offered.no); } }
                 }
             }
-            RowSeparator { }
+            Rule { }
             Row {
                 title: Lang.t("Khóa ngay", "Lock now");
                 subtitle: "Ctrl+L";
-                PillButton { text: Lang.t("Khóa", "Lock"); clicked => { State.lock(); } }
+                MaterialButton { text: Lang.t("Khóa", "Lock"); clicked => { State.lock(); } }
             }
         }
-        GroupBox {
+        Card {
             title: Lang.t("Trình duyệt", "Browsers");
             for browser in State.browsers: VerticalLayout {
                 Row {
                     title: browser.name;
                     subtitle: Lang.t("Đã ghép", "Paired");
-                    PillButton { text: Lang.t("Bỏ ghép", "Forget"); clicked => { State.forget-browser(browser.id); } }
+                    MaterialButton { text: Lang.t("Bỏ ghép", "Forget"); clicked => { State.forget-browser(browser.id); } }
                 }
-                RowSeparator { }
+                Rule { }
             }
             Row {
                 title: Lang.t("Extension Home Vault", "Home Vault extension");
                 subtitle: State.here ? Lang.t("Extension hỏi app khi cần điền. App phải đang mở.", "It asks this app when it fills something in. The app has to be running.")
                     : Lang.t("Extension cũng có thể đăng nhập thẳng vào server mà không cần app.", "It can also log in to your server by itself, without this app.");
-                PillButton { text: Lang.t("Ghép trình duyệt", "Pair a browser"); clicked => { root.pair(); } }
+                MaterialButton { text: Lang.t("Ghép trình duyệt", "Pair a browser"); clicked => { root.pair(); } }
             }
         }
-        AppearanceGroup { }
+        Look { }
         // Asked for by the licence of Slint.
         HorizontalLayout {
             alignment: center;
@@ -382,8 +429,12 @@ export component AppWindow inherits Window {
     // Scroll bars come from Slint, not from the kit.
     property <bool> dark: Theme.dark;
     changed dark => { self.colours(); }
-    init => { self.colours(); }
+    init => { self.colours(); self.tint(); }
     function colours() { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
+    // What the kit draws takes the colour of the material too.
+    property <int> material: Material.kind;
+    changed material => { self.tint(); }
+    function tint() { Theme.accent = [#1650b8, #0a58d8, #b23a22, #15161a][clamp(Material.kind, 0, 3)]; }
     property <bool> deleting;
     property <bool> adding-agent;
     // The agent to remove, and its app when it is connected.
@@ -393,6 +444,8 @@ export component AppWindow inherits Window {
     property <bool> pairing;
     property <bool> has-code: State.pairing != "";
     changed has-code => { root.pairing = false; }
+    property <bool> wide: root.width >= Breakpoints.large;
+    property <length> menu-width: root.wide ? 208px : 56px;
     property <bool> open: State.stage == Stage.open;
     // Nothing that was open may still be there after the vault was locked.
     changed open => { root.deleting = false; root.adding-agent = false; root.leaving = { id: "", name: "", items: "" }; root.pairing = false; State.form-open = false; }
@@ -407,17 +460,26 @@ export component AppWindow inherits Window {
             reject
         }
         if !root.open: Welcome { }
-        if root.open: NavigationView {
-            brand: "Home Vault";
-            logo: @image-url("logo.svg");
-            title: root.page == 0 ? Lang.t("Mật khẩu", "Passwords") : root.page == 1 ? "Agent" : Lang.t("Cài đặt", "Settings");
-            selected <=> root.page;
-            item-selected => { State.error = ""; State.touch(); }
-            items: [
-                { text: Lang.t("Mật khẩu", "Passwords"), icon: Fluent.key, selected-icon: Fluent.key-filled },
-                { text: State.waiting.length > 0 ? "Agent (" + State.waiting.length + ")" : "Agent", icon: Fluent.apps, selected-icon: Fluent.apps-filled, dot: State.waiting.length > 0 ? Theme.warning : transparent },
-            ];
-            footer-items: [{ text: Lang.t("Cài đặt", "Settings"), icon: Fluent.settings, selected-icon: Fluent.settings-filled }];
+        if root.open: MaterialGround { x: 0; y: 0; width: root.width; height: root.height; }
+        if root.open: Menu {
+            x: 0;
+            y: 0;
+            width: root.menu-width;
+            height: root.height;
+            wide: root.wide;
+            current: root.page;
+            picked(page) => {
+                root.page = page;
+                State.error = "";
+                State.touch();
+            }
+        }
+        if root.open: Rectangle {
+            x: root.menu-width;
+            y: 0;
+            width: root.width - self.x;
+            height: root.height;
+            Rectangle { x: 0; width: 1px; background: Material.ink.with-alpha(0.1); }
             if root.page == 0: Items { ask-delete => { root.deleting = true; } }
             if root.page == 1: Agents {
                 add => { root.adding-agent = true; }

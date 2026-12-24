@@ -190,6 +190,11 @@ impl App {
         let sent = Rc::new(RefCell::new(vec![Cmd::Start]));
         let queue = sent.clone();
         show::connect(&ui, move |cmd| queue.borrow_mut().push(cmd));
+        // For the pictures, in the order of the app's settings.
+        if let Ok(material) = std::env::var("HOME_VAULT_MATERIAL") {
+            std::fs::write(home.path("material"), material).unwrap();
+        }
+        show::choose_material(&ui, home.path("material"));
         ui.show().unwrap();
         let computer: Rc<Fake> = Rc::default();
         computer.apps.replace(folder.join("apps"));
@@ -326,6 +331,9 @@ impl App {
         self.state().set_toast_shown(false);
         let mut sizes = vec![(name.to_owned(), 1100, 700)];
         sizes.push((format!("{name}-narrow"), 560, 640));
+        if name.ends_with("settings") {
+            sizes.push((format!("{name}-whole"), 1100, 1080));
+        }
         for (name, width, height) in sizes {
             for variant in cino_ui::render::VARIANTS {
                 self.ui.global::<Theme>().set_dark(variant.dark);
@@ -911,7 +919,7 @@ fn without_a_pin_the_app_says_what_is_missing() {
     app.click("Create vault");
     app.click("I wrote it down");
     app.click("Settings");
-    app.shot("no-pin");
+    app.shot("pin-settings");
     app.button("Make a PIN");
     assert!(!app.state().get_can_hello());
     // Made in the settings of Windows, while the app is open.
@@ -920,6 +928,14 @@ fn without_a_pin_the_app_says_what_is_missing() {
     app.settle();
     assert!(app.all("Make a PIN").is_empty());
     assert!(app.state().get_can_hello());
+
+    // It is further down than the window shows.
+    let window = app.ui.window();
+    cino_ui::render::render(window, 1100, 1080, 1.0, Duration::ZERO).unwrap();
+    app.click("Paper");
+    assert_eq!(app.ui.global::<Material>().get_kind(), 2);
+    let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
+    assert_eq!(kept, "2");
 }
 
 /// Lets the app go on until the other thread is done.
