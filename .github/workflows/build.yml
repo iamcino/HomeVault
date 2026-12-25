@@ -1,11 +1,8 @@
 name: Build
 
-# Programs to try before there is a release. Find them under Actions, at the
-# bottom of a run.
+# Programs to try before there is a release: press "Run workflow" under Actions,
+# and find them at the bottom of that run.
 on:
-  push:
-    branches: [main]
-    paths: ["crates/**", "extension/**", "skills/**", "packaging/**", "Cargo.*", ".github/workflows/build.yml"]
   workflow_dispatch:
   # The release is made of the same files.
   workflow_call:

@@ -1,0 +1,67 @@
+name: Cache
+
+# Builds the libraries once for all pull requests, which cannot share what they
+# build themselves. Nothing is tested again here: that was done before the merge.
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.lock, Cargo.toml, .github/workflows/cache.yml, ".github/actions/**"]
+  schedule:
+    # GitHub throws away what nobody used for a week, and Rust gets newer. It
+    # ends at once when the cache is there.
+    - cron: "40 0 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private || vars.CI_WHEN_PRIVATE == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux }
+          - { os: windows-latest, name: windows }
+          - { os: ubuntu-latest, name: extension }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+        id: rust
+        with:
+          name: ${{ matrix.name }}
+          save: "true"
+      # The same commands as in ci.yml, so that it finds what it needs.
+      - if: matrix.name != 'extension' && steps.rust.outputs.hit != 'true'
+        run: |
+          cargo clippy --locked --all-targets
+          cargo test --locked --lib --bins --tests --no-run
+      - if: matrix.name == 'windows' && steps.rust.outputs.hit != 'true'
+        run: cargo build --locked --bin hv --bin home-vault --bin home-vault-setup --bin pack-setup
+      - if: matrix.name == 'extension' && steps.rust.outputs.hit != 'true'
+        run: |
+          cargo clippy --locked -p vault-web -p vault-web-town --target wasm32-unknown-unknown
+          python3 extension/pack.py
+          cargo build --locked -p vault-server -p vault-cli
+      # Our own crates are always built again.
+      - if: steps.rust.outputs.hit != 'true'
+        run: |
+          cargo clean --workspace
+          ${{ matrix.name == 'extension' && 'cargo clean --workspace --target wasm32-unknown-unknown' || '' }}
+      - uses: actions/cache/save@v6
+        if: steps.rust.outputs.hit != 'true'
+        with:
+          path: ${{ steps.rust.outputs.paths }}
+          key: ${{ steps.rust.outputs.key }}
