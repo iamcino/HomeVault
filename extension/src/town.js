@@ -4,7 +4,7 @@
 globalThis.homeVaultTown = ({ enter, drop }) => {
   const { text, make, icon } = globalThis.homeVault;
   const look = globalThis.homeVaultLook;
-  const KINDS = ["porcelain", "glass", "paper", "ink", "wool"];
+  const KINDS = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
   const dark = matchMedia("(prefers-color-scheme: dark)");
   /** Room around each picture for its shadow. */
   const MARGIN = 18;
@@ -229,12 +229,13 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
         piece(`hill ${number}`, [0, 2, 5][number], box, "hill", large, number, wide);
       });
       piece("disc", 1, [plan.width * 0.74 - 18, -6, 108, 108], "disc", sharp(1));
-      const noel = look.chosen() === "wool" && state.items.length > 0;
-      if (noel) piece("decor", 1, [plan.width * 0.43 - 83, -18, 166, 226], "decor", sharp(1), 1);
+      // Christmas or Tết.
+      const feast = ["wool", "lacquer"].includes(look.chosen()) && state.items.length > 0;
+      if (feast) piece("decor", 1, [plan.width * 0.43 - 83, -18, 166, 226], "decor", sharp(1), 1);
       plan.trees.forEach(({ kind, x, y, size, row }, number) => {
         const layer = [2, 2, 5, 8][row];
         piece(`tree ${number}`, layer, [x - 40 * size, y - 78 * size, 80 * size, 96 * size], "tree", sharp(1.15), kind);
-        if (!noel || row !== 3 || number % 2 === 0) return;
+        if (!feast || row !== 3 || number % 2 === 0) return;
         const man = number % 4 === 1;
         const [w, h, big] = man ? [80, 96, 1.05] : [90, 76, 0.8];
         piece(`gift ${number}`, 8, [x + 26 - MARGIN * big, y + 4 - (h - MARGIN) * big, w * big, h * big], "decor", sharp(1), man ? 2 : 3);

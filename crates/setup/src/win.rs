@@ -109,17 +109,17 @@ fn material_path() -> Option<PathBuf> {
     Some(home.join("material"))
 }
 
-pub fn material(season: bool) -> (i32, i32) {
+pub fn material(season: i32) -> (i32, i32) {
     let text = material_path().and_then(|path| fs::read_to_string(path).ok());
     package::read_material(&text.unwrap_or_default(), season)
 }
 
-/// Is it the time of the Christmas theme?
-pub fn is_season() -> bool {
+/// The number of the theme that is only offered now, or 0.
+pub fn season() -> i32 {
     // SAFETY: it only returns numbers.
     let now = unsafe { GetLocalTime() };
     let season = cino_ui::season::on(now.wYear.into(), now.wMonth.into(), now.wDay.into());
-    season == Some(cino_ui::material::Kind::Christmas)
+    season.map_or(0, |kind| kind as i32)
 }
 
 pub fn install(choices: Choices, mut progress: impl FnMut(f32)) -> Result<(), Failure> {

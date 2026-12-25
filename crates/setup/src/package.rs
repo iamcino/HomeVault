@@ -211,31 +211,30 @@ pub fn with_folder(list: &str, folder: &str, wanted: bool) -> Option<String> {
 
 /// What the app reads at its start: a season also names what comes after it.
 pub fn material_file(chosen: i32, before: i32) -> String {
+    let before = before.clamp(0, SEASONS - 1);
     match chosen {
-        SEASON => format!("{SEASON} {}", before.clamp(0, SEASON - 1)),
-        _ => chosen.clamp(0, SEASON - 1).to_string(),
+        SEASONS.. => format!("{chosen} {before}"),
+        _ => chosen.max(0).to_string(),
     }
 }
 
-/// The number of the Christmas theme.
-pub const SEASON: i32 = 4;
+/// The themes from this number on belong to a season.
+const SEASONS: i32 = 4;
 
-/// The material in use, and the one from before the season.
-pub fn read_material(text: &str, season: bool) -> (i32, i32) {
+/// The material in use, and the one from before the season. `season` is the
+/// number of the theme that is offered now, or 0.
+pub fn read_material(text: &str, season: i32) -> (i32, i32) {
     let mut numbers = text.split_whitespace().map_while(|one| one.parse().ok());
     let chosen = numbers.next().unwrap_or(0);
-    let before = if chosen == SEASON {
-        numbers.next().unwrap_or(0)
-    } else {
-        chosen
+    let before = match chosen {
+        SEASONS.. => numbers.next().unwrap_or(0),
+        _ => chosen,
     };
-    let before = before.clamp(0, SEASON - 1);
-    let shown = if season && chosen == SEASON {
-        SEASON
-    } else {
-        before
-    };
-    (shown, before)
+    let before = before.clamp(0, SEASONS - 1);
+    match chosen {
+        SEASONS.. if chosen == season => (chosen, before),
+        _ => (before, before),
+    }
 }
 
 #[cfg(test)]
@@ -344,8 +343,11 @@ mod tests {
     fn a_season_remembers_the_material_before() {
         assert_eq!(material_file(4, 2), "4 2");
         assert_eq!(material_file(3, 2), "3");
-        assert_eq!(read_material("4 2", true), (4, 2));
-        assert_eq!(read_material("4 2", false), (2, 2));
-        assert_eq!(read_material("", true), (0, 0));
+        assert_eq!(material_file(5, 1), "5 1");
+        assert_eq!(read_material("4 2", 4), (4, 2));
+        assert_eq!(read_material("4 2", 0), (2, 2));
+        assert_eq!(read_material("4 2", 5), (2, 2));
+        assert_eq!(read_material("5 1", 5), (5, 1));
+        assert_eq!(read_material("", 4), (0, 0));
     }
 }

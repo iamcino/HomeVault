@@ -1,7 +1,7 @@
 import { Theme, Lang, LinkText, NoticeStrip, NoticeKind, Material, MaterialGround, MaterialButton } from "@cino-ui";
 import { State, Stage, LoginWay } from "state.slint";
 import { Field, SecretField, Labelled, Mark } from "parts.slint";
-import { Lights, Yard } from "noel.slint";
+import { Lights, Yard } from "season.slint";
 
 enum Way { choose, here, server }
 
@@ -119,7 +119,7 @@ export component Welcome {
     property <length> free: root.height - form.preferred-height - 3 * Theme.sp-6;
     property <length> room: root.free < 72px ? 0px : min(220px, root.free * 0.7);
     MaterialGround { x: 0; y: 0; width: root.width; height: root.height; foot: root.room; }
-    if Material.kind == 4 && Material.drawn: Rectangle {
+    if Material.kind >= 4 && Material.drawn: Rectangle {
         near := TouchArea { height: 48px; y: 0px; }
         Lights { y: 0px; width: 100%; height: 48px; pointer: near.has-hover ? near.mouse-x : -1000px; }
         if root.room > 90px && root.width > 760px: Yard {

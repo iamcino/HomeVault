@@ -667,6 +667,9 @@
   "material_wool": {
     "message": "Noel"
   },
+  "material_lacquer": {
+    "message": "Tết"
+  },
   "typeToFind": {
     "message": "Gõ để tìm, Enter để sao chép"
   },

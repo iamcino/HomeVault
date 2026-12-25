@@ -63,11 +63,8 @@ fn main() -> Result<()> {
     BACKGROUND.fetch_or(hidden, Ordering::Relaxed);
     let ui = AppWindow::new()?;
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
-    show::choose_material(
-        &ui,
-        home.path("material"),
-        show::is_season(SystemTime::now()),
-    );
+    let season = show::season(SystemTime::now());
+    show::choose_material(&ui, home.path("material"), season);
 
     let ticking = Arc::new(AtomicBool::new(false));
     let window = ui.as_weak();

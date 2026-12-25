@@ -8,7 +8,7 @@ import { State, Town, HouseRow, TreeRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
 import { Glyph, Hint } from "touch.slint";
 import { Word, LogoTile, Paints } from "words.slint";
-import { Lights, Sky } from "noel.slint";
+import { Lights, Sky } from "season.slint";
 
 // An agent carries a light, so that one sees where it is.
 export component Lantern {
@@ -219,7 +219,8 @@ export component Street inherits Rectangle {
 
     // Until then a card in the middle asks for the first house.
     property <bool> lived-in: Town.far.length + Town.middle.length + Town.front.length > 0;
-    property <bool> noel: Material.kind == 4 && Material.drawn;
+    // Christmas or Tết.
+    property <bool> feast: Material.kind >= 4 && Material.drawn;
     pull := TouchArea {
         enabled: !root.near && root.room > 0px;
         property <length> start;
@@ -233,7 +234,7 @@ export component Street inherits Rectangle {
     world := Rectangle {
         opacity: root.inside ? 0.06 : 1;
         animate opacity { duration: Motion.reduced ? 0ms : 350ms; }
-        if root.noel: Sky {
+        if root.feast: Sky {
             x: 0px;
             y: 0px;
             width: root.width;
@@ -256,14 +257,14 @@ export component Street inherits Rectangle {
                 animate opacity { duration: Motion.base; }
                 source: Town.disc(Material.kind, Theme.dark, root.quality(1));
             }
-            if root.noel && root.lived-in: Image {
+            if root.feast && root.lived-in: Image {
                 x: root.left + (Town.width * 0.43 - 83px) * root.scale;
                 y: root.top - 18px * root.scale;
                 width: 166px * root.scale;
                 height: 226px * root.scale;
                 opacity: Town.focused ? 0 : 1;
                 animate opacity { duration: Motion.base; }
-                source: Town.decor(Theme.dark, 1, root.quality(1));
+                source: Town.decor(Material.kind, Theme.dark, 1, root.quality(1));
             }
             Hill { number: 1; wide: root.hills; scale: root.scale; left: root.left; top: root.top; town: Town.width; }
             for tree in Town.trees-far: Grown { tree: tree; scale: root.scale; quality: root.quality(1); left: root.left; top: root.top; }
@@ -302,7 +303,7 @@ export component Street inherits Rectangle {
         }
         if Material.drawn: Rectangle {
             // Something for whoever comes home.
-            for tree[at] in root.noel ? Town.trees-front : []: Image {
+            for tree[at] in root.feast ? Town.trees-front : []: Image {
                 property <bool> man: mod(at, 4) == 1;
                 visible: mod(at, 2) == 1;
                 property <length> wide: self.man ? 80px : 90px;
@@ -312,7 +313,7 @@ export component Street inherits Rectangle {
                 y: root.top + (tree.y + 4px) * root.scale - (self.high - 18px) * self.size;
                 width: self.wide * self.size;
                 height: self.high * self.size;
-                source: Town.decor(Theme.dark, self.man ? 2 : 3, root.quality(1));
+                source: Town.decor(Material.kind, Theme.dark, self.man ? 2 : 3, root.quality(1));
             }
             for tree in Town.trees-front: Grown { tree: tree; scale: root.scale; quality: root.quality(1.15); left: root.left; top: root.top; }
         }
@@ -361,7 +362,7 @@ export component Street inherits Rectangle {
         }
     }
     // Not over a street that is looked at, or a word from an agent.
-    if root.noel && root.lived-in && !root.near && State.waiting.length == 0: Rectangle {
+    if root.feast && root.lived-in && !root.near && State.waiting.length == 0: Rectangle {
         x: root.inset;
         y: 0px;
         width: root.free;

@@ -3,6 +3,7 @@ use crate::{
     material::{Kind, Picture, Piece},
     noel,
     pen::Pen,
+    tet,
 };
 
 /// The width and height of a house that is cut open, with [`ROOM`] at its
@@ -65,6 +66,11 @@ pub fn section(kind: Kind, dark: bool, style: u8, any: u32, scale: f32) -> Pictu
             .collect();
         noel::lights(&mut out, dark, scale, 3.8, &bulbs);
     }
+    if kind == Kind::Lacquer {
+        for x in [ROOM + 17.0, ROOM + WALLS - 17.0] {
+            tet::lantern(&mut out, dark, scale, (x, SECTION_ROOF + 6.0), 9.0);
+        }
+    }
     out
 }
 
@@ -94,6 +100,9 @@ pub fn door(kind: Kind, dark: bool, scale: f32) -> Picture {
     .paint();
     if kind == Kind::Wool {
         noel::wreath(&mut out, dark, scale, (34.0, 74.0), 14.0);
+    }
+    if kind == Kind::Lacquer {
+        tet::wish(&mut out, dark, scale, (40.0, 70.0), 18.0);
     }
     out
 }

@@ -20,6 +20,7 @@ fn main() {
             save(format!("{one:?}-{shade}"), one.paint(dark, 2.0));
         }
         save(format!("Snow-{shade}"), snow(dark, (640.0, 420.0), 1.0));
+        save(format!("Petals-{shade}"), petals(dark, (640.0, 420.0), 1.0));
     }
     for kind in Kind::ALL {
         for dark in [false, true] {
@@ -42,7 +43,9 @@ fn main() {
             }
             save(name("section"), section(kind, dark, 3, 5, 2.0));
             save(name("door"), door(kind, dark, 2.0));
-            save(name("tree"), tree(kind, dark, 1, 2.0));
+            for which in 0..TREES {
+                save(name(&format!("tree{which}")), tree(kind, dark, which, 2.0));
+            }
             save(name("disc"), disc(kind, dark, 2.0));
             let started = std::time::Instant::now();
             for at in 0..HILLS.len() {

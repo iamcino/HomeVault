@@ -1432,7 +1432,7 @@ impl Desk {
         let answer = match (question.asked, &mut self.open) {
             // The extension wears what the app wears.
             (Asked::State, _) => {
-                let season = show::is_season(SystemTime::now());
+                let season = show::season(SystemTime::now());
                 let (material, _) = show::kept_material(&self.home.path("material"), season);
                 json!({ "state": state, "material": material })
             }

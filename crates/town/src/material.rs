@@ -1,4 +1,4 @@
-//! Fills any shape with one of the five materials. The distance to the edge
+//! Fills any shape with one of the materials. The distance to the edge
 //! gives the height, and the height gives the light: one light for everything,
 //! from the upper left.
 
@@ -15,15 +15,18 @@ pub enum Kind {
     Ink,
     /// Christmas.
     Wool,
+    /// Tết.
+    Lacquer,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Porcelain,
         Kind::Glass,
         Kind::Paper,
         Kind::Ink,
         Kind::Wool,
+        Kind::Lacquer,
     ];
 
     /// As Cino UI counts them.
@@ -32,8 +35,8 @@ impl Kind {
         Self::ALL.get(at).copied().unwrap_or(Kind::Porcelain)
     }
 
-    /// One of five, in the order of [`Kind::ALL`].
-    pub(crate) fn of<T: Copy>(self, all: [T; 5]) -> T {
+    /// One of them, in the order of [`Kind::ALL`].
+    pub(crate) fn of<T: Copy>(self, all: [T; 6]) -> T {
         all[self as usize]
     }
 }
@@ -50,6 +53,11 @@ pub const fn rgb(hex: u32) -> Rgb {
 
 const WHITE: Rgb = rgb(0xffffff);
 const BLACK: Rgb = rgb(0);
+
+/// Lacquer that is one of these is leaf of gold, crushed eggshell or cinnabar.
+pub(crate) const LEAF: u32 = 0xdda63c;
+pub(crate) const EGG: u32 = 0xf3e8d2;
+pub(crate) const CINNABAR: u32 = 0xb0251a;
 
 /// A picture whose colours are multiplied by how much they cover.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -379,6 +387,33 @@ impl<'a> Piece<'a> {
                 c = mix(c, WHITE, (lit - 0.605).max(0.0) * 0.35);
                 k *= (far / 1.1 + hash(spot.pixel.0, spot.pixel.1) * 0.7).min(1.0);
             }
+            Kind::Lacquer => {
+                // A hill is brushed with a wide brush, and evenly.
+                c = match self.across && self.round > 9.0 {
+                    true => mix(c, coat(c, u / 9.0, v / 9.0, seed), 0.4),
+                    false => coat(c, u, v, seed),
+                };
+                c = mix(c, look.mark, painted * 0.95);
+                // Ground flat, so only the edge shows how the coats lie on
+                // each other: black, cinnabar, gold.
+                let thin = (self.round / 6.0).clamp(0.45, 1.3);
+                for (at, ring, part) in [
+                    (0.5, pick(0x3d150b, 0x050302), 0.7),
+                    (1.4, rgb(0xa8210f), 0.55),
+                    (2.3, rgb(0xe6ad4f), 0.75),
+                ] {
+                    let near = 1.0 - ((far / thin - at).abs() - 0.2).max(0.0) / 0.5;
+                    c = mix(c, ring, near.clamp(0.0, 1.0) * part);
+                }
+                // One sharp line of light in the clear coat on top.
+                let near = (1.0 - (far / thin - 3.8).abs()).clamp(0.0, 1.0);
+                let towards = (nx * -0.57 + ny * -0.82).max(0.0) * 1.4;
+                c = mix(
+                    c,
+                    WHITE,
+                    near * towards.min(1.0) * if dark { 0.35 } else { 0.6 },
+                );
+            }
         }
         (c, k)
     }
@@ -406,13 +441,14 @@ impl<'a> Piece<'a> {
             }
         };
         match self.kind {
-            Kind::Porcelain | Kind::Wool | Kind::Glass => {
+            Kind::Porcelain | Kind::Wool | Kind::Glass | Kind::Lacquer => {
                 let (colour, part) = match (self.kind, dark, on) {
                     (Kind::Porcelain, true, _) => (BLACK, 0.6),
                     (Kind::Porcelain, false, _) => (rgb(0x1e3e82), 0.34),
                     (Kind::Glass, false, true) => (rgb(0x1e5adc), 0.4),
                     (Kind::Glass, false, false) => (rgb(0x3c5aaa), 0.3),
                     (Kind::Wool, false, _) => (rgb(0x14302a), 0.34),
+                    (Kind::Lacquer, false, _) => (rgb(0x3b1a0d), 0.34),
                     _ => (BLACK, 0.5),
                 };
                 lay(colour, part, 7.0, 2.0, 5.0);
@@ -472,6 +508,7 @@ impl Look {
                 [0xbb3f26, 0xf0a05c],
                 [0x0f1013, 0xf6f6f8],
                 [0xb9271e, 0xc23027],
+                [CINNABAR, LEAF],
             ]),
             false => kind.of([
                 [0xfbfdff, 0x26304f],
@@ -479,10 +516,11 @@ impl Look {
                 [0xfbf3e2, 0x4a2614],
                 [0x2a2b30, 0xd6d7dc],
                 [0xf7f4ea, 0x28493f],
+                [EGG, 0x5b2a17],
             ]),
         };
         let tint = piece.tint.filter(|_| !on);
-        let on_light = piece.dark && matches!(kind, Kind::Glass | Kind::Paper | Kind::Ink);
+        let on_light = piece.dark && { !matches!(kind, Kind::Porcelain | Kind::Wool) };
         let mark = match on {
             true if on_light => rgb(0x1c1008),
             true => WHITE,
@@ -492,6 +530,7 @@ impl Look {
                 [0x8f2f1c, 0xffc48c],
                 [0xffffff, 0x000000],
                 [0xae241b, 0xffb0a2],
+                [0x8f1f12, 0xa9481f],
             ])[at]),
         };
         Self {
@@ -499,6 +538,38 @@ impl Look {
             mark: piece.mark.unwrap_or(mark),
         }
     }
+}
+
+/// One coat of lacquer: gold is laid on in square leaves, eggshell is crushed
+/// into it, and any other colour is deeper where the coat is thick.
+fn coat(c: Rgb, u: f32, v: f32, seed: f32) -> Rgb {
+    let (x, y) = (u + seed * 3.1, v + seed * 1.7);
+    if c == rgb(LEAF) {
+        let (a, b) = (x / 13.0, y / 13.0);
+        let tone = 0.95 + 0.1 * hash(a.floor() as i32, b.floor() as i32);
+        let seam = 1.0 - ((a - a.floor()).min(b - b.floor()) / 0.07).min(1.0);
+        return mix(c.map(|one| one * tone), rgb(0xffe9a8), seam * 0.6);
+    }
+    if c == rgb(EGG) {
+        let (x, y) = (x / 5.0, y / 5.0);
+        let (i, j) = (x.floor() as i32, y.floor() as i32);
+        let (mut near, mut next) = (9.0f32, 9.0f32);
+        for b in j - 1..=j + 1 {
+            for a in i - 1..=i + 1 {
+                let dx = a as f32 + 0.1 + 0.8 * hash(a, b * 3 + 1) - x;
+                let dy = b as f32 + 0.1 + 0.8 * hash(a * 3 + 2, b) - y;
+                let far = dx.hypot(dy);
+                match far < near {
+                    true => (near, next) = (far, near),
+                    false => next = next.min(far),
+                }
+            }
+        }
+        let crack = 1.0 - ((next - near) / 0.14).min(1.0);
+        return mix(c, rgb(0xa58a66), crack * 0.4);
+    }
+    let thick = noise(x / 11.0, y / 11.0) * 0.65 + noise(x / 4.0, y / 4.0) * 0.35;
+    c.map(|one| one * (0.86 + 0.28 * thick))
 }
 
 fn mix(a: Rgb, b: Rgb, part: f32) -> Rgb {

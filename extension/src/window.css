@@ -31,6 +31,11 @@
   --well: #d3e0da; --well-edge: rgb(20 48 42 / .45); --well-in: inset 0 1px 4px rgb(20 48 42 / .3);
   --r-card: 14px; --r-key: 11px; --r-small: 9px; --on: .28s; --off: .24s; --sink: 1.6px; --lift: -.5px;
 }
+[data-material="lacquer"] {
+  --fill: #a5190f; --on-fill: #fff1d8; --ink: #2b0f08; --ink2: #6a4130; --words: #9a1a0e; --line: rgb(106 40 20 / .18);
+  --well: #eadfcc; --well-edge: rgb(140 50 24 / .5); --well-in: inset 0 1px 3px rgb(59 26 13 / .3);
+  --r-card: 8px; --r-key: 7px; --r-small: 6px; --on: .42s; --off: .24s; --sink: 0px;
+}
 @media (prefers-color-scheme: dark) {
   :root {
     --fill: #2f62c4; --ink: #eff3fa; --ink2: #a9b4c6; --words: #86b2ff; --danger: #ff9484; --line: rgb(134 178 255 / .15);
@@ -40,6 +45,7 @@
   [data-material="paper"] { --fill: #f09a55; --on-fill: #2a1003; --ink: #f6ead6; --ink2: #c4b097; --words: #ffb878; --line: rgb(255 184 120 / .16); --well: #1a120b; --well-edge: rgb(255 184 120 / .35); }
   [data-material="ink"] { --fill: #eeeff2; --on-fill: #0c0d10; --ink: #f0f0f2; --ink2: #a9a9b0; --words: #f0f0f2; --line: rgb(240 240 242 / .28); --well: transparent; --well-edge: rgb(240 240 242 / .5); --well-in: none; }
   [data-material="wool"] { --fill: #b8281f; --ink: #f6f3ea; --ink2: #b7ccc3; --words: #ffa294; --line: rgb(246 243 234 / .14); --well: #0c1b16; --well-edge: rgb(246 243 234 / .32); }
+  [data-material="lacquer"] { --fill: #e2a745; --on-fill: #2c0d04; --ink: #ffeccb; --ink2: #d9b78d; --words: #f2bd62; --line: rgb(242 189 98 / .16); --well: #0a0504; --well-edge: rgb(242 189 98 / .34); }
 }
 /* What lies under names, and the light that an agent carries. */
 [data-material="porcelain"] { --sheet: #f4f8ff; --lamp: #ffb93d; --r-name: 7px; }
@@ -47,12 +53,14 @@
 [data-material="paper"] { --sheet: #fbf1de; --lamp: #ffb93d; --r-name: 3px; }
 [data-material="ink"] { --sheet: #fafaf9; --lamp: #ffffff; --r-name: 7px; }
 [data-material="wool"] { --sheet: #eef3f0; --lamp: #ffb93d; --r-name: 7px; }
+[data-material="lacquer"] { --sheet: #fbf4e4; --lamp: #ffb93d; --r-name: 5px; }
 @media (prefers-color-scheme: dark) {
   [data-material="porcelain"] { --sheet: #0b1226; --lamp: #ffcf70; }
   [data-material="glass"] { --sheet: #0b1226; --lamp: #ffcf70; }
   [data-material="paper"] { --sheet: #1f0f07; --lamp: #ffcf70; }
   [data-material="ink"] { --sheet: #111215; --lamp: #ffffff; }
   [data-material="wool"] { --sheet: #0f1f1a; --lamp: #ffcf70; }
+  [data-material="lacquer"] { --sheet: #1c0e0a; --lamp: #ffcf70; }
 }
 /* Which pictures. */
 [data-material="porcelain"] { --ground: url("look/porcelain-light-ground.webp"); --scene: url("look/porcelain-light-scene.webp"); --card: url("look/porcelain-light-card.webp"); --key: url("look/porcelain-light-key.webp"); --key-on: url("look/porcelain-light-key-on.webp"); --button: url("look/porcelain-light-button.webp"); --button-on: url("look/porcelain-light-button-on.webp"); --field: url("look/porcelain-light-well.webp"); }
@@ -65,6 +73,8 @@
 .tile[data-as="ink"] { --tile: url("look/ink-light-key-on.webp"); color: #ffffff; }
 [data-material="wool"] { --ground: url("look/wool-light-ground.webp"); --scene: url("look/wool-light-scene.webp"); --card: url("look/wool-light-card.webp"); --key: url("look/wool-light-key.webp"); --key-on: url("look/wool-light-key-on.webp"); --button: url("look/wool-light-button.webp"); --button-on: url("look/wool-light-button-on.webp"); --field: url("look/wool-light-well.webp"); }
 .tile[data-as="wool"] { --tile: url("look/wool-light-key-on.webp"); color: #ffffff; }
+[data-material="lacquer"] { --ground: url("look/lacquer-light-ground.webp"); --scene: url("look/lacquer-light-scene.webp"); --card: url("look/lacquer-light-card.webp"); --key: url("look/lacquer-light-key.webp"); --key-on: url("look/lacquer-light-key-on.webp"); --button: url("look/lacquer-light-button.webp"); --button-on: url("look/lacquer-light-button-on.webp"); --field: url("look/lacquer-light-well.webp"); }
+.tile[data-as="lacquer"] { --tile: url("look/lacquer-light-key-on.webp"); color: #fff1d8; }
 @media (prefers-color-scheme: dark) {
   [data-material="porcelain"] { --ground: url("look/porcelain-dark-ground.webp"); --scene: url("look/porcelain-dark-scene.webp"); --card: url("look/porcelain-dark-card.webp"); --key: url("look/porcelain-dark-key.webp"); --key-on: url("look/porcelain-dark-key-on.webp"); --button: url("look/porcelain-dark-button.webp"); --button-on: url("look/porcelain-dark-button-on.webp"); --field: url("look/porcelain-dark-well.webp"); }
   .tile[data-as="porcelain"] { --tile: url("look/porcelain-dark-key-on.webp"); color: #ffffff; }
@@ -76,6 +86,8 @@
   .tile[data-as="ink"] { --tile: url("look/ink-dark-key-on.webp"); color: #0c0d10; }
   [data-material="wool"] { --ground: url("look/wool-dark-ground.webp"); --scene: url("look/wool-dark-scene.webp"); --card: url("look/wool-dark-card.webp"); --key: url("look/wool-dark-key.webp"); --key-on: url("look/wool-dark-key-on.webp"); --button: url("look/wool-dark-button.webp"); --button-on: url("look/wool-dark-button-on.webp"); --field: url("look/wool-dark-well.webp"); }
   .tile[data-as="wool"] { --tile: url("look/wool-dark-key-on.webp"); color: #ffffff; }
+  [data-material="lacquer"] { --ground: url("look/lacquer-dark-ground.webp"); --scene: url("look/lacquer-dark-scene.webp"); --card: url("look/lacquer-dark-card.webp"); --key: url("look/lacquer-dark-key.webp"); --key-on: url("look/lacquer-dark-key-on.webp"); --button: url("look/lacquer-dark-button.webp"); --button-on: url("look/lacquer-dark-button-on.webp"); --field: url("look/lacquer-dark-well.webp"); }
+  .tile[data-as="lacquer"] { --tile: url("look/lacquer-dark-key-on.webp"); color: #2c0d04; }
 }
 
 * { box-sizing: border-box; }
@@ -96,7 +108,7 @@ svg { width: 20px; height: 20px; fill: currentColor; fill-rule: evenodd; flex: n
 svg path { transition: opacity .16s, translate .2s ease-out; }
 svg .body { opacity: .22; }
 svg .pane { opacity: .26; }
-[data-material="paper"] svg .body, [data-material="wool"] svg .body { opacity: .36; }
+[data-material="paper"] svg .body, :is([data-material="wool"], [data-material="lacquer"]) svg .body { opacity: .36; }
 :is(button, summary, .pick):hover > svg .body { opacity: .42; }
 [data-material="glass"] :is(button, summary, .pick):hover > svg .pane { translate: -1.6px -1.6px; opacity: .4; }
 
@@ -225,12 +237,17 @@ body.confirm #window { min-height: 100vh; padding: 24px; }
 /* The first page, and the vault while it is locked: the scene of the material. */
 body.setup, body.vault.alone { min-height: 100vh; display: grid; place-items: center; padding: 24px 24px max(120px, 13vw); background: var(--scene) center bottom / max(100%, 900px) auto no-repeat; }
 
-/* At Christmas there is something to see. It is a picture, not a button. */
+/* At Christmas and at Tết there is something to see. It is a picture, not a
+   button. */
 [data-material="wool"] { --foot: url("look/wool-light-foot.webp"); --yard: url("look/wool-light-yard.webp"); }
-@media (prefers-color-scheme: dark) { [data-material="wool"] { --foot: url("look/wool-dark-foot.webp"); --yard: url("look/wool-dark-yard.webp"); } }
-[data-material="wool"] body.popup::after { content: ""; display: block; height: 108px; background: var(--foot) center bottom / 360px 108px no-repeat; }
+[data-material="lacquer"] { --foot: url("look/lacquer-light-foot.webp"); --yard: url("look/lacquer-light-yard.webp"); }
+@media (prefers-color-scheme: dark) {
+  [data-material="wool"] { --foot: url("look/wool-dark-foot.webp"); --yard: url("look/wool-dark-yard.webp"); }
+  [data-material="lacquer"] { --foot: url("look/lacquer-dark-foot.webp"); --yard: url("look/lacquer-dark-yard.webp"); }
+}
+:is([data-material="wool"], [data-material="lacquer"]) body.popup::after { content: ""; display: block; height: 108px; background: var(--foot) center bottom / 360px 108px no-repeat; }
 @media (min-width: 900px) and (min-height: 620px) {
-  [data-material="wool"] :is(body.setup, body.vault.alone) { background: var(--yard) left 24px bottom / 280px 230px no-repeat, var(--scene) center bottom / max(100%, 900px) auto no-repeat; }
+  :is([data-material="wool"], [data-material="lacquer"]) :is(body.setup, body.vault.alone) { background: var(--yard) left 24px bottom / 280px 230px no-repeat, var(--scene) center bottom / max(100%, 900px) auto no-repeat; }
 }
 .setup #window, body.vault.alone #window { display: flex; width: 100%; max-width: 380px; height: auto; gap: 20px; padding: 0; }
 :is(.setup, .unlock) .logo { width: 64px; height: 64px; margin: 0 auto 20px; }
@@ -378,6 +395,10 @@ div.field .code-now { font-size: 28px; font-weight: 500; line-height: 1.2; lette
 [data-material="wool"] .count i:nth-child(3n + 2) { --bulb: #d39a1c; }
 [data-material="wool"] .count i:nth-child(3n) { --bulb: #2d9460; }
 [data-material="wool"] .count.soon i { --bulb: var(--live); }
+[data-material="lacquer"] .count { --leaf: #c98a1e; --under: #b0251a; gap: 1.4px; }
+[data-material="lacquer"] .count.soon { --leaf: var(--live); --under: var(--live); }
+[data-material="lacquer"] .count i { width: 15px; height: 7px; border-radius: 1.5px; border: 1px solid color-mix(in srgb, var(--under) 60%, transparent); background: linear-gradient(var(--leaf), var(--leaf)) left / calc(var(--lit) * 100%) 100% no-repeat; opacity: 1; scale: 1; transition: background-size .9s linear; }
+@media (prefers-color-scheme: dark) { [data-material="lacquer"] .count { --leaf: #dda63c; --under: #a8401f; } }
 
 /* Settings are sheets that lie on each other. Panes of glass stand apart. */
 .sheets { display: flex; flex-direction: column; }

@@ -1,5 +1,5 @@
-//! The things of Christmas for `tools/surfaces.py`, which puts them into the
-//! extension: `cargo run -p vault-town --example noel -- folder`.
+//! The things of the seasons for `tools/surfaces.py`, which puts them into the
+//! extension: `cargo run -p vault-town --example seasons -- folder`.
 
 use std::{error::Error, path::Path};
 
@@ -20,10 +20,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 one.paint(dark, 2.4),
             )?;
         }
-        save(
-            format!("snow-{shade}"),
-            hill(Kind::Wool, dark, 2, 400.0, 2.0),
-        )?;
+        for (name, kind) in [("snow", Kind::Wool), ("ground", Kind::Lacquer)] {
+            save(format!("{name}-{shade}"), hill(kind, dark, 2, 400.0, 2.0))?;
+        }
     }
     Ok(())
 }

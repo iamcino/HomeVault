@@ -6,6 +6,7 @@ use crate::{
     house::{flat, glow},
     material::{rgb, Kind, Picture, Piece, Rgb, MARGIN},
     pen::Pen,
+    tet,
 };
 
 pub(crate) const SNOW: Rgb = rgb(0xf7f4ea);
@@ -17,7 +18,8 @@ const DARK_BROWN: Rgb = rgb(0x6b4329);
 const SKIN: Rgb = rgb(0xf0bd98);
 const COAL: Rgb = rgb(0x22302c);
 
-/// Things to put into the town.
+/// Things to put into the town: four at Christmas, and four at Tết in the same
+/// places.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decor {
     /// Santa Claus, on his way.
@@ -26,71 +28,108 @@ pub enum Decor {
     Tree,
     Snowman,
     Presents,
+    /// Swallows by day, fireworks by night.
+    Sky,
+    /// A peach tree in bloom.
+    Peach,
+    /// The pot in which the cakes of the new year boil through the night.
+    Pot,
+    /// Those cakes, and a red envelope.
+    Cakes,
 }
 
 impl Decor {
-    pub const ALL: [Decor; 4] = [Decor::Sleigh, Decor::Tree, Decor::Snowman, Decor::Presents];
+    pub const ALL: [Decor; 8] = [
+        Decor::Sleigh,
+        Decor::Tree,
+        Decor::Snowman,
+        Decor::Presents,
+        Decor::Sky,
+        Decor::Peach,
+        Decor::Pot,
+        Decor::Cakes,
+    ];
+
+    /// The one that has this place in the town: what is in the sky, the large
+    /// tree, and two for the front row.
+    pub fn of(kind: Kind, place: usize) -> Self {
+        let first = if kind == Kind::Lacquer { 4 } else { 0 };
+        Self::ALL[first + place.min(3)]
+    }
 
     pub fn size(self) -> (f32, f32) {
         match self {
-            Decor::Sleigh => (430.0, 128.0),
-            Decor::Tree => (130.0, 190.0),
-            Decor::Snowman => (44.0, 60.0),
-            Decor::Presents => (54.0, 40.0),
+            Decor::Sleigh | Decor::Sky => (430.0, 128.0),
+            Decor::Tree | Decor::Peach => (130.0, 190.0),
+            Decor::Snowman | Decor::Pot => (44.0, 60.0),
+            Decor::Presents | Decor::Cakes => (54.0, 40.0),
+        }
+    }
+
+    pub fn kind(self) -> Kind {
+        match self {
+            Decor::Sleigh | Decor::Tree | Decor::Snowman | Decor::Presents => Kind::Wool,
+            _ => Kind::Lacquer,
         }
     }
 
     pub fn paint(self, dark: bool, scale: f32) -> Picture {
         let (w, h) = self.size();
         let pixels = |length: f32| ((length + 2.0 * MARGIN) * scale).ceil() as u32;
-        let mut wool = Wool {
+        let mut work = Work {
+            kind: self.kind(),
             out: Picture::new(pixels(w), pixels(h)),
             size: (w, h),
             dark,
             scale,
         };
         match self {
-            Decor::Sleigh => sleigh(&mut wool),
-            Decor::Tree => town_tree(&mut wool),
-            Decor::Snowman => snowman(&mut wool),
-            Decor::Presents => presents(&mut wool),
+            Decor::Sleigh => sleigh(&mut work),
+            Decor::Tree => town_tree(&mut work),
+            Decor::Snowman => snowman(&mut work),
+            Decor::Presents => presents(&mut work),
+            Decor::Sky => tet::sky(&mut work),
+            Decor::Peach => tet::peach(&mut work),
+            Decor::Pot => tet::pot(&mut work),
+            Decor::Cakes => tet::cakes(&mut work),
         }
-        wool.out
+        work.out
     }
 }
 
-/// A picture that is sewn together from pieces of one colour each.
-struct Wool {
-    out: Picture,
-    size: (f32, f32),
-    dark: bool,
-    scale: f32,
+/// A picture that is put together from pieces of one colour each.
+pub(crate) struct Work {
+    pub kind: Kind,
+    pub out: Picture,
+    pub size: (f32, f32),
+    pub dark: bool,
+    pub scale: f32,
 }
 
-impl Wool {
-    fn knit(&mut self, colour: Rgb, round: f32, draw: &(dyn Fn(&mut Pen) + Sync)) {
+impl Work {
+    pub fn make(&mut self, colour: Rgb, round: f32, draw: &(dyn Fn(&mut Pen) + Sync)) {
         let piece = Piece {
             round,
             tone: Some(colour),
             on: true,
-            ..Piece::new(Kind::Wool, self.dark, self.scale, self.size, draw)
+            ..Piece::new(self.kind, self.dark, self.scale, self.size, draw)
         };
         self.out.lay(&piece.paint(), 0, 0);
     }
 
-    /// A thread, or something too small to be knitted.
-    fn sew(&mut self, colour: Rgb, draw: &dyn Fn(&mut Pen)) {
+    /// A thread, or something too small to show its material.
+    pub fn draw(&mut self, colour: Rgb, draw: &dyn Fn(&mut Pen)) {
         flat(&mut self.out, self.scale, colour, 1.0, draw);
     }
 }
 
-fn round(pen: &mut Pen, x: f32, y: f32, rx: f32, ry: f32) {
+pub(crate) fn round(pen: &mut Pen, x: f32, y: f32, rx: f32, ry: f32) {
     pen.arc(x, y, rx, ry, 0.0, TAU);
     pen.close();
     pen.fill();
 }
 
-fn along(pen: &mut Pen, wide: f32, points: &[(f32, f32)]) {
+pub(crate) fn along(pen: &mut Pen, wide: f32, points: &[(f32, f32)]) {
     pen.line = wide;
     for (at, (x, y)) in points.iter().enumerate() {
         match at {
@@ -182,7 +221,7 @@ pub(crate) fn wreath(out: &mut Picture, dark: bool, scale: f32, (x, y): (f32, f3
 }
 
 /// One jump of a reindeer that looks to the right.
-fn reindeer(wool: &mut Wool, x: f32, y: f32, first: bool) {
+fn reindeer(work: &mut Work, x: f32, y: f32, first: bool) {
     let far = |pen: &mut Pen| {
         along(
             pen,
@@ -203,7 +242,7 @@ fn reindeer(wool: &mut Wool, x: f32, y: f32, first: bool) {
             ],
         );
     };
-    wool.knit(DARK_BROWN, 2.0, &far);
+    work.make(DARK_BROWN, 2.0, &far);
     let horns = |pen: &mut Pen| {
         along(
             pen,
@@ -226,7 +265,7 @@ fn reindeer(wool: &mut Wool, x: f32, y: f32, first: bool) {
         );
         along(pen, 2.2, &[(x + 57.0, y - 1.0), (x + 55.0, y - 8.0)]);
     };
-    wool.sew(rgb(if wool.dark { 0xd9b48c } else { 0x7a4d2e }), &horns);
+    work.draw(rgb(if work.dark { 0xd9b48c } else { 0x7a4d2e }), &horns);
     let body = |pen: &mut Pen| {
         round(pen, x + 26.0, y + 28.0, 19.0, 10.5);
         pen.to(x + 34.0, y + 24.0);
@@ -256,20 +295,20 @@ fn reindeer(wool: &mut Wool, x: f32, y: f32, first: bool) {
             ],
         );
     };
-    wool.knit(BROWN, 5.0, &body);
-    wool.sew(SNOW, &|pen| round(pen, x + 7.0, y + 22.0, 4.0, 3.2));
+    work.make(BROWN, 5.0, &body);
+    work.draw(SNOW, &|pen| round(pen, x + 7.0, y + 22.0, 4.0, 3.2));
     // The collar with its bell.
-    wool.sew(RED, &|pen| {
+    work.draw(RED, &|pen| {
         along(pen, 4.4, &[(x + 39.0, y + 17.0), (x + 50.0, y + 24.0)])
     });
-    wool.sew(GOLD, &|pen| round(pen, x + 50.0, y + 27.0, 2.8, 2.8));
-    wool.sew(COAL, &|pen| round(pen, x + 56.0, y + 11.0, 1.5, 1.7));
+    work.draw(GOLD, &|pen| round(pen, x + 50.0, y + 27.0, 2.8, 2.8));
+    work.draw(COAL, &|pen| round(pen, x + 56.0, y + 11.0, 1.5, 1.7));
     let nose = |pen: &mut Pen| round(pen, x + 66.0, y + 13.5, 3.2, 3.2);
-    if first && wool.dark {
-        glow(&mut wool.out, wool.scale, rgb(0xff5040), 0.9, 9.0, &nose);
+    if first && work.dark {
+        glow(&mut work.out, work.scale, rgb(0xff5040), 0.9, 9.0, &nose);
     }
     let colour = if first { rgb(0xf04a3a) } else { COAL };
-    wool.sew(colour, &nose);
+    work.draw(colour, &nose);
 }
 
 fn santas_face(pen: &mut Pen) {
@@ -281,9 +320,9 @@ fn santas_face(pen: &mut Pen) {
     pen.fill();
 }
 
-fn sleigh(wool: &mut Wool) {
+fn sleigh(work: &mut Work) {
     // The way he came: a running stitch.
-    let thread = rgb(if wool.dark { 0xb7ccc3 } else { 0x6f9685 });
+    let thread = rgb(if work.dark { 0xb7ccc3 } else { 0x6f9685 });
     let way = |pen: &mut Pen| {
         pen.line = 2.0;
         for at in 0..7 {
@@ -296,7 +335,7 @@ fn sleigh(wool: &mut Wool) {
             pen.stroke();
         }
     };
-    wool.sew(thread, &way);
+    work.draw(thread, &way);
     // The reins go behind everyone.
     let reins = |pen: &mut Pen| {
         pen.line = 1.8;
@@ -307,15 +346,15 @@ fn sleigh(wool: &mut Wool) {
         pen.quad(300.0, 84.0, 392.0, 38.0);
         pen.stroke();
     };
-    wool.sew(GOLD, &reins);
+    work.draw(GOLD, &reins);
     // The sack, full of presents.
     let boxes = |pen: &mut Pen| {
         pen.fill_box(108.0, 22.0, 17.0, 20.0);
     };
-    wool.knit(GOLD, 3.0, &boxes);
-    wool.sew(RED, &|pen| pen.fill_box(114.5, 22.0, 4.0, 20.0));
-    wool.knit(RED, 3.0, &|pen| pen.fill_box(124.0, 28.0, 14.0, 16.0));
-    wool.sew(SNOW, &|pen| pen.fill_box(129.5, 28.0, 3.2, 16.0));
+    work.make(GOLD, 3.0, &boxes);
+    work.draw(RED, &|pen| pen.fill_box(114.5, 22.0, 4.0, 20.0));
+    work.make(RED, 3.0, &|pen| pen.fill_box(124.0, 28.0, 14.0, 16.0));
+    work.draw(SNOW, &|pen| pen.fill_box(129.5, 28.0, 3.2, 16.0));
     let sack = |pen: &mut Pen| {
         pen.to(103.0, 78.0);
         pen.quad(96.0, 48.0, 108.0, 38.0);
@@ -324,7 +363,7 @@ fn sleigh(wool: &mut Wool) {
         pen.close();
         pen.fill();
     };
-    wool.knit(GREEN, 9.0, &sack);
+    work.make(GREEN, 9.0, &sack);
     // Santa Claus.
     let coat = |pen: &mut Pen| {
         pen.to(142.0, 82.0);
@@ -333,12 +372,12 @@ fn sleigh(wool: &mut Wool) {
         pen.close();
         pen.fill();
     };
-    wool.knit(RED, 8.0, &coat);
-    wool.knit(RED, 3.5, &|pen| {
+    work.make(RED, 8.0, &coat);
+    work.make(RED, 3.5, &|pen| {
         along(pen, 9.0, &[(158.0, 56.0), (172.0, 62.0)])
     });
-    wool.knit(SNOW, 3.0, &|pen| round(pen, 175.0, 63.0, 5.0, 5.0));
-    wool.sew(SKIN, &|pen| round(pen, 159.0, 33.0, 10.0, 10.0));
+    work.make(SNOW, 3.0, &|pen| round(pen, 175.0, 63.0, 5.0, 5.0));
+    work.draw(SKIN, &|pen| round(pen, 159.0, 33.0, 10.0, 10.0));
     let beard = |pen: &mut Pen| {
         pen.to(149.0, 34.0);
         pen.quad(159.0, 41.0, 170.0, 33.0);
@@ -347,7 +386,7 @@ fn sleigh(wool: &mut Wool) {
         pen.close();
         pen.fill();
     };
-    wool.knit(SNOW, 5.0, &beard);
+    work.make(SNOW, 5.0, &beard);
     let hat = |pen: &mut Pen| {
         pen.to(148.0, 27.0);
         pen.quad(148.0, 9.0, 160.0, 8.0);
@@ -357,19 +396,19 @@ fn sleigh(wool: &mut Wool) {
         pen.close();
         pen.fill();
     };
-    wool.knit(RED, 5.0, &hat);
-    wool.knit(SNOW, 3.0, &|pen| round(pen, 138.0, 17.0, 5.0, 5.0));
-    wool.knit(SNOW, 3.0, &|pen| {
+    work.make(RED, 5.0, &hat);
+    work.make(SNOW, 3.0, &|pen| round(pen, 138.0, 17.0, 5.0, 5.0));
+    work.make(SNOW, 3.0, &|pen| {
         along(pen, 7.0, &[(149.0, 26.0), (170.0, 25.0)])
     });
     // Out of the shadow of the hat.
-    wool.sew(SKIN, &santas_face);
+    work.draw(SKIN, &santas_face);
     let face = |pen: &mut Pen| {
         round(pen, 160.0, 32.5, 1.4, 1.6);
         round(pen, 166.0, 32.0, 1.4, 1.6);
     };
-    wool.sew(COAL, &face);
-    wool.sew(rgb(0xe08468), &|pen| round(pen, 164.5, 36.0, 2.5, 2.1));
+    work.draw(COAL, &face);
+    work.draw(rgb(0xe08468), &|pen| round(pen, 164.5, 36.0, 2.5, 2.1));
     // The sleigh itself, on gold runners.
     let runners = |pen: &mut Pen| {
         pen.line = 4.0;
@@ -380,7 +419,7 @@ fn sleigh(wool: &mut Wool) {
         along(pen, 3.4, &[(118.0, 98.0), (114.0, 113.0)]);
         along(pen, 3.4, &[(168.0, 98.0), (172.0, 113.0)]);
     };
-    wool.knit(GOLD, 2.0, &runners);
+    work.make(GOLD, 2.0, &runners);
     let hull = |pen: &mut Pen| {
         pen.to(94.0, 58.0);
         pen.quad(104.0, 60.0, 106.0, 72.0);
@@ -393,7 +432,7 @@ fn sleigh(wool: &mut Wool) {
         pen.close();
         pen.fill();
     };
-    wool.knit(RED, 8.0, &hull);
+    work.make(RED, 8.0, &hull);
     let rim = |pen: &mut Pen| {
         pen.line = 5.0;
         pen.to(106.0, 73.0);
@@ -401,13 +440,13 @@ fn sleigh(wool: &mut Wool) {
         pen.quad(188.0, 73.0, 191.0, 59.0);
         pen.stroke();
     };
-    wool.knit(SNOW, 2.5, &rim);
-    wool.sew(GOLD, &|pen| star(pen, 146.0, 91.0, 7.0));
-    reindeer(wool, 246.0, 34.0, false);
-    reindeer(wool, 344.0, 20.0, true);
+    work.make(SNOW, 2.5, &rim);
+    work.draw(GOLD, &|pen| star(pen, 146.0, 91.0, 7.0));
+    reindeer(work, 246.0, 34.0, false);
+    reindeer(work, 344.0, 20.0, true);
 }
 
-fn town_tree(wool: &mut Wool) {
+fn town_tree(work: &mut Work) {
     const TIERS: [(f32, f32, f32); 4] = [
         (16.0, 58.0, 26.0),
         (40.0, 94.0, 38.0),
@@ -415,7 +454,7 @@ fn town_tree(wool: &mut Wool) {
         (106.0, 170.0, 62.0),
     ];
     let middle = 65.0;
-    wool.knit(DARK_BROWN, 4.0, &|pen| {
+    work.make(DARK_BROWN, 4.0, &|pen| {
         pen.fill_box(middle - 7.0, 160.0, 14.0, 28.0);
     });
     for (top, foot, half) in TIERS.into_iter().rev() {
@@ -437,8 +476,8 @@ fn town_tree(wool: &mut Wool) {
             pen.shift(0.0, 9.0);
             tier(pen);
         };
-        wool.knit(rgb(0x2f7a5b), 9.0, &tier);
-        wool.knit(SNOW, 4.0, &snow);
+        work.make(rgb(0x2f7a5b), 9.0, &tier);
+        work.make(SNOW, 4.0, &snow);
         let count = (half / 8.0) as i32;
         let bulbs: Vec<_> = (0..=count)
             .map(|at| {
@@ -448,44 +487,44 @@ fn town_tree(wool: &mut Wool) {
             })
             .collect();
         let wire = |pen: &mut Pen| along(pen, 1.1, &bulbs);
-        wool.sew(rgb(0x1a4636), &wire);
-        lights(&mut wool.out, wool.dark, wool.scale, 3.2, &bulbs);
+        work.draw(rgb(0x1a4636), &wire);
+        lights(&mut work.out, work.dark, work.scale, 3.2, &bulbs);
     }
     let tip = |pen: &mut Pen| star(pen, middle, 12.0, 14.0);
-    if wool.dark {
-        glow(&mut wool.out, wool.scale, rgb(0xffd166), 0.8, 14.0, &tip);
+    if work.dark {
+        glow(&mut work.out, work.scale, rgb(0xffd166), 0.8, 14.0, &tip);
     }
-    wool.knit(GOLD, 5.0, &tip);
+    work.make(GOLD, 5.0, &tip);
 }
 
-fn snowman(wool: &mut Wool) {
+fn snowman(work: &mut Work) {
     let arms = |pen: &mut Pen| {
         along(pen, 2.0, &[(11.0, 33.0), (2.0, 24.0)]);
         along(pen, 2.0, &[(33.0, 33.0), (42.0, 25.0)]);
     };
-    wool.sew(DARK_BROWN, &arms);
-    wool.knit(SNOW, 9.0, &|pen| round(pen, 22.0, 46.0, 15.0, 13.5));
-    wool.knit(SNOW, 7.0, &|pen| round(pen, 22.0, 29.0, 11.0, 10.0));
-    wool.knit(SNOW, 6.0, &|pen| round(pen, 22.0, 14.0, 8.6, 8.4));
-    wool.knit(RED, 2.0, &|pen| {
+    work.draw(DARK_BROWN, &arms);
+    work.make(SNOW, 9.0, &|pen| round(pen, 22.0, 46.0, 15.0, 13.5));
+    work.make(SNOW, 7.0, &|pen| round(pen, 22.0, 29.0, 11.0, 10.0));
+    work.make(SNOW, 6.0, &|pen| round(pen, 22.0, 14.0, 8.6, 8.4));
+    work.make(RED, 2.0, &|pen| {
         along(pen, 4.4, &[(14.0, 21.5), (22.0, 23.0), (30.0, 21.5)])
     });
-    wool.knit(RED, 2.0, &|pen| {
+    work.make(RED, 2.0, &|pen| {
         along(pen, 4.0, &[(27.0, 23.0), (29.0, 33.0)])
     });
     let hat = |pen: &mut Pen| {
         pen.fill_box(16.0, -5.0, 12.0, 11.0);
         pen.fill_box(12.0, 5.0, 20.0, 2.8);
     };
-    wool.knit(COAL, 2.0, &hat);
-    wool.sew(RED, &|pen| pen.fill_box(16.0, 2.0, 12.0, 2.6));
+    work.make(COAL, 2.0, &hat);
+    work.draw(RED, &|pen| pen.fill_box(16.0, 2.0, 12.0, 2.6));
     let coal = |pen: &mut Pen| {
         round(pen, 19.0, 12.5, 1.2, 1.2);
         round(pen, 25.5, 12.5, 1.2, 1.2);
         round(pen, 22.0, 30.0, 1.2, 1.2);
         round(pen, 22.0, 35.0, 1.2, 1.2);
     };
-    wool.sew(COAL, &coal);
+    work.draw(COAL, &coal);
     let nose = |pen: &mut Pen| {
         pen.to(22.0, 14.0);
         pen.line(31.0, 16.6);
@@ -493,16 +532,16 @@ fn snowman(wool: &mut Wool) {
         pen.close();
         pen.fill();
     };
-    wool.sew(rgb(0xe9802e), &nose);
+    work.draw(rgb(0xe9802e), &nose);
 }
 
-fn presents(wool: &mut Wool) {
+fn presents(work: &mut Work) {
     for (x, y, w, h, colour, ribbon) in [
         (2.0, 14.0, 24.0, 26.0, RED, SNOW),
         (30.0, 8.0, 18.0, 32.0, GREEN, GOLD),
         (18.0, 24.0, 22.0, 16.0, GOLD, RED),
     ] {
-        wool.knit(colour, 4.0, &|pen| {
+        work.make(colour, 4.0, &|pen| {
             pen.round_box(x, y, w, h, 2.0);
             pen.fill();
         });
@@ -517,7 +556,7 @@ fn presents(wool: &mut Wool) {
                 pen.stroke();
             }
         };
-        wool.sew(ribbon, &bow);
+        work.draw(ribbon, &bow);
     }
 }
 

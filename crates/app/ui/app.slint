@@ -731,7 +731,7 @@ export component AppWindow inherits Window {
         if root.open && root.looks: Rectangle {
             x: root.width - self.width - Theme.sp-4;
             y: root.bar - 8px;
-            width: min(root.width - 2 * Theme.sp-4, (State.season ? 5 : 4) * 84px + 2 * Theme.sp-3);
+            width: min(root.width - 2 * Theme.sp-4, (State.season > 0 ? 5 : 4) * 84px + 2 * Theme.sp-3);
             height: look.preferred-height;
             // Glass and ink would let the page through under the words.
             Rectangle { background: Theme.dark ? #1c1d22 : #ffffff; border-radius: Material.r-well; border-width: 1px; border-color: Material.ink.with-alpha(0.16); drop-shadow-blur: 18px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000050; }

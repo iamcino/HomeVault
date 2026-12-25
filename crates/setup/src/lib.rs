@@ -66,10 +66,10 @@ fn part(look: Look, dark: bool, part: MarkPart, side: usize) -> Canvas {
     let kind = match look {
         Look::Porcelain => Kind::Porcelain,
         Look::Glass => Kind::Glass,
-        // The town has no lacquer yet.
-        Look::Paper | Look::Tet => Kind::Paper,
+        Look::Paper => Kind::Paper,
         Look::Ink => Kind::Ink,
         Look::Christmas => Kind::Wool,
+        Look::Tet => Kind::Lacquer,
     };
     let field = side as f32 * FIELD;
     let mut picture = match part {
@@ -96,8 +96,10 @@ fn unpainted(picture: &mut Picture, look: Look, dark: bool) {
         (Look::Porcelain, false) => [0.86, 0.90, 0.96],
         (Look::Porcelain, true) => [0.30, 0.36, 0.50],
         (Look::Glass, _) => [0.70, 0.78, 0.90],
-        (Look::Paper | Look::Tet, false) => [0.97, 0.91, 0.82],
-        (Look::Paper | Look::Tet, true) => [0.47, 0.34, 0.25],
+        (Look::Paper, false) => [0.97, 0.91, 0.82],
+        (Look::Tet, false) => [0.93, 0.87, 0.76],
+        (Look::Paper, true) => [0.47, 0.34, 0.25],
+        (Look::Tet, true) => [0.36, 0.20, 0.13],
         (Look::Ink, false) => [0.62, 0.62, 0.64],
         (Look::Ink, true) => [0.42, 0.42, 0.45],
         (Look::Christmas, false) => [0.90, 0.85, 0.76],

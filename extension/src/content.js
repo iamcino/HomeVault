@@ -131,6 +131,8 @@
       --fill: #15161a; --shadow: rgb(0 0 0 / .2); --edge: inset 0 0 0 1px rgb(18 19 23 / .55); --r: 13px 11px 14px 10px; --r2: 9px 7px 10px 8px; --time: .9s; --run: cubic-bezier(.1, .7, .2, 1); }
     .wool { --card: #fbfaf4; --ink: #14302a; --ink2: #45605a; --words: #a3201a; --line: rgb(20 48 42 / .2);
       --fill: #b3221a; --shadow: rgb(20 48 42 / .3); --edge: inset 0 1px 0 #fff; --r: 14px; --r2: 9px; --time: .28s; }
+    .lacquer { --card: #fdf8ec; --ink: #2b0f08; --ink2: #6a4130; --words: #9a1a0e; --line: rgb(106 40 20 / .2);
+      --fill: #a5190f; --on-fill: #fff1d8; --shadow: rgb(59 26 13 / .3); --edge: inset 0 0 0 1px #b0522c, inset 0 0 0 2px #e6ad4f; --r: 8px; --r2: 6px; --time: .42s; }
     @media (prefers-color-scheme: dark) {
       .all { --card: linear-gradient(#1d2540, #1a213a); --ink: #eff3fa; --ink2: #a9b4c6; --words: #86b2ff; --line: rgb(134 178 255 / .2);
         --fill: #2f62c4; --shadow: rgb(0 0 0 / .55); --edge: inset 0 1px 0 rgb(150 180 240 / .3); color-scheme: dark; }
@@ -139,11 +141,12 @@
       .paper { --card: #371b10; --ink: #f6ead6; --ink2: #c4b097; --words: #ffb878; --line: rgb(255 184 120 / .22); --fill: #f09a55; --on-fill: #2a1003; --edge: inset 0 1px 0 rgb(255 190 130 / .18); }
       .ink { --card: #17181c; --ink: #f0f0f2; --ink2: #a9a9b0; --words: #f0f0f2; --line: rgb(240 240 242 / .3); --fill: #eeeff2; --on-fill: #0c0d10; --edge: inset 0 0 0 1px rgb(240 240 242 / .5); }
       .wool { --card: #1b352d; --ink: #f6f3ea; --ink2: #b7ccc3; --words: #ffa294; --line: rgb(246 243 234 / .2); --fill: #b8281f; --edge: inset 0 1px 0 rgb(255 255 255 / .12); }
+      .lacquer { --card: #1c0e0a; --ink: #ffeccb; --ink2: #d9b78d; --words: #f2bd62; --line: rgb(242 189 98 / .2); --fill: #e2a745; --on-fill: #2c0d04; --edge: inset 0 0 0 1px #8a2412, inset 0 0 0 2px rgb(230 173 79 / .5); }
     }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
     button:focus-visible { outline: 2px solid var(--words); outline-offset: -2px; }
     svg { width: 20px; height: 20px; fill: currentColor; fill-rule: evenodd; flex: none; display: block; }
-    .body { opacity: .24; } .pane { opacity: .26; } .paper .body, .wool .body { opacity: .38; }
+    .body { opacity: .24; } .pane { opacity: .26; } .paper .body, .wool .body, .lacquer .body { opacity: .38; }
     .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r2); background: var(--fill); color: var(--on-fill); flex: none; }
     .logo svg { width: 15px; height: 15px; }
     .bar .logo { width: 36px; height: 36px; } .bar .logo svg { width: 24px; height: 24px; }

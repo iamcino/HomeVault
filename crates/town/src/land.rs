@@ -3,6 +3,7 @@ use crate::{
     material::{rgb, Kind, Picture, Piece},
     noel,
     pen::Pen,
+    tet,
 };
 
 /// The hills, from the farthest: their height, and where they start in the
@@ -44,6 +45,11 @@ pub fn hill(kind: Kind, dark: bool, at: usize, width: f32, scale: f32) -> Pictur
             [0xf1f3ee, 0xc7d8d0],
             [0xffffff, 0xe4ede8],
         ],
+        [
+            [0xefdfbf, 0x5a180d],
+            [0xe8cd9c, 0x421109],
+            [0xdcb27a, 0x290c07],
+        ],
     ]);
     // How clear it is in the air between.
     let clear = match kind {
@@ -83,6 +89,25 @@ pub fn hill(kind: Kind, dark: bool, at: usize, width: f32, scale: f32) -> Pictur
             pen.stroke();
         }
     };
+    // Every hill is the edge of one coat, with gold along it.
+    let coats = move |pen: &mut Pen| {
+        for (down, wide, strength) in [(1.2, 2.2, 1.0), (13.0, 1.2, 0.3), (29.0, 1.2, 0.18)] {
+            pen.line = wide;
+            pen.strength = strength;
+            let mut x = start;
+            pen.to(x, crest(x) + down);
+            while x < end {
+                x += 14.0;
+                pen.line(x, crest(x) + down + (x * 0.03 + down).sin() * down * 0.12);
+            }
+            pen.stroke();
+        }
+    };
+    let carve: Option<&(dyn Fn(&mut Pen) + Sync)> = match kind {
+        Kind::Porcelain => Some(&terraces),
+        Kind::Lacquer => Some(&coats),
+        _ => None,
+    };
     let fold = |u: f32| match (u / 140.0).floor() as i32 % 2 {
         0 => -0.05,
         _ => 0.05,
@@ -93,7 +118,8 @@ pub fn hill(kind: Kind, dark: bool, at: usize, width: f32, scale: f32) -> Pictur
         across: true,
         tint: Some(rgb(tones[at][usize::from(dark)])),
         fold: Some(&fold),
-        carve: (kind == Kind::Porcelain).then_some(&terraces),
+        carve,
+        mark: (kind == Kind::Lacquer).then(|| rgb(0xe6ad4f)),
         ..Piece::new(kind, dark, scale, (width + 80.0, h), &shape)
     }
     .paint();
@@ -128,6 +154,9 @@ pub fn disc(kind: Kind, dark: bool, scale: f32) -> Picture {
 }
 
 pub fn tree(kind: Kind, dark: bool, which: i32, scale: f32) -> Picture {
+    if kind == Kind::Lacquer {
+        return tet::tree(dark, which, scale);
+    }
     let crowns = [
         (22.0, 34.0, 17.0, 9.0),
         (17.0, 23.0, 12.0, 8.0),
@@ -136,7 +165,7 @@ pub fn tree(kind: Kind, dark: bool, which: i32, scale: f32) -> Picture {
     let shape = |pen: &mut Pen| {
         pen.fill_box(20.0, 44.0, 4.0, 16.0);
         match kind {
-            Kind::Porcelain | Kind::Ink => {
+            Kind::Porcelain | Kind::Ink | Kind::Lacquer => {
                 for (x, y, rx, ry) in crowns {
                     pen.arc(x, y, rx, ry, 0.0, std::f32::consts::TAU);
                     pen.close();
@@ -186,6 +215,7 @@ pub fn tree(kind: Kind, dark: bool, which: i32, scale: f32) -> Picture {
         [0xc7b06a, 0x6d5a24],
         [0x55565c, 0xc4c5ca],
         [0x2f7a5b, 0x2f7a5b],
+        [0x3f5a1c, 0x3f5a1c],
     ]);
     let fold = |u: f32| if u < 22.0 { 0.4 } else { -0.8 };
     let mut out = Piece {
