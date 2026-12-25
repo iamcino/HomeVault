@@ -1,0 +1,58 @@
+name: Known holes
+
+# Compares every library in Cargo.lock with the advisories of RustSec. What it
+# finds goes into one issue, which it closes once nothing is left.
+on:
+  schedule:
+    # 07:20 in Vietnam.
+    - cron: "20 0 * * *"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: audit
+
+jobs:
+  audit:
+    if: ${{ !github.event.repository.private || vars.CI_WHEN_PRIVATE == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: 0.23.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ env.VERSION }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --version "$VERSION" --locked
+      - name: Compare
+        run: |
+          # It ends with 1 when it finds something. Without a report it failed.
+          cargo audit --json > report.json || jq -e '.vulnerabilities.count > 0' report.json
+          jq -r -f packaging/audit.jq report.json > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Tell
+        run: |
+          title="A library has a known hole"
+          open=$(gh issue list --state open --app github-actions --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if jq -e '.vulnerabilities.count == 0' report.json > /dev/null; then
+            [ -z "$open" ] || gh issue close "$open" --comment "None are left."
+          elif [ -z "$open" ]; then
+            gh issue create --title "$title" --body-file report.md --assignee "$GITHUB_REPOSITORY_OWNER"
+          elif [ "$(gh issue view "$open" --json body --jq .body)" != "$(cat report.md)" ]; then
+            gh issue edit "$open" --body-file report.md
+            gh issue comment "$open" --body "The list changed."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

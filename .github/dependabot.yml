@@ -1,0 +1,35 @@
+# One pull request each week with the small updates of the libraries, and one
+# for each large one. A version waits a week first: when someone smuggles bad
+# code into a library, it is mostly found within days. Fixes for known holes do
+# not wait, see workflows/audit.yml.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: Asia/Ho_Chi_Minh
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      libraries:
+        update-types: [minor, patch]
+    ignore:
+      # They change how every window looks, so a person moves them, together.
+      - dependency-name: cino-ui
+      - dependency-name: "slint*"
+      - dependency-name: "i-slint*"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "08:00"
+      timezone: Asia/Ho_Chi_Minh
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
