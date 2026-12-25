@@ -93,6 +93,10 @@ def code_from(letters, about):
 
 def totp(secret, steps=0):
     """The code for now, or for some steps of 30 seconds later."""
+    # One that is about to run out would be too old when it is sent.
+    left = 30 - time.time() % 30
+    if steps < 0 and left < 8:
+        time.sleep(left)
     key = base64.b32decode(secret + "=" * (-len(secret) % 8))
     mac = hmac.digest(key, (int(time.time()) // 30 + steps).to_bytes(8, "big"), "sha1")
     at = mac[-1] & 15
