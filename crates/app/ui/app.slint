@@ -1,7 +1,7 @@
 import {
     Theme, Lang, Fluent, SidebarItem, Breakpoints, Page, Row,
     Dialog, Material, MaterialGround, MaterialSheet, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
-    Toast, LinkText,
+    Toast, LinkText, DropLayer,
 } from "@cino-ui";
 import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy } from "state.slint";
 import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil } from "parts.slint";
@@ -847,4 +847,5 @@ export component AppWindow inherits Window {
         text: State.toast;
         shown <=> State.toast-shown;
     }
+    DropLayer { }
 }

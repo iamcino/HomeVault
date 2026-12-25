@@ -91,6 +91,16 @@ fn sky(kind: Kind, dark: bool) -> [[f32; 3]; 2] {
     pair.map(|hex| [16, 8, 0].map(|by| (hex >> by & 255) as f32))
 }
 
+/// Those that the town is built of.
+const LOOKS: [Look; 6] = [
+    Look::Porcelain,
+    Look::Glass,
+    Look::Paper,
+    Look::Ink,
+    Look::Christmas,
+    Look::Tet,
+];
+
 fn kind(look: Look) -> Kind {
     Kind::from_number(look as i32)
 }
@@ -538,7 +548,7 @@ fn tell(ui: &SetupWindow, director: &Director, look: Look, dark: bool, scene: Op
 }
 
 fn show_thumbs(ui: &SetupWindow, dark: bool) {
-    let all = Look::ALL.map(|look| thumb(look, dark));
+    let all = LOOKS.map(|look| thumb(look, dark));
     ui.global::<SetupStage>().set_thumbs(ModelRc::from(all));
 }
 

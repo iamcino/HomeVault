@@ -49,8 +49,13 @@ pub fn appear(ui: &AppWindow) -> Result<(), slint::PlatformError> {
 }
 
 pub fn front(ui: &AppWindow) {
-    // Trouble with the screen shows itself.
-    let _ = appear(ui);
+    let shown = appear(ui);
+    #[cfg(windows)]
+    if shown.is_err() {
+        crate::windows::draw_without_card();
+    }
+    // Elsewhere trouble with the screen shows itself.
+    drop(shown);
     cino_ui::window::bring_to_front(ui.window());
 }
 

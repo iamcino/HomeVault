@@ -61,6 +61,8 @@ fn main() -> Result<()> {
         BACKGROUND.store(windows::is_wanted(&args), Ordering::Relaxed);
     }
     BACKGROUND.fetch_or(hidden, Ordering::Relaxed);
+    #[cfg(windows)]
+    windows::choose_renderer(BACKGROUND.load(Ordering::Relaxed));
     let ui = AppWindow::new()?;
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
     let season = show::season(SystemTime::now());
@@ -130,7 +132,12 @@ fn main() -> Result<()> {
     if !BACKGROUND.load(Ordering::Relaxed) {
         appear(&ui)?;
     }
-    Ok(slint::run_event_loop_until_quit()?)
+    let end = slint::run_event_loop_until_quit();
+    #[cfg(windows)]
+    if end.is_err() {
+        windows::draw_without_card();
+    }
+    Ok(end?)
 }
 
 /// Kept open, because on Linux what was copied goes with its owner.
@@ -184,7 +191,8 @@ impl Computer for System {
         let here = std::env::current_exe().ok()?;
         // Only the installer leaves this beside the app.
         let installed = here.with_file_name("uninstall-home-vault.exe").is_file();
-        Some(dirs::data_local_dir()?.join("Home Vault Update")).filter(|_| installed)
+        let local = dirs::data_local_dir()?;
+        installed.then(|| local.join("Home Vault Update"))
     }
 
     #[cfg(windows)]

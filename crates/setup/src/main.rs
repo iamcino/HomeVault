@@ -108,7 +108,7 @@ mod app {
     }
 
     fn show(removes: bool, updates: bool, with_hv: bool) -> Result<i32, PlatformError> {
-        select_backend()?;
+        cino_ui::windows::select_backend();
         let ui = SetupWindow::new()?;
         ui.global::<Lang>()
             .set_english(!cino_ui::windows::windows_is_vietnamese());
@@ -248,20 +248,6 @@ mod app {
                 ui.set_state(SetupState::Failed);
             }
         }
-    }
-
-    /// The processor draws this window, never the graphics card. A driver that
-    /// draws nothing reports no error, and then nobody could install.
-    fn select_backend() -> Result<(), PlatformError> {
-        use slint::winit_030::winit::platform::windows::{
-            CornerPreference, WindowAttributesExtWindows,
-        };
-        slint::BackendSelector::new()
-            .renderer_name("software".into())
-            .with_winit_window_attributes_hook(|window| {
-                window.with_corner_preference(CornerPreference::Round)
-            })
-            .select()
     }
 
     fn bind_frame(ui: &SetupWindow) -> slint::Timer {
