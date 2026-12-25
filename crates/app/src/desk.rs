@@ -9,6 +9,7 @@ mod logos;
 mod newer;
 mod passkeys;
 mod second;
+mod stay;
 mod town;
 mod twice;
 
@@ -30,7 +31,7 @@ use vault_agents::{
     text::plain,
     wire::{self, Answer, Ask},
 };
-use vault_api::{Change, GivenShare, MailSettings, Proof, SecondSettings, Use};
+use vault_api::{Change, Device, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_client::{
     about, second::LoginStep, site::Call, streets, Agent, Draft, Entry, Field, Lasts, Request,
     Session, Vault,
@@ -71,6 +72,8 @@ type Result<T> = vault_agents::Result<T>;
 const CLIPBOARD: Duration = Duration::from_secs(30);
 /// How often changes from other devices are fetched.
 const FRESH: Duration = Duration::from_secs(60);
+/// With more items the names in the town are hard to read.
+const CROWDED: usize = 120;
 const SHORTEST_PASSWORD: usize = 12;
 
 pub enum Cmd {
@@ -138,6 +141,14 @@ pub enum Cmd {
         change: Change,
         password: String,
     },
+    /// Sets a new master password for someone who knows the old one.
+    ChangePassword {
+        old: String,
+        password: String,
+        again: String,
+    },
+    /// Logs out another device of the account.
+    LogOutDevice(String),
     /// Has a code sent to a new mail address of the account.
     SetMail(String),
     /// The code from that mail.
@@ -174,6 +185,19 @@ pub enum Cmd {
     SetHello(bool),
     /// Whether to look for the passwords in lists of stolen ones.
     CheckLeaks(bool),
+    /// Keeps the vault open on this computer until it is locked by hand.
+    StayOpen {
+        on: bool,
+        password: String,
+    },
+    /// Shows the items in a cabinet instead of the town.
+    ShowCabinet(bool),
+    /// Goes on beside the clock when the window is closed.
+    SetTray(bool),
+    /// Starts with the computer.
+    SetStart(bool),
+    /// Keeps the window out of pictures and videos of the screen.
+    HideScreen(bool),
     FetchLogos(bool),
     /// Whether to look for a newer version of this app.
     CheckNewer(bool),
@@ -362,6 +386,7 @@ pub struct View {
     pub account: String,
     /// Not known when the vault is only on this computer.
     pub mail: Option<MailSettings>,
+    pub devices: Vec<DeviceRow>,
     /// Two-step login, as the server has it.
     pub second: Option<SecondRows>,
     /// A login waits for its second step, which can be done in these ways.
@@ -370,6 +395,12 @@ pub struct View {
     pub in_browser: bool,
     pub lock_after: u32,
     pub leaks: LeaksView,
+    pub cabinet: bool,
+    pub tray: bool,
+    pub stays: Option<bool>,
+    /// None where the app cannot do that.
+    pub starts: Option<bool>,
+    pub hides: Option<bool>,
     pub logos: LogosView,
     pub newer: NewerView,
     pub coming: ComingView,
@@ -408,6 +439,15 @@ pub struct View {
     pub passkey: Option<PasskeyView>,
 }
 
+/// Where the account is logged in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceRow {
+    pub id: String,
+    pub name: String,
+    pub about: Text,
+    pub current: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrowserRow {
     pub id: String,
@@ -420,6 +460,10 @@ pub struct Row {
     pub name: String,
     pub about: String,
     pub has_password: bool,
+    pub logo: Option<Png>,
+    pub agents: usize,
+    pub weak: bool,
+    pub leaked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -547,6 +591,12 @@ struct Settings {
     fetch_logos: bool,
     /// Asks GitHub once a day.
     check_newer: bool,
+    tray: bool,
+    hide_screen: bool,
+    /// None is what fits the number of items.
+    cabinet: Option<bool>,
+    /// The vault stays open, whatever `lock_after` says.
+    stay: bool,
 }
 
 impl Default for Settings {
@@ -556,6 +606,10 @@ impl Default for Settings {
             check_leaks: false,
             fetch_logos: false,
             check_newer: true,
+            tray: false,
+            hide_screen: false,
+            cabinet: None,
+            stay: false,
         }
     }
 }
@@ -598,6 +652,28 @@ pub trait Computer {
         Err("there is no Windows Hello here".into())
     }
 
+    /// Whether the app starts with the computer. None when it cannot.
+    fn starts(&self) -> Option<bool> {
+        None
+    }
+    fn set_start(&self, _on: bool) -> Result<()> {
+        Err("this computer cannot start the app by itself".into())
+    }
+    /// Whether the system can close something for this person alone.
+    fn can_keep(&self) -> bool {
+        false
+    }
+    fn keep(&self, _what: &[u8]) -> Result<Vec<u8>> {
+        Err("this computer cannot keep the vault open".into())
+    }
+    fn kept(&self, _closed: &[u8]) -> Result<Vec<u8>> {
+        Err("this computer cannot keep the vault open".into())
+    }
+    /// Whether a window can be kept out of pictures of the screen.
+    fn can_hide(&self) -> bool {
+        cfg!(windows)
+    }
+
     fn offered(&self) -> Offered {
         Offered::Cannot
     }
@@ -634,6 +710,8 @@ pub struct Desk {
     copied: Option<(Secret, Instant)>,
     last_use: Instant,
     can_hello: bool,
+    /// When it last tried to open the vault without a question.
+    woke: Option<Instant>,
     needs_pin: bool,
     offered: Offered,
     /// What Windows has in its list now.
@@ -667,6 +745,8 @@ struct Open {
     browsers: Browsers,
     mail: Option<MailSettings>,
     second: Option<SecondSettings>,
+    /// Empty when the vault is only on this computer.
+    devices: Vec<Device>,
 }
 
 impl Desk {
@@ -678,6 +758,7 @@ impl Desk {
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
+            woke: None,
             needs_pin: computer.needs_pin(),
             offered: computer.offered(),
             listed: None,
@@ -728,14 +809,19 @@ impl Desk {
 
     fn run(&mut self, cmd: Cmd) -> Result<Vec<Update>> {
         match cmd {
-            Cmd::Start | Cmd::Touch | Cmd::Tick | Cmd::Browser(_) => {}
+            Cmd::Start => drop(self.open_by_itself()),
+            Cmd::Touch | Cmd::Tick | Cmd::Browser(_) => {}
             Cmd::Login {
                 server,
                 name,
                 password,
             } => {
-                let step =
-                    Session::login(&address(&server), name.trim(), &password, &device_name())?;
+                let step = Session::login(
+                    &address(&server),
+                    name.trim(),
+                    &password,
+                    &device_name("Home Vault"),
+                )?;
                 return self.log_in(step, &password);
             }
             Cmd::Register {
@@ -751,7 +837,7 @@ impl Desk {
                     invite.trim(),
                     name.trim(),
                     &password,
-                    &device_name(),
+                    &device_name("Home Vault"),
                 )?;
                 return Ok(self.start_with(made, &password));
             }
@@ -788,8 +874,13 @@ impl Desk {
             } => {
                 check_new(&password, &again)?;
                 let code = VaultCode::parse(&code).map_err(|_| vault_client::Error::WrongCode)?;
-                let (session, code) =
-                    Session::recover(&address(&server), &reset, &code, &password, &device_name())?;
+                let (session, code) = Session::recover(
+                    &address(&server),
+                    &reset,
+                    &code,
+                    &password,
+                    &device_name("Home Vault"),
+                )?;
                 return Ok(match session {
                     Ok(LoginStep::Done(session)) => self.start_with((session, code), &password),
                     Ok(more) => {
@@ -816,6 +907,37 @@ impl Desk {
             Cmd::AddPasskey { name, password } => return self.add_passkey(&name, &password),
             Cmd::ChangeSecond { change, password } => {
                 return self.change_second(change, &password);
+            }
+            Cmd::ChangePassword {
+                old,
+                password,
+                again,
+            } => {
+                check_new(&password, &again)?;
+                let here = self.opened()?.devices.is_empty();
+                let session = self.session.as_mut();
+                let session = session.ok_or("this device is not logged in")?;
+                session.change_password(&old, &password)?;
+                self.home.save_session(session)?;
+                let devices = devices(session);
+                self.opened()?.devices = devices;
+                let done = match here {
+                    true => text("Đã đổi mật khẩu chính", "Master password changed"),
+                    false => text(
+                        "Đã đổi mật khẩu chính. Các thiết bị khác cần đăng nhập lại",
+                        "Master password changed. Other devices have to log in again",
+                    ),
+                };
+                return Ok(vec![self.view(), Update::Done(done)]);
+            }
+            Cmd::LogOutDevice(id) => {
+                let session = self.session.as_ref();
+                let session = session.ok_or("this device is not logged in")?;
+                session.remove_device(id.parse()?)?;
+                let devices = devices(session);
+                self.opened()?.devices = devices;
+                let done = text("Đã đăng xuất thiết bị đó", "That device is logged out");
+                return Ok(vec![self.view(), Update::Said(done)]);
             }
             Cmd::SetMail(email) => {
                 self.opened()?.vault.set_mail(&email)?;
@@ -889,7 +1011,10 @@ impl Desk {
             Cmd::Passkey(question) => return Ok(self.passkey_asked(question)),
             Cmd::UsePasskey { id, password } => return self.use_passkey(id, &password),
             Cmd::RefusePasskey(transaction) => return Ok(self.refuse_passkey(transaction)),
-            Cmd::Lock => self.open = None,
+            Cmd::Lock => {
+                self.open = None;
+                self.forget_open()?;
+            }
             Cmd::Logout => {
                 let session = self.session.take().ok_or("this device is not logged in")?;
                 self.open = None;
@@ -902,6 +1027,8 @@ impl Desk {
                 twice::Twice::forget(&self.home);
                 // The next person is asked again.
                 self.settings.check_leaks = false;
+                self.settings.stay = false;
+                self.forget_open()?;
                 self.settings.fetch_logos = false;
                 self.save_settings()?;
                 self.forget_hello()?;
@@ -916,12 +1043,47 @@ impl Desk {
                 self.save_settings()?;
             }
             Cmd::CheckLeaks(on) => self.check_leaks(on)?,
+            Cmd::StayOpen { on, password } => {
+                self.set_stay(on, &password)?;
+                let done = match on {
+                    true => text("Kho sẽ luôn mở trên máy này", "The vault stays open here"),
+                    false => text(
+                        "Kho lại tự khóa như trước",
+                        "The vault locks by itself again",
+                    ),
+                };
+                return Ok(vec![self.view(), Update::Done(done)]);
+            }
+            Cmd::ShowCabinet(on) => {
+                self.settings.cabinet = Some(on);
+                self.save_settings()?;
+            }
+            Cmd::SetTray(on) => {
+                // Without it nobody would see that the app has started.
+                if !on && self.computer.starts() == Some(true) {
+                    self.computer.set_start(false)?;
+                }
+                self.settings.tray = on;
+                self.save_settings()?;
+            }
+            Cmd::SetStart(on) => {
+                self.computer.set_start(on)?;
+                self.settings.tray |= on;
+                self.save_settings()?;
+            }
+            Cmd::HideScreen(on) => {
+                self.settings.hide_screen = on;
+                self.save_settings()?;
+            }
             Cmd::FetchLogos(on) => self.fetch_logos(on)?,
             Cmd::CheckNewer(on) => self.check_newer(on)?,
             Cmd::OpenNewer => self.open_newer()?,
             Cmd::Refresh => {
                 self.find_apps();
                 self.opened()?.fetch()?;
+                if let (Some(open), Some(session)) = (&mut self.open, &self.session) {
+                    open.devices = devices(session);
+                }
             }
             Cmd::FindApps => self.find_apps(),
             Cmd::Connect(id) => {
@@ -1306,6 +1468,7 @@ impl Desk {
             true => (None, None),
             false => (vault.mail().ok(), session.second().ok()),
         };
+        let devices = devices(&session);
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
         let uses = town::Uses::load(&self.home, &vault);
@@ -1339,12 +1502,14 @@ impl Desk {
             browsers,
             mail,
             second,
+            devices,
         };
         open.fetch()?;
         open.look_for_requests(&self.home)?;
         self.open = Some(open);
         self.load_cloud();
         self.find_apps();
+        self.stay_again();
         Ok(())
     }
 
@@ -1406,7 +1571,11 @@ impl Desk {
             self.computer.clear(value.as_str());
         }
         let limit = Duration::from_secs(u64::from(self.settings.lock_after) * 60);
-        if self.open.is_some() && !limit.is_zero() && self.last_use.elapsed() > limit {
+        let stays = self.stays() == Some(true);
+        if stays && self.open_by_itself() {
+            return vec![self.view()];
+        }
+        if self.open.is_some() && !stays && !limit.is_zero() && self.last_use.elapsed() > limit {
             self.open = None;
             return vec![self.view()];
         }
@@ -1442,6 +1611,9 @@ impl Desk {
             open.fetched = Instant::now();
             changed |= open.fetch().is_ok();
         }
+        if let (true, Some(session)) = (changed, &self.session) {
+            open.devices = devices(session);
+        }
         if changed || news {
             self.list_passkeys();
             return vec![self.view()];
@@ -1469,6 +1641,13 @@ impl Desk {
     fn view(&self) -> Update {
         let mut view = View {
             lock_after: self.settings.lock_after,
+            tray: self.settings.tray,
+            stays: self.stays(),
+            starts: self.computer.starts(),
+            hides: self
+                .computer
+                .can_hide()
+                .then_some(self.settings.hide_screen),
             can_hello: self.can_hello,
             needs_pin: self.needs_pin,
             hello: self.has_hello(),
@@ -1494,7 +1673,10 @@ impl Desk {
         }
         if let Some(open) = &self.open {
             view.stage = Stage::Open;
+            let many = open.entries.len() > CROWDED;
+            view.cabinet = self.settings.cabinet.unwrap_or(many);
             view.mail = open.mail.clone();
+            view.devices = open.devices.iter().map(device_row).collect();
             open.show(&self.home, &self.apps, &mut view);
             view.newer = self.newer_view();
             view.leaks = open.leaks_view(self.settings.check_leaks);
@@ -1736,6 +1918,20 @@ impl Open {
     }
 
     /// What the search leaves, in the order of the list.
+    fn row(&self, entry: &Entry) -> Row {
+        let shares = self.shares.iter().filter(|share| share.item == entry.id);
+        Row {
+            id: entry.id.to_string(),
+            name: plain(&entry.item.name),
+            about: plain(about(&entry.item)),
+            has_password: Field::Password.of(&entry.item).is_some(),
+            logo: self.logo(entry),
+            agents: shares.count(),
+            weak: Self::is_weak(entry),
+            leaked: self.leaks.times(entry).is_some(),
+        }
+    }
+
     fn found(&self) -> Vec<&Entry> {
         let words = fold(&self.query);
         let words: Vec<_> = words.split_whitespace().collect();
@@ -1759,7 +1955,7 @@ impl Open {
         let found = self.found();
         view.total = self.entries.len();
         view.at = found.iter().position(|one| Some(one.id) == self.chosen);
-        view.items = found.into_iter().map(row).collect();
+        view.items = found.into_iter().map(|entry| self.row(entry)).collect();
         view.actions = actions(&self.query);
         view.detail = self.chosen().ok().map(|entry| self.detail(home, entry));
         view.town = self.town();
@@ -1952,7 +2148,7 @@ impl Open {
         let id = entry.id.to_string();
         let house = town.houses.iter().find(|one| one.id == id);
         Detail {
-            row: row(entry),
+            row: self.row(entry),
             house: house.map(|one| one.house).unwrap_or_default(),
             street: self
                 .street_of(entry)
@@ -2105,15 +2301,6 @@ fn copied() -> Update {
     ))
 }
 
-fn row(entry: &Entry) -> Row {
-    Row {
-        id: entry.id.to_string(),
-        name: plain(&entry.item.name),
-        about: plain(about(&entry.item)),
-        has_password: Field::Password.of(&entry.item).is_some(),
-    }
-}
-
 fn code(item: &Item) -> Option<Code> {
     let totp = Totp::parse(Field::Totp.of(item)?).ok()?;
     let time = now();
@@ -2154,6 +2341,26 @@ fn lasting(lasts: Lasts) -> Text {
         hours => (hours / 24, "ngày", "days"),
     };
     Text(format!("{count} {vi}"), format!("{count} {en}"))
+}
+
+/// Only shown in the settings, so nothing waits for it to work.
+fn devices(session: &Session) -> Vec<Device> {
+    match here::is_here(&session.server) {
+        true => Vec::new(),
+        false => session.devices().unwrap_or_default(),
+    }
+}
+
+fn device_row(device: &Device) -> DeviceRow {
+    DeviceRow {
+        id: device.id.to_string(),
+        name: plain(&device.name),
+        about: match device.current {
+            true => text("Thiết bị này", "This device"),
+            false => ago(device.last_seen.max(0) as u64),
+        },
+        current: device.current,
+    }
 }
 
 /// People type a name, not an address.

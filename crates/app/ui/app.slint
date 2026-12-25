@@ -10,7 +10,7 @@ import { Glyphs } from "glyphs.slint";
 import { GlyphButton, Choose, Pick } from "touch.slint";
 import { Welcome } from "welcome.slint";
 import { Finder, Answers } from "find.slint";
-import { Street } from "town.slint";
+import { Street, Gate } from "town.slint";
 import { Inside } from "house.slint";
 import { Side } from "side.slint";
 import { Paints } from "words.slint";
@@ -18,6 +18,9 @@ import { Look } from "look.slint";
 import { Agents } from "agents.slint";
 import { Import, Export } from "exchange.slint";
 import { Twice } from "twice.slint";
+import { Tray } from "tray.slint";
+import { Cabinet } from "cabinet.slint";
+export { Tray }
 import { Palette } from "std-widgets.slint";
 
 export { Theme, Lang, AppearanceEvents, Motion, Material } from "@cino-ui";
@@ -187,6 +190,7 @@ component StepDialog inherits Veil {
         if (root.ready) {
             State.busy = true;
             State.error = "";
+            if (root.kind == StepChange.stay-open) { State.stay-open(true, root.password); return; }
             State.change-second(root.kind, root.kind == StepChange.remove-passkey ? State.changing-passkey.id : root.text, root.password);
         }
     }
@@ -200,12 +204,14 @@ component StepDialog inherits Veil {
                 : root.kind == StepChange.remove-mail ? Lang.t("Tắt mã qua email?", "Turn off codes by mail?")
                 : root.naming ? Lang.t("Thêm passkey", "Add a passkey")
                 : root.kind == StepChange.remove-passkey ? Lang.t("Xóa passkey " + State.changing-passkey.name + "?", "Remove passkey " + State.changing-passkey.name + "?")
+                : root.kind == StepChange.stay-open ? Lang.t("Giữ kho luôn mở?", "Keep the vault open?")
                 : Lang.t("Tạo mã dự phòng mới", "Make new backup codes");
             subtitle: State.in-browser ? Lang.t("Tạo passkey ở trang vừa mở, rồi quay lại đây.", "Create the passkey on the page that opened, and come back here.")
                 : root.scanning ? Lang.t("Quét mã bằng app xác thực trên điện thoại. Đừng chỉ lưu trong Home Vault, vì cần mã này để vào Home Vault.", "Scan it with an app on your phone. Do not keep it only in Home Vault, because it is what lets you into Home Vault.")
                 : root.kind == StepChange.add-mail ? Lang.t("Khi đăng nhập thiết bị mới, mã sẽ gửi tới " + State.mail + ".", "New devices will need a code that is sent to " + State.mail + ".")
                 : root.naming ? Lang.t("Dùng khóa bảo mật, điện thoại hoặc Windows Hello.", "With a security key, a phone or Windows Hello.")
                 : root.kind == StepChange.new-codes ? Lang.t("Các mã cũ sẽ không dùng được nữa.", "The old ones stop working.")
+                : root.kind == StepChange.stay-open ? Lang.t("Ai dùng được tài khoản Windows này sẽ mở được kho, kể cả sau khi khởi động lại. Chỉ bật trên máy riêng của bạn.", "Whoever can use this Windows account can open the vault, also after a restart. Only for a computer of your own.")
                 : Lang.t("Nhập mật khẩu chính để xác nhận.", "Type the master password to confirm.");
         }
         if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
@@ -251,7 +257,7 @@ component StepDialog inherits Veil {
             MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.leave-browser(); State.changing = StepChange.none; } }
             if !State.in-browser: MaterialButton {
                 text: root.naming ? Lang.t("Tiếp tục", "Continue")
-                    : root.scanning || root.kind == StepChange.add-mail ? Lang.t("Bật", "Turn on")
+                    : root.scanning || root.kind == StepChange.add-mail || root.kind == StepChange.stay-open ? Lang.t("Bật", "Turn on")
                     : root.kind == StepChange.new-codes ? Lang.t("Tạo mã", "Make codes")
                     : root.kind == StepChange.remove-passkey ? Lang.t("Xóa", "Remove")
                     : Lang.t("Tắt", "Turn off");
@@ -261,6 +267,47 @@ component StepDialog inherits Veil {
             }
         }
     }
+}
+
+// For someone who knows the old one. Who forgot it needs the recovery code.
+component NewPassword inherits Veil {
+    property <string> old;
+    property <string> password;
+    property <string> again;
+    property <bool> ready: !State.busy && root.old != "" && root.password != "" && root.again != "";
+    function go-on() {
+        if (root.ready) {
+            State.busy = true;
+            State.error = "";
+            State.change-password(root.old, root.password, root.again);
+        }
+    }
+    Sheet {
+        content-width: min(420px, root.width - 32px);
+        DialogHeader {
+            title: Lang.t("Đổi mật khẩu chính", "Change the master password");
+            subtitle: State.here ? Lang.t("Các bản sao lưu cũ vẫn mở bằng mật khẩu cũ. Mã khôi phục không đổi.", "Older backups still open with the old password. The recovery code stays the same.")
+                : Lang.t("Các thiết bị khác sẽ bị đăng xuất. Mã khôi phục không đổi.", "The other devices are logged out. The recovery code stays the same.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        Labelled {
+            label: Lang.t("Mật khẩu hiện tại", "Current password");
+            first := SecretField { label: Lang.t("Mật khẩu hiện tại", "Current password"); text <=> root.old; accepted => { root.go-on(); } }
+        }
+        Labelled {
+            label: Lang.t("Mật khẩu mới, ít nhất 12 ký tự", "New password, at least 12 characters");
+            SecretField { label: Lang.t("Mật khẩu mới", "New password"); text <=> root.password; accepted => { root.go-on(); } }
+        }
+        Labelled {
+            label: Lang.t("Nhập lại mật khẩu mới", "New password again");
+            SecretField { label: Lang.t("Nhập lại mật khẩu mới", "New password again"); text <=> root.again; accepted => { root.go-on(); } }
+        }
+        DialogFooter {
+            MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.error = ""; State.changing = StepChange.none; } }
+            MaterialButton { text: Lang.t("Đổi mật khẩu", "Change password"); primary: true; enabled: root.ready; clicked => { root.go-on(); } }
+        }
+    }
+    init => { first.focus-input(); }
 }
 
 // A new mail address counts once the code sent there comes back.
@@ -561,13 +608,28 @@ export component AppWindow inherits Window {
             y: root.bar;
             width: root.width;
             height: root.height - self.y;
-            if root.page == 0: Street {
+            if root.page == 0 && !State.cabinet: Street {
                 x: 0;
                 width: parent.width;
                 inset: root.wide ? root.side : 0px;
                 height: parent.height;
                 inside: State.inside && State.has-detail;
                 enter(id) => { root.enter-house(id); }
+                show-waiting => { root.go(1); }
+            }
+            if root.page == 0 && State.cabinet && !State.inside: Cabinet {
+                // Under what the search says.
+                property <length> above: root.sought != "" ? 84px + Theme.line-grow : Theme.sp-3;
+                x: (root.wide ? root.side : 0px) + Theme.sp-4;
+                y: self.above;
+                width: parent.width - self.x - Theme.sp-4;
+                height: parent.height - self.y - Theme.sp-4 - (State.waiting.length > 0 ? 72px + Theme.line-grow : 0px);
+                enter(id) => { root.enter-house(id); }
+            }
+            if root.page == 0 && State.cabinet && !State.inside && State.waiting.length > 0: Gate {
+                x: (root.wide ? root.side : 0px) + Theme.sp-4;
+                y: parent.height - self.height - Theme.sp-4;
+                width: min(self.preferred-width, parent.width - self.x - Theme.sp-4);
                 show-waiting => { root.go(1); }
             }
             if root.page == 0 && State.total == 0 && root.sought == "": Rectangle {
@@ -669,7 +731,8 @@ export component AppWindow inherits Window {
     if State.form-open: Form { }
     if root.adding-agent: AddAgent { closed => { root.adding-agent = false; } }
     if State.mail-open: MailAddress { }
-    if State.changing != StepChange.none: StepDialog { }
+    if State.changing == StepChange.new-password: NewPassword { }
+    if State.changing != StepChange.none && State.changing != StepChange.new-password: StepDialog { }
     if State.exporting: Export { }
     if State.coming.step != Coming.nothing: Import { }
     if State.twice.open && State.coming.step == Coming.nothing: Twice { }

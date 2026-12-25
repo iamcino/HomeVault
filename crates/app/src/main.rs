@@ -8,6 +8,7 @@ mod paint;
 mod show;
 #[cfg(test)]
 mod tests;
+mod tray;
 #[cfg(windows)]
 mod windows;
 
@@ -47,7 +48,11 @@ fn main() -> Result<()> {
     let (sender, commands) = mpsc::channel();
     let asked = sender.clone();
     let ask = move |question| drop(asked.send(Cmd::Browser(question)));
+    let hidden = args.iter().any(|arg| arg == tray::HIDDEN);
     if browser::serve(&home, ask)?.is_none() {
+        if hidden {
+            return Ok(());
+        }
         return browser::show_running(&home);
     }
     #[cfg(windows)]
@@ -55,6 +60,7 @@ fn main() -> Result<()> {
         windows::serve(sender.clone());
         BACKGROUND.store(windows::is_wanted(&args), Ordering::Relaxed);
     }
+    BACKGROUND.fetch_or(hidden, Ordering::Relaxed);
     let ui = AppWindow::new()?;
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
     show::choose_material(
@@ -81,8 +87,13 @@ fn main() -> Result<()> {
             // Nothing to do when the window is gone: the app is closing.
             let _ = window.upgrade_in_event_loop(move |ui| {
                 show::update(&ui, updates);
+                tray::follow(&ui);
+                #[cfg(windows)]
+                windows::hide_from_pictures(ui.window(), ui.global::<State>().get_hides());
                 // Nobody sees the app, and the next question starts it again.
-                if idle && BACKGROUND.load(Ordering::Relaxed) && !ui.window().is_visible() {
+                let stays = tray::STAYS.load(Ordering::Relaxed);
+                let unseen = BACKGROUND.load(Ordering::Relaxed) && !ui.window().is_visible();
+                if idle && unseen && !stays {
                     let _ = slint::quit_event_loop();
                 }
             });
@@ -93,12 +104,17 @@ fn main() -> Result<()> {
     let refuse = send.clone();
     ui.window().on_close_requested(move || {
         refuse(Cmd::RefusePasskey(None));
+        if tray::STAYS.load(Ordering::Relaxed) {
+            // The next question finds nobody looking at the window.
+            BACKGROUND.store(true, Ordering::Relaxed);
+        }
         if !BACKGROUND.load(Ordering::Relaxed) {
             let _ = slint::quit_event_loop();
         }
         slint::CloseRequestResponse::HideWindow
     });
     show::connect(&ui, send.clone());
+    tray::make(&ui, send.clone())?;
     send(Cmd::Start);
     let clock = slint::Timer::default();
     clock.start(
@@ -203,6 +219,31 @@ impl Computer for System {
     #[cfg(windows)]
     fn hello_sign(&mut self, new: bool, what: &[u8]) -> Result<Vec<u8>> {
         windows::sign(new, what)
+    }
+
+    #[cfg(windows)]
+    fn starts(&self) -> Option<bool> {
+        Some(windows::starts())
+    }
+
+    #[cfg(windows)]
+    fn set_start(&self, on: bool) -> Result<()> {
+        windows::set_start(on)
+    }
+
+    #[cfg(windows)]
+    fn can_keep(&self) -> bool {
+        true
+    }
+
+    #[cfg(windows)]
+    fn keep(&self, what: &[u8]) -> Result<Vec<u8>> {
+        windows::keep(what)
+    }
+
+    #[cfg(windows)]
+    fn kept(&self, closed: &[u8]) -> Result<Vec<u8>> {
+        windows::kept(closed)
     }
 
     #[cfg(windows)]

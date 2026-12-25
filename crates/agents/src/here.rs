@@ -67,7 +67,7 @@ pub fn create(home: &Home, password: &str) -> Result<(Session, Code)> {
         &invite,
         &person(),
         password,
-        &device_name(),
+        &device_name("hv"),
     )?;
     Ok(made)
 }
@@ -91,7 +91,7 @@ pub fn forget_sync(home: &Home) -> Result<()> {
 
 pub fn open(home: &Home, password: &str) -> Result<Session> {
     let name = known_owner(home)?;
-    match Session::login(&address(home)?, &name, password, &device_name()) {
+    match Session::login(&address(home)?, &name, password, &device_name("hv")) {
         // The name is right, so it can only be the password.
         Err(error) if error.is_logged_out() => Err(ClientError::WrongPassword.into()),
         other => Ok(other?.done()?),
@@ -104,7 +104,7 @@ pub fn recover(home: &Home, code: &str, password: &str) -> Result<(Session, Code
     let name = known_owner(home)?;
     let code = Code::parse(code).map_err(|_| WRONG)?;
     let reset = vault(home)?.store().reset_code(&name, now() as i64)?;
-    let device = device_name();
+    let device = device_name("hv");
     match Session::recover(&address(home)?, &reset, &code, password, &device) {
         Err(ClientError::WrongCode) => Err(WRONG.into()),
         other => {

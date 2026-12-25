@@ -50,6 +50,11 @@ Check "the old broker ended" $running.WaitForExit(1000)
 Check "nothing old is left" (!(Get-ChildItem $folder -Filter "*old-home-vault*"))
 Check "hv is in the list once" (@((Path).Split(";") -eq $folder).Count -eq 1)
 
+# The app adds this when it is to start by itself.
+$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+if (!(Test-Path $run)) { New-Item $run | Out-Null }
+Set-ItemProperty $run "Home Vault" "`"$folder\home-vault.exe`" --hidden"
+
 # Never back to an older version.
 Set-ItemProperty $entry DisplayVersion "999.0.0"
 Check "a newer version stays" ((Run $setup "--silent") -eq 4)
@@ -57,6 +62,7 @@ Check "a newer version stays" ((Run $setup "--silent") -eq 4)
 Check "it is removed" ((Run "$folder\uninstall-home-vault.exe" "--silent") -eq 0)
 Check "the folder is gone" (!(Test-Path $folder))
 Check "Windows forgot it" (!(Test-Path $entry))
+Check "nothing starts at login" (!(Get-ItemProperty $run)."Home Vault")
 Check "the Start menu is as before" (!(Test-Path $link))
 Check "the list of folders is as before" ((Path).TrimEnd(";") -eq $before.TrimEnd(";"))
 Check "what is mine stays" ((Get-Content "$vault\kept.txt") -eq "mine")

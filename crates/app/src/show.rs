@@ -43,7 +43,7 @@ pub fn appear(ui: &AppWindow) -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
-fn front(ui: &AppWindow) {
+pub fn front(ui: &AppWindow) {
     // Trouble with the screen shows itself.
     let _ = appear(ui);
     cino_ui::window::bring_to_front(ui.window());
@@ -120,6 +120,14 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_change_second, |step, text, password| {
         change_second(step, text.into(), password.into())
     });
+    on!(on_change_password, |old, password, again| {
+        Cmd::ChangePassword {
+            old: old.into(),
+            password: password.into(),
+            again: again.into(),
+        }
+    });
+    on!(on_log_out_device, |id| Cmd::LogOutDevice(id.into()));
     on!(on_set_mail, |email| Cmd::SetMail(email.into()));
     on!(on_confirm_mail, |code| Cmd::ConfirmMail(code.into()));
     on!(on_backup, || Cmd::Backup);
@@ -155,6 +163,14 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_unlock_with_hello, || Cmd::UnlockWithHello);
     on!(on_set_hello, |on| Cmd::SetHello(on));
     on!(on_fetch_logos, |on| Cmd::FetchLogos(on));
+    on!(on_stay_open, |on, password| Cmd::StayOpen {
+        on,
+        password: password.into(),
+    });
+    on!(on_show_cabinet, |on| Cmd::ShowCabinet(on));
+    on!(on_set_tray, |on| Cmd::SetTray(on));
+    on!(on_set_start, |on| Cmd::SetStart(on));
+    on!(on_hide_screen, |on| Cmd::HideScreen(on));
     on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
     on!(on_check_newer, |on| Cmd::CheckNewer(on));
     on!(on_open_newer, || Cmd::OpenNewer);
@@ -403,7 +419,10 @@ fn change_second(step: StepChange, text: String, password: String) -> Cmd {
         StepChange::AddMail => Change::SetMail { on: true },
         StepChange::RemoveMail => Change::SetMail { on: false },
         StepChange::RemovePasskey => Change::RemovePasskey { id: text },
-        StepChange::NewCodes | StepChange::None => Change::NewBackupCodes,
+        StepChange::NewCodes
+        | StepChange::NewPassword
+        | StepChange::StayOpen
+        | StepChange::None => Change::NewBackupCodes,
     };
     Cmd::ChangeSecond { change, password }
 }
@@ -480,10 +499,28 @@ fn show(state: &State, town: &Town, view: View) {
             }),
         );
     }
+    set(
+        &state.get_devices(),
+        |new| state.set_devices(new),
+        rows(view.devices, |one| DeviceRow {
+            id: one.id.into(),
+            name: one.name.into(),
+            about: words(one.about),
+            current: one.current,
+        }),
+    );
     state.set_knows_mail(view.mail.is_some());
     let mail = view.mail.unwrap_or_default();
     state.set_can_mail(mail.on);
     state.set_mail(mail.email.unwrap_or_default().into());
+    state.set_cabinet(view.cabinet);
+    state.set_tray(view.tray);
+    state.set_can_stay(view.stays.is_some());
+    state.set_stays(view.stays.unwrap_or_default());
+    state.set_can_start(view.starts.is_some());
+    state.set_starts(view.starts.unwrap_or_default());
+    state.set_can_hide(view.hides.is_some());
+    state.set_hides(view.hides.unwrap_or_default());
     state.set_lock_after(view.lock_after as i32);
     state.set_newer(NewerRow {
         on: view.newer.on,
@@ -701,7 +738,7 @@ fn show(state: &State, town: &Town, view: View) {
                 id: one.id,
                 name: one.username,
                 about: one.name,
-                has_password: false,
+                ..desk::Row::default()
             })
         }),
     );
@@ -871,6 +908,10 @@ fn item(row: desk::Row) -> ItemRow {
         name: row.name.into(),
         about: row.about.into(),
         has_password: row.has_password,
+        logo: paint::logo(row.logo.as_ref()),
+        agents: row.agents as i32,
+        weak: row.weak,
+        leaked: row.leaked,
     }
 }
 

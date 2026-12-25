@@ -191,7 +191,7 @@ impl Owner {
                 &args.invite,
                 &args.name,
                 &password,
-                &device_name(),
+                &device_name("hv"),
             )?,
         };
         self.home.save_session(&session)?;
@@ -217,7 +217,8 @@ impl Owner {
         let code = self.prompt.secret("Recovery code")?;
         let code = Code::parse(&code).map_err(|_| "the recovery code is wrong")?;
         let password = self.prompt.new_password()?;
-        let (session, code) = Session::recover(&server, &reset, &code, &password, &device_name())?;
+        let (session, code) =
+            Session::recover(&server, &reset, &code, &password, &device_name("hv"))?;
         println!("The master password is changed.");
         show_recovery(&code);
         let session = self.second_step(session?)?;
@@ -292,7 +293,7 @@ impl Owner {
         let session = match args.here {
             true => here::open(&self.home, &password)?,
             false => {
-                let step = Session::login(&args.server, &args.name, &password, &device_name())?;
+                let step = Session::login(&args.server, &args.name, &password, &device_name("hv"))?;
                 self.second_step(step)?
             }
         };

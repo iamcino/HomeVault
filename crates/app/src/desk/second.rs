@@ -200,7 +200,7 @@ impl Desk {
         let way = WayBack::open()?;
         let page = PasskeyPage::Make { session }.address(way.port(), way.state());
         let name = match name.trim() {
-            "" => device_name(),
+            "" => device_name("Home Vault"),
             name => name.into(),
         };
         let password = password.to_owned().into();

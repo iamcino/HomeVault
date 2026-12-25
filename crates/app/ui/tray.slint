@@ -1,0 +1,19 @@
+// The icon beside the clock, for when the window is closed and the app goes on.
+export component Tray inherits SystemTrayIcon {
+    in property <bool> english;
+    in property <bool> unlocked;
+    in property <image> picture;
+    callback open();
+    callback lock();
+    callback quit();
+    icon: root.picture;
+    title: "Home Vault";
+    tooltip: root.unlocked ? (root.english ? "Home Vault, open" : "Home Vault, đang mở") : (root.english ? "Home Vault, locked" : "Home Vault, đang khóa");
+    clicked => { root.open(); }
+    Menu {
+        MenuItem { title: root.english ? "Open Home Vault" : "Mở Home Vault"; activated => { root.open(); } }
+        MenuItem { title: root.english ? "Lock now" : "Khóa ngay"; enabled: root.unlocked; activated => { root.lock(); } }
+        MenuSeparator { }
+        MenuItem { title: root.english ? "Quit" : "Thoát"; activated => { root.quit(); } }
+    }
+}

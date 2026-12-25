@@ -26,7 +26,7 @@ use vault_agents::{
     wire::{self, Answer, Ask, What},
     Result,
 };
-use vault_client::Lasts;
+use vault_client::{second::LoginStep, Lasts, Session};
 use vault_core::{
     code::Code,
     ctap,
@@ -77,6 +77,8 @@ struct Fake {
     cloud: RefCell<Option<Service>>,
     /// Who knows about stolen passwords.
     leaks: RefCell<String>,
+    starts: Cell<bool>,
+    person: Cell<u8>,
     /// Who knows about newer versions.
     releases: RefCell<String>,
     page: RefCell<String>,
@@ -147,6 +149,34 @@ impl Computer for Copied {
     fn releases(&self) -> String {
         self.0.releases.borrow().clone()
     }
+    fn starts(&self) -> Option<bool> {
+        Some(self.0.starts.get())
+    }
+
+    fn set_start(&self, on: bool) -> Result<()> {
+        self.0.starts.set(on);
+        Ok(())
+    }
+
+    fn can_keep(&self) -> bool {
+        true
+    }
+
+    fn keep(&self, what: &[u8]) -> Result<Vec<u8>> {
+        Ok(what.iter().map(|byte| byte ^ self.0.person.get()).collect())
+    }
+
+    fn kept(&self, closed: &[u8]) -> Result<Vec<u8>> {
+        match self.0.person.get() {
+            0x5a => self.keep(closed),
+            _ => Err("it is not for this person".into()),
+        }
+    }
+
+    fn can_hide(&self) -> bool {
+        true
+    }
+
     fn leaks(&self) -> String {
         self.0.leaks.borrow().clone()
     }
@@ -228,6 +258,7 @@ impl App {
         ui.show().unwrap();
         let computer: Rc<Fake> = Rc::default();
         computer.apps.replace(folder.join("apps"));
+        computer.person.set(0x5a);
         let mut app = Self {
             desk: Desk::new(home.clone(), Box::new(Copied(Rc::clone(&computer)))),
             ui,
@@ -298,15 +329,21 @@ impl App {
 
     /// Opens this sheet of the settings, if it is not open yet.
     fn sheet(&mut self, name: &str) {
+        self.look_below();
         if self.button(name).accessible_expanded() != Some(true) {
             self.click(name);
         }
     }
 
-    /// For what is further down than the window shows.
-    fn click_below(&mut self, label: &str) {
+    /// Makes the window so high that nothing has to be scrolled to.
+    fn look_below(&self) {
         let window = self.ui.window();
         cino_ui::render::render(window, 1100, 1500, 1.0, Duration::ZERO).unwrap();
+    }
+
+    /// For what is further down than the window shows.
+    fn click_below(&mut self, label: &str) {
+        self.look_below();
         self.click(label);
     }
 
@@ -1415,8 +1452,10 @@ fn everything_is_found_and_done_from_the_keyboard() {
     assert_eq!(app.state().get_items().row_count(), 0);
     app.shot("command");
     app.keys([Key::Return]);
+    app.look_below();
     app.button("Browsers");
     app.with_ctrl("f");
+    app.look_below();
     assert!(app.all("Browsers").is_empty());
     app.with_ctrl("n");
     assert!(app.state().get_form_open());
@@ -2136,4 +2175,203 @@ fn houses_carry_the_logos_of_their_websites() {
     app.click("Edit Logo");
     app.click("Delete");
     assert!(!has_logo(&app));
+}
+
+#[test]
+fn a_new_master_password_logs_out_the_other_devices() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "Kd8-GitHub-vQ2m-xT7z", "");
+    let login = |name: &str, password: &str| {
+        let step = Session::login(&app.server, "cino", password, name).unwrap();
+        let LoginStep::Done(session) = step else {
+            panic!("there is no second step")
+        };
+        session
+    };
+    let (laptop, phone) = (login("Laptop", PASSWORD), login("Phone", PASSWORD));
+    app.sent.borrow_mut().push(Cmd::Refresh);
+    app.settle();
+    let names = |app: &App| {
+        let rows = app.state().get_devices();
+        rows.iter()
+            .map(|one| one.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&app)[1..], ["Laptop", "Phone"]);
+
+    app.click("Settings");
+    app.sheet("Logged in devices");
+    app.shot("devices-settings");
+    app.click("Log out Laptop");
+    assert_eq!(names(&app)[1..], ["Phone"]);
+    assert!(laptop.devices().is_err() && phone.devices().is_ok());
+
+    let new = "seven quiet lamps by the river";
+    app.sheet("Account");
+    app.click("Change master password");
+    app.write("Current password", "not the password");
+    app.write("New password", new);
+    app.write("New password again", new);
+    app.shot("password-change");
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), "The master password is wrong");
+    app.write("Current password", PASSWORD);
+    app.click("Change password");
+    assert_eq!(app.state().get_error(), "");
+    assert!(app.state().get_changing() == StepChange::None);
+    assert_eq!(names(&app).len(), 1);
+    assert!(phone.devices().is_err());
+
+    // This one stays, and opens with the new one.
+    app.with_ctrl("l");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert!(app.state().get_stage() == Stage::Locked);
+    app.write("Master password", new);
+    app.click("Unlock");
+    assert!(app.state().get_stage() == Stage::Open);
+    assert_eq!(app.state().get_total(), 1);
+}
+
+#[test]
+fn the_app_stays_and_starts_only_when_it_is_told_to() {
+    let mut app = App::new();
+    app.register();
+    app.click("Settings");
+    app.sheet("The app on this computer");
+    let now = |app: &App| {
+        let state = app.state();
+        (state.get_tray(), state.get_starts(), state.get_hides())
+    };
+    assert_eq!(now(&app), (false, false, false));
+    app.shot("app-settings");
+    // Starting without a window needs the icon beside the clock.
+    app.click("Turn on start with the computer");
+    assert_eq!(now(&app), (true, true, false));
+    assert!(app.computer.starts.get());
+    app.click("Turn off stay when the window is closed");
+    assert_eq!(now(&app), (false, false, false));
+    assert!(!app.computer.starts.get());
+    app.click("Turn on stay when the window is closed");
+    app.sheet("Security");
+    app.click("Turn on hide from screenshots");
+    assert_eq!(now(&app), (true, false, true));
+    // It is about this computer, not about who uses it.
+    app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
+    app.sent.borrow_mut().push(Cmd::Start);
+    app.settle();
+    assert_eq!(now(&app), (true, false, true));
+}
+
+#[test]
+fn the_vault_stays_open_until_it_is_locked_by_hand() {
+    let mut app = App::new();
+    app.register();
+    let restart = |app: &mut App| {
+        app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
+        app.sent.borrow_mut().push(Cmd::Start);
+        app.settle();
+        app.state().get_stage() == Stage::Open
+    };
+    let kept = app.home.path("stay.json");
+    let settings = |app: &mut App| {
+        app.click("Settings");
+        app.sheet("Security");
+    };
+    assert!(!restart(&mut app));
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    settings(&mut app);
+    app.click("Turn on stay open on this computer");
+    app.write("Master password", "not the password");
+    app.click_below("Turn on");
+    assert_eq!(app.state().get_error(), "The master password is wrong");
+    assert!(!kept.exists());
+    app.write("Master password", PASSWORD);
+    app.shot("stay-dialog");
+    app.click_below("Turn on");
+    assert!(app.state().get_stays() && kept.exists());
+    app.shot("stay-settings");
+    assert!(restart(&mut app));
+
+    // Locking by hand counts, also after a restart, and once.
+    app.with_ctrl("l");
+    assert!(!kept.exists() && !restart(&mut app));
+    app.sent.borrow_mut().push(Cmd::Tick);
+    app.settle();
+    assert!(app.state().get_stage() == Stage::Locked);
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    assert!(restart(&mut app));
+
+    // Another person cannot use the file.
+    app.computer.person.set(0x11);
+    assert!(!restart(&mut app) && !kept.exists());
+    app.computer.person.set(0x5a);
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+    settings(&mut app);
+    app.click("Turn off stay open on this computer");
+    assert!(!kept.exists() && !restart(&mut app));
+}
+
+#[test]
+fn many_items_stand_in_a_cabinet() {
+    let mut app = App::new();
+    app.register();
+    app.add("Router", "admin", "admin", "");
+    assert!(!app.state().get_cabinet());
+    // A lot of them come from another device.
+    let step = Session::login(&app.server, "cino", PASSWORD, "Phone").unwrap();
+    let LoginStep::Done(phone) = step else {
+        panic!("there is no second step")
+    };
+    let vault = phone.unlock(PASSWORD).unwrap();
+    let names = [
+        "GitHub",
+        "GitLab",
+        "Figma",
+        "Notion",
+        "Slack",
+        "MoMo",
+        "PayPal",
+        "Techcombank",
+        "Shopee",
+        "Netflix",
+        "Spotify",
+        "Steam",
+    ];
+    let mut none = Vec::new();
+    for at in 0..130 {
+        let turn = at / names.len();
+        let draft = vault_client::Draft {
+            login: true,
+            name: match turn {
+                0 => names[at].into(),
+                _ => format!("{} {}", names[at % names.len()], turn + 1),
+            },
+            username: "cino@example.com".into(),
+            password: format!("Kd8-{at}-vQ2m-xT7z-Rw"),
+            ..Default::default()
+        };
+        draft.save(&vault, &mut none).unwrap();
+    }
+    app.sent.borrow_mut().push(Cmd::Refresh);
+    app.settle();
+    assert_eq!(app.state().get_items().row_count(), 131);
+    assert!(app.state().get_cabinet());
+    app.shot("cabinet");
+    // Only those that can be seen are made.
+    let drawers = names.iter().map(|name| app.all(name).len()).sum::<usize>();
+    assert!(drawers < 12, "{drawers}");
+
+    app.write("Search the vault", "router");
+    app.shot("cabinet-found");
+    app.click("Router");
+    assert_eq!(app.state().get_detail().name, "Router");
+    assert!(app.state().get_inside());
+    app.click("Back to the cabinet");
+    app.click("Show the town");
+    assert!(!app.state().get_cabinet());
 }

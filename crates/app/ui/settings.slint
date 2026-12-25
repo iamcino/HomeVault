@@ -128,6 +128,12 @@ export component Settings {
                 subtitle: State.here ? Lang.t("Kho nằm trên máy này", "The vault is on this computer") : State.server;
                 MaterialButton { text: Lang.t("Đăng xuất", "Log out"); clicked => { State.logout(); } }
             }
+            Rule { }
+            Row {
+                title: Lang.t("Mật khẩu chính", "Master password");
+                subtitle: State.here ? Lang.t("Mở kho này và các bản sao lưu.", "Opens this vault and its backups.") : Lang.t("Khi đổi, các thiết bị khác sẽ bị đăng xuất.", "Changing it logs out the other devices.");
+                MaterialButton { text: Lang.t("Đổi mật khẩu", "Change it"); accessible-label: Lang.t("Đổi mật khẩu chính", "Change master password"); clicked => { root.change(StepChange.new-password); } }
+            }
             if State.knows-mail: Rule { }
             if State.knows-mail: Row {
                 title: "Email";
@@ -153,6 +159,26 @@ export component Settings {
                     text: self.on ? Lang.t("Tắt báo bản mới", "Stop update news") : Lang.t("Bật báo bản mới", "Get update news");
                     property <bool> on: State.newer.on;
                     clicked => { State.check-newer(!self.on); }
+                }
+            }
+        }
+        if State.devices.length > 0: Leaf {
+            name: "devices";
+            opened <=> root.opened;
+            icon: Glyphs.screen;
+            title: Lang.t("Thiết bị đã đăng nhập", "Logged in devices");
+            now: State.devices.length;
+            for device[at] in State.devices: VerticalLayout {
+                if at > 0: Rule { }
+                Row {
+                    title: device.name;
+                    subtitle: Lang.t(device.about.vi, device.about.en);
+                    if !device.current: MaterialButton {
+                        text: Lang.t("Đăng xuất", "Log out");
+                        accessible-label: self.text + " " + device.name;
+                        enabled: !State.busy;
+                        clicked => { State.busy = true; State.log-out-device(device.id); }
+                    }
                 }
             }
         }
@@ -241,20 +267,61 @@ export component Settings {
             }
         }
         Leaf {
+            name: "app";
+            opened <=> root.opened;
+            icon: Glyphs.house;
+            title: Lang.t("App trên máy này", "The app on this computer");
+            now: State.starts ? Lang.t("Mở cùng máy", "Starts with the computer") : State.tray ? Lang.t("Chạy ngầm khi đóng", "Stays when closed") : Lang.t("Đóng là thoát", "Closing ends it");
+            Row {
+                title: Lang.t("Chạy ngầm khi đóng cửa sổ", "Stay when the window is closed");
+                subtitle: Lang.t("App nằm cạnh đồng hồ để trình duyệt vẫn điền được mật khẩu. Kho vẫn tự khóa như thường.", "It waits beside the clock, so that browsers can still fill in passwords. The vault locks as usual.");
+                MaterialButton {
+                    text: State.tray ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                    accessible-label: self.text + " " + Lang.t("chạy ngầm khi đóng cửa sổ", "stay when the window is closed");
+                    clicked => { State.set-tray(!State.tray); }
+                }
+            }
+            if State.can-start: VerticalLayout {
+                Rule { }
+                Row {
+                    title: Lang.t("Mở cùng máy tính", "Start with the computer");
+                    subtitle: Lang.t("Bắt đầu cạnh đồng hồ, không hiện cửa sổ.", "It starts beside the clock, without its window.");
+                    MaterialButton {
+                        text: State.starts ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                        accessible-label: self.text + " " + Lang.t("mở cùng máy tính", "start with the computer");
+                        clicked => { State.set-start(!State.starts); }
+                    }
+                }
+            }
+        }
+        Leaf {
             name: "security";
             opened <=> root.opened;
             icon: Glyphs.lock;
             title: Lang.t("Bảo mật", "Security");
-            now: State.lock-after == 0 ? Lang.t("Không tự khóa", "Never locks by itself") : Lang.t("Tự khóa sau ", "Locks after ") + root.names[root.lock-at];
+            now: State.stays ? Lang.t("Luôn mở", "Stays open") : State.lock-after == 0 ? Lang.t("Không tự khóa", "Never locks by itself") : Lang.t("Tự khóa sau ", "Locks after ") + root.names[root.lock-at];
             Row {
                 title: Lang.t("Tự khóa khi không dùng", "Lock when not used");
-                subtitle: Lang.t("Khi khóa, khóa giải mã bị xóa khỏi bộ nhớ của app.", "Locking removes the keys from the app's memory.");
-                Pick {
+                subtitle: State.stays ? Lang.t("Đang tắt, vì kho luôn mở trên máy này.", "Off, because the vault stays open here.") : Lang.t("Khi khóa, khóa giải mã bị xóa khỏi bộ nhớ của app.", "Locking removes the keys from the app's memory.");
+                if !State.stays: Pick {
                     label: Lang.t("Tự khóa sau", "Lock after");
                     width: 150px;
                     current-index: root.lock-at;
                     model: root.names;
                     selected(at) => { State.set-lock-after(root.minutes[at]); }
+                }
+            }
+            if State.can-stay: VerticalLayout {
+                Rule { }
+                Row {
+                    title: Lang.t("Luôn mở trên máy này", "Stay open on this computer");
+                    subtitle: State.stays ? Lang.t("Không hỏi mật khẩu, kể cả sau khi khởi động lại. Bấm Khóa thì lần sau hỏi lại.", "No password, also after a restart. After you press Lock, it asks once.")
+                        : Lang.t("Mở kho một lần, sau đó không hỏi lại cho tới khi bạn khóa.", "Unlock once, and it does not ask again until you lock it.");
+                    MaterialButton {
+                        text: State.stays ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                        accessible-label: self.text + " " + Lang.t("luôn mở trên máy này", "stay open on this computer");
+                        clicked => { if (State.stays) { State.stay-open(false, ""); } else { root.change(StepChange.stay-open); } }
+                    }
                 }
             }
             Rule { }
@@ -285,6 +352,18 @@ export component Settings {
                     property <bool> on: State.logos.on;
                     accessible-label: self.text + " " + Lang.t("lấy logo của trang web", "get the logos of websites");
                     clicked => { State.fetch-logos(!self.on); }
+                }
+            }
+            if State.can-hide: VerticalLayout {
+                Rule { }
+                Row {
+                    title: Lang.t("Ẩn khỏi ảnh chụp màn hình", "Hide from screenshots");
+                    subtitle: Lang.t("Cửa sổ này không hiện trong ảnh chụp, video quay và khi chia sẻ màn hình.", "This window stays out of pictures, recordings and shared screens.");
+                    MaterialButton {
+                        text: State.hides ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
+                        accessible-label: self.text + " " + Lang.t("ẩn khỏi ảnh chụp màn hình", "hide from screenshots");
+                        clicked => { State.hide-screen(!State.hides); }
+                    }
                 }
             }
             if State.can-hello: VerticalLayout {

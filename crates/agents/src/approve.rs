@@ -88,7 +88,7 @@ pub fn stop(home: &Home, agent: Uuid, item: Option<Uuid>) -> Result<()> {
 
 /// Sets this machine up for an agent. The ticket is what the agent gets.
 pub fn set_up_agent(home: &Home, server: &str, code: &Code) -> Result<(String, Zeroizing<String>)> {
-    let login = AgentLogin::redeem(server, code, &device_name())?;
+    let login = AgentLogin::redeem(server, code, &device_name("hv"))?;
     let ticket = Code::generate()?;
     home.save_agent(&ticket, &login)?;
     Ok((login.name().into(), ticket.to_text()))

@@ -1,0 +1,128 @@
+// The other way to look at the vault: a cabinet with a drawer for every item,
+// in the order of their names. It shows hundreds at once where the town would
+// be crowded.
+
+import { ListView } from "std-widgets.slint";
+import {
+    Theme, Lang, FocusRing, InputModality, Motion, TooltipBubble, Material, MaterialSurface, MaterialPart, KeyFace,
+} from "@cino-ui";
+import { State, ItemRow } from "state.slint";
+import { LogoTile } from "words.slint";
+import { Lantern } from "town.slint";
+
+component Drawer {
+    in property <ItemRow> item;
+    in property <int> seed;
+    callback enter();
+    // One with a weak or a stolen password does not close.
+    property <bool> ajar: root.item.weak || root.item.leaked;
+    property <bool> warm: area.has-hover || (keys.has-focus && InputModality.keyboard);
+    property <string> trouble: root.item.leaked ? Lang.t("Mật khẩu đã lộ", "Stolen password") : root.item.weak ? Lang.t("Mật khẩu yếu", "Weak password") : "";
+    property <length> out: (root.ajar ? 5px : 0px) + (root.warm ? 3px : 0px);
+    animate out { duration: Motion.reduced ? 0ms : 180ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.item.name;
+    accessible-description: root.item.about + (root.trouble != "" ? ". " + root.trouble : "")
+        + (root.item.agents > 0 ? ". " + Lang.t(root.item.agents + " agent được dùng", root.item.agents + (root.item.agents == 1 ? " agent may use it" : " agents may use it")) : "");
+    accessible-item-selected: State.detail.id == root.item.id && State.has-detail;
+    accessible-action-default => { root.enter(); }
+    // What is dark behind a drawer that is pulled out.
+    if root.out > 0px: Rectangle { x: 6px; y: 0; width: root.width - 12px; height: 16px; border-radius: 5px; background: #000000.with-alpha(Theme.dark ? 0.5 : 0.24); }
+    front := Rectangle {
+        y: root.out;
+        height: root.height - 5px;
+        width: root.width;
+        face := KeyFace {
+            width: 100%;
+            height: 100%;
+            on: State.has-detail && State.detail.id == root.item.id;
+            down: area.pressed;
+            latches: false;
+            seed: root.seed;
+        }
+        HorizontalLayout {
+            y: face.sink;
+            height: 100%;
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                if root.item.logo.width > 0: LogoTile { size: 30px; logo: root.item.logo; }
+                if root.item.logo.width <= 0: Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: Material.paper ? 2px : 7px;
+                    background: root.ink.with-alpha(0.12);
+                    Text { text: root.item.initial; font-size: 15px; font-weight: 600; color: root.ink; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: root.item.name; min-width: 30px; overflow: elide; font-size: 14px; font-weight: 600; color: root.ink; }
+                Text { text: root.trouble != "" ? root.trouble : root.item.about; min-width: 30px; overflow: elide; font-size: 12px; color: root.trouble != "" && face.legend < 0.5 ? Theme.danger-text : root.ink.with-alpha(0.78); }
+            }
+            if root.item.agents > 0: VerticalLayout { alignment: center; Lantern { size: 20px; } }
+        }
+    }
+    property <color> ink: Material.on-fill.mix(Material.ink, face.legend);
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.enter(); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { Material.touched(4); root.enter(); } }
+    if root.item.about != "" && root.trouble != "": Tooltip { TooltipBubble { text: root.item.about; } }
+}
+
+export component Cabinet {
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    callback enter(string);
+    property <length> gap: 10px;
+    property <int> count: State.items.length;
+    property <length> inner: root.width - 2 * 18px - 12px;
+    property <int> columns: max(1, floor((root.inner + root.gap) / 206px));
+    property <length> wide: (root.inner - (root.columns - 1) * root.gap) / root.columns;
+    property <length> high: 66px + Theme.line-grow;
+    property <int> rows: ceil(root.count / root.columns);
+    property <length> needed: root.rows * root.high + 2 * 16px;
+    accessible-role: list;
+    accessible-label: Lang.t("Tủ", "Cabinet");
+    if root.count > 0: MaterialSurface {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: min(root.height, root.needed);
+        part: MaterialPart.well;
+        seed: 9;
+        list := ListView {
+            x: 18px;
+            y: 12px;
+            width: parent.width - 18px - 8px;
+            height: parent.height - 2 * 12px;
+            for row in root.rows: Rectangle {
+                height: root.high;
+                for column in root.columns: Rectangle {
+                    x: column * (root.wide + root.gap);
+                    width: root.wide;
+                    property <int> at: row * root.columns + column;
+                    if self.at < root.count: Drawer {
+                        y: 3px;
+                        height: parent.height - 6px;
+                        width: parent.width;
+                        item: State.items[parent.at];
+                        seed: 3 + mod(parent.at, 5);
+                        enter => { root.enter(self.item.id); }
+                    }
+                }
+            }
+        }
+    }
+}
