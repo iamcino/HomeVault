@@ -1,7 +1,7 @@
 // The window opens on one line to type in. The town goes to what it finds.
 
 import {
-    Theme, Lang, InputModality, Motion, Material, MaterialSurface, MaterialPart, MaterialRule,
+    Theme, Lang, InputModality, Motion, Material, MaterialSurface, MaterialSheet, MaterialPart, MaterialRule,
 } from "@cino-ui";
 import { State, ActionRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
@@ -151,7 +151,7 @@ export component Answers {
     callback enter();
     property <bool> found: State.has-detail && State.items.length > 0;
     preferred-height: all.preferred-height;
-    MaterialSurface { width: 100%; height: 100%; seed: 6; }
+    MaterialSheet { width: 100%; height: 100%; seed: 6; }
     all := VerticalLayout {
         width: 100%;
         padding-top: 6px;

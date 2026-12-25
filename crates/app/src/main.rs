@@ -65,6 +65,9 @@ fn main() -> Result<()> {
     let _kit = cino_ui::bootstrap!(ui, path: Some(home.path("appearance.json")));
     let season = show::season(SystemTime::now());
     show::choose_material(&ui, home.path("material"), season);
+    // The drop of the glass material. Without a graphics card the keys stay as
+    // they are.
+    let _drops = cino_ui::bind_drops!(ui, Drops);
 
     let ticking = Arc::new(AtomicBool::new(false));
     let window = ui.as_weak();

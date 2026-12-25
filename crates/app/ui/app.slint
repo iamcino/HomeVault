@@ -1,6 +1,6 @@
 import {
     Theme, Lang, Fluent, SidebarItem, Breakpoints, Page, Row,
-    Dialog, Material, MaterialGround, MaterialSurface, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
+    Dialog, Material, MaterialGround, MaterialSheet, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Toast, LinkText,
 } from "@cino-ui";
 import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy } from "state.slint";
@@ -23,7 +23,7 @@ import { Cabinet } from "cabinet.slint";
 export { Tray }
 import { Palette } from "std-widgets.slint";
 
-export { Theme, Lang, AppearanceEvents, Motion, Material } from "@cino-ui";
+export { Theme, Lang, AppearanceEvents, Motion, Material, Drops } from "@cino-ui";
 export { State, Town }
 
 component Form inherits Veil {
@@ -669,7 +669,7 @@ export component AppWindow inherits Window {
                 y: 24px;
                 width: min(420px, parent.width - 32px);
                 height: first.preferred-height;
-                MaterialSurface { width: 100%; height: 100%; seed: 3; }
+                MaterialSheet { width: 100%; height: 100%; seed: 3; }
                 first := Empty {
                     width: 100%;
                     icon: Glyphs.key;
@@ -697,7 +697,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 // The town fades out under the words.
                 if root.wide: Rectangle { width: parent.width + 28px; x: 0; background: @linear-gradient(90deg, Paints.sheet.with-alpha(0.94) 0%, Paints.sheet.with-alpha(0.9) 80%, Paints.sheet.with-alpha(0) 100%); }
-                if !root.wide: TouchArea { MaterialSurface { width: 100%; height: 100%; seed: 5; } }
+                if !root.wide: TouchArea { MaterialSheet { width: 100%; height: 100%; seed: 5; } }
                 Side {
                     width: 100%;
                     height: 100%;
@@ -733,9 +733,7 @@ export component AppWindow inherits Window {
             y: root.bar - 8px;
             width: min(root.width - 2 * Theme.sp-4, (State.season > 0 ? 5 : 4) * 84px + 2 * Theme.sp-3);
             height: look.preferred-height;
-            // Glass and ink would let the page through under the words.
-            Rectangle { background: Theme.dark ? #1c1d22 : #ffffff; border-radius: Material.r-well; border-width: 1px; border-color: Material.ink.with-alpha(0.16); drop-shadow-blur: 18px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000050; }
-            if !Material.ink-kind && !Material.glass: MaterialSurface { width: 100%; height: 100%; radius: Material.r-well; seed: 14; }
+            MaterialSheet { width: 100%; height: 100%; radius: Material.r-well; }
             TouchArea { }
             look := Look { width: 100%; }
         }

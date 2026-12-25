@@ -18,9 +18,6 @@ from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "extension" / "src" / "look"
 
-# Ink draws no cards and has no edge around a well.
-LEFT_OUT = {"ink-light-card", "ink-dark-card"}
-
 
 def main():
     OUT.mkdir(exist_ok=True)
@@ -30,7 +27,7 @@ def main():
         for old in OUT.glob("*.webp"):
             old.unlink()
         for path in sorted(pathlib.Path(made).glob("*.png")):
-            if path.stem in LEFT_OUT or (path.stem.endswith("-rule") and not path.stem.startswith("ink")):
+            if path.stem.endswith("-rule") and not path.stem.startswith("ink"):
                 continue
             picture = Image.open(path)
             if path.stem.endswith("-ground"):
