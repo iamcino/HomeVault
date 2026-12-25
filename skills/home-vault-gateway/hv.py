@@ -245,7 +245,7 @@ class Gateway:
         told = False
         while (answer := self.post(path, body))["status"] == "pending":
             if not told and answer["waiting_for"] == "owner":
-                say("waiting for the owner, who runs: hv approve")
+                say("waiting for the owner, who answers in Home Vault or with: hv approve")
                 say(f"request_id: {body['request_id']}")
                 told = True
             if time.monotonic() > end:

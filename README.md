@@ -247,7 +247,8 @@ hv agent add claude            # in ra biến HV_AGENT, đặt cho riêng agent 
 hv share GitHub claude         # mỗi lần dùng phải hỏi bạn
 hv share GitHub claude --auto  # tự dùng, không cần hỏi
 hv guide --install             # để agent tự biết cách dùng
-hv approve --watch             # trả lời các yêu cầu đang chờ
+hv approve --watch             # trả lời các yêu cầu đang chờ, kể cả của agent trên máy khác
+hv phone add                   # ghép điện thoại để trả lời từ đó
 hv log                         # agent nào đã dùng gì trên máy này
 ```
 
@@ -282,6 +283,7 @@ hv guide --gateway                # hướng dẫn để đưa cho agent
 Ở phía agent, thêm máy chủ MCP `https://<tên máy>.<tailnet>.ts.net/mcp` với token là giá trị `HV_AGENT`. Muse xin bạn duyệt khi nó gọi một địa chỉ Tailscale lần đầu, nên lần gọi đó có thể bị quá giờ. Nhập token ở trang cấu hình bảo mật của nền tảng, đừng dán vào khung chat.
 
 - Bí mật chỉ được gửi tới địa chỉ đã lưu trong mục. Địa chỉ `http://` không mã hóa trên đường truyền, nên chỉ lưu loại này cho mạng bạn tin cậy.
+- Bạn trả lời được từ app, extension, một máy khác, hoặc [từ điện thoại](docs/owner.vi.md#trả-lời-từ-điện-thoại).
 - Để khỏi duyệt từng lần, agent gửi được một kế hoạch: cần mục nào, trong bao lâu, để làm gì. Bạn duyệt một lần bằng `hv approve`.
 - Khi duyệt, bạn chọn thời gian: `0` hay `once` cho một lần, `30m`, `8h` hay `7d` cho một khoảng thời gian, `always` cho tới khi bạn thu hồi. `hv plans` xem những gì đang được phép, `hv plans --stop muse` thu hồi, thêm `--item GitHub` để chỉ thu hồi một mục.
 - Mục chưa đặt `--auto` phải chờ bạn trả lời bằng `hv approve`. Yêu cầu làm thay đổi dữ liệu (POST, PUT, PATCH, DELETE) luôn phải chờ, kể cả với mục `--auto` hay có kế hoạch, trừ khi trước đó bạn đã trả lời một yêu cầu thay đổi của mục đó bằng một khoảng thời gian hoặc `always`. Agent nhận "pending" rồi tự hỏi lại, và một yêu cầu hỏi lại nhiều lần vẫn chỉ được gửi một lần.

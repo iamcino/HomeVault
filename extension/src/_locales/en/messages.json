@@ -689,22 +689,42 @@
     "message": "Choose a file"
   },
   "importAsk": {
-    "message": "Import $1 items?"
+    "message": "Import $who$ items?",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "importNothing": {
     "message": "Everything is in the vault already"
   },
   "importKnown": {
-    "message": "Already here and left out: $1"
+    "message": "Already here and left out: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "importPasskeys": {
-    "message": "Passkeys that cannot be imported yet: $1"
+    "message": "Passkeys that cannot be imported yet: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "importDo": {
     "message": "Import"
   },
   "importDone": {
-    "message": "$1 items imported. Delete the file now, anyone can read it"
+    "message": "$who$ items imported. Delete the file now, anyone can read it",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "exportTitle": {
     "message": "Export passwords"
@@ -791,16 +811,31 @@
     "message": "Stolen passwords"
   },
   "leakedHint": {
-    "message": "This password was stolen: it was seen $1 times in stolen lists. Change it on the website too."
+    "message": "This password was stolen: it was seen $who$ times in stolen lists. Change it on the website too.",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "weakHint": {
     "message": "The door is ajar: this password is weak."
   },
   "sameLock": {
-    "message": "Same lock as $1."
+    "message": "Same lock as $who$.",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "agentsHere": {
-    "message": "Agents that may use it: $1"
+    "message": "Agents that may use it: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "manageAgents": {
     "message": "Manage agents"
@@ -842,7 +877,12 @@
     "message": "None yet"
   },
   "codesLeft": {
-    "message": "$1 left. Each works once"
+    "message": "$who$ left. Each works once",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "pasteCodes": {
     "message": "Paste it all here, each code is found by itself"
@@ -869,7 +909,15 @@
     "message": "No duplicates left"
   },
   "groupOf": {
-    "message": "Group $1 of $2"
+    "message": "Group $who$ of $what$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      },
+      "what": {
+        "content": "$2"
+      }
+    }
   },
   "copiesAgree": {
     "message": "The copies agree."
@@ -917,7 +965,12 @@
     "message": "Undone"
   },
   "otherCopy": {
-    "message": "$1 (other copy)"
+    "message": "$who$ (other copy)",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "securitySheet": {
     "message": "Security"
@@ -953,7 +1006,12 @@
     "message": "No password was stolen"
   },
   "leaksFound": {
-    "message": "Stolen passwords: $1"
+    "message": "Stolen passwords: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "leaksLater": {
     "message": "Not all could be asked about. It tries again later."
@@ -963,5 +1021,126 @@
   },
   "thisDevice": {
     "message": "This device"
+  },
+  "wantsToUse": {
+    "message": "$who$ wants to use $what$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      },
+      "what": {
+        "content": "$2"
+      }
+    }
+  },
+  "wantsPasskey": {
+    "message": "$who$ wants to save a new passkey in $what$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      },
+      "what": {
+        "content": "$2"
+      }
+    }
+  },
+  "agentSays": {
+    "message": "Says: “$who$”",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "changesThings": {
+    "message": "This changes something. It does not only look."
+  },
+  "refuse": {
+    "message": "Refuse"
+  },
+  "allow": {
+    "message": "Allow"
+  },
+  "allowFor": {
+    "message": "Allow for"
+  },
+  "timeOnce": {
+    "message": "Once"
+  },
+  "timeAlways": {
+    "message": "Until I stop it"
+  },
+  "timeOther": {
+    "message": "Another time"
+  },
+  "asAsked": {
+    "message": "$who$, as asked",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "howLong": {
+    "message": "How long"
+  },
+  "unit": {
+    "message": "Unit"
+  },
+  "typeNumber": {
+    "message": "Type a number"
+  },
+  "mayGoOn": {
+    "message": "$who$ may go on",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "wasRefused": {
+    "message": "$who$ was refused",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "leftTime": {
+    "message": "$who$ left",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "unknownItem": {
+    "message": "an item that is gone"
+  },
+  "phones": {
+    "message": "Phones"
+  },
+  "pairPhone": {
+    "message": "Answer agents from a phone"
+  },
+  "pairPhoneHint": {
+    "message": "The phone only says yes or no. It never gets a password."
+  },
+  "phoneNeeds": {
+    "message": "Needs a server with a domain and HTTPS"
+  },
+  "pairPhoneSteps": {
+    "message": "Scan this with the phone's camera. The code works once, for 15 minutes."
+  },
+  "phonePaired": {
+    "message": "$who$ is paired",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "masterToAllow": {
+    "message": "Master password to allow it"
   }
 }

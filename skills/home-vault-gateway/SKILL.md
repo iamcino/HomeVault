@@ -55,7 +55,7 @@ The last line of output is JSON. A command waits up to 10 minutes for the owner 
 2. Make a new UUID as `request_id`, and write a `purpose` that the owner understands, such as "list open issues for the weekly report".
 3. Call `call_api` or `totp`.
 4. If the answer has `"status": "pending"`, call `status` with the same `request_id`: every 10 seconds in the first minute, then every 30 seconds. If you cannot stay that long, save the `request_id` and check again from a scheduled job. A result can be picked up for one hour.
-5. If it is waiting for the owner, tell them to run `hv approve`, and what they will see there: `about` has the item, the action and your purpose.
+5. If it is waiting for the owner, tell them to answer in Home Vault, on their phone or with `hv approve`, and what they will see there: `about` has the item, the action and your purpose.
 
 ## Ask once, not each time
 

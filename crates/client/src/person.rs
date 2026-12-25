@@ -48,6 +48,7 @@ pub struct Entry {
     key: ItemKey,
 }
 
+#[derive(Clone)]
 pub struct Agent {
     pub account: Uuid,
     pub name: String,
@@ -554,11 +555,26 @@ impl Vault {
         serde_json::from_slice(&plain).map_err(|_| Error::Answer)
     }
 
+    pub fn server(&self) -> &str {
+        self.api.server()
+    }
+
+    pub(crate) fn api(&self) -> &Api {
+        &self.api
+    }
+
+    /// Seals something that only this agent can read and only the owner makes.
+    pub(crate) fn send(&self, agent: &Agent, context: &[u8], plain: &[u8]) -> Result<Blob> {
+        Ok(Blob(self.identity.send(
+            &agent.public_key,
+            context,
+            plain,
+        )?))
+    }
+
     pub fn decide(&self, agent: &Agent, request: Uuid, decision: Decision) -> Result<Blob> {
         let plain = serde_json::to_vec(&decision).map_err(|_| Error::Answer)?;
-        let context = approval_context(request, agent.account);
-        let sealed = self.identity.send(&agent.public_key, &context, &plain)?;
-        Ok(Blob(sealed))
+        self.send(agent, &approval_context(request, agent.account), &plain)
     }
 
     fn sealed_key(&self, entry: &Entry, agent: &Agent) -> Result<Blob> {

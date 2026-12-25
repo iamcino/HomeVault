@@ -60,6 +60,7 @@ pub struct PasskeyUse {
 }
 
 /// How a request fails when the owner says no, or says nothing.
+pub const NOT_WAITING: &str = "the agent is no longer waiting";
 pub const SAID_NO: &str = "the owner said no";
 pub const NO_ANSWER: &str = "the owner did not answer in time";
 
@@ -195,7 +196,7 @@ pub struct Filled {
     pub seconds: Option<u64>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Waiting {
     pub request: Uuid,
     pub agent: Uuid,

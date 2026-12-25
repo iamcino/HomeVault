@@ -689,22 +689,42 @@
     "message": "Chọn tệp"
   },
   "importAsk": {
-    "message": "Nhập $1 mục?"
+    "message": "Nhập $who$ mục?",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "importNothing": {
     "message": "Mọi mục đã có trong kho"
   },
   "importKnown": {
-    "message": "Bỏ qua $1 mục đã có"
+    "message": "Bỏ qua $who$ mục đã có",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "importPasskeys": {
-    "message": "Chưa nhập được $1 passkey"
+    "message": "Chưa nhập được $who$ passkey",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "importDo": {
     "message": "Nhập"
   },
   "importDone": {
-    "message": "Đã nhập $1 mục. Hãy xóa tệp, vì ai cũng đọc được"
+    "message": "Đã nhập $who$ mục. Hãy xóa tệp, vì ai cũng đọc được",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "exportTitle": {
     "message": "Xuất mật khẩu"
@@ -791,16 +811,31 @@
     "message": "Mật khẩu đã lộ"
   },
   "leakedHint": {
-    "message": "Mật khẩu này đã lộ: thấy $1 lần trong các danh sách bị đánh cắp. Hãy đổi cả trên trang web."
+    "message": "Mật khẩu này đã lộ: thấy $who$ lần trong các danh sách bị đánh cắp. Hãy đổi cả trên trang web.",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "weakHint": {
     "message": "Cửa đang hé: mật khẩu này yếu."
   },
   "sameLock": {
-    "message": "Chung ổ khóa với nhà $1."
+    "message": "Chung ổ khóa với nhà $who$.",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "agentsHere": {
-    "message": "Số agent được dùng: $1"
+    "message": "Số agent được dùng: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "manageAgents": {
     "message": "Quản lý agent"
@@ -842,7 +877,12 @@
     "message": "Chưa có mã nào"
   },
   "codesLeft": {
-    "message": "Còn $1 mã. Mỗi mã dùng một lần"
+    "message": "Còn $who$ mã. Mỗi mã dùng một lần",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "pasteCodes": {
     "message": "Dán cả khối vào đây, từng mã sẽ được tự tách"
@@ -869,7 +909,15 @@
     "message": "Không còn mục trùng"
   },
   "groupOf": {
-    "message": "Nhóm $1 trong $2"
+    "message": "Nhóm $who$ trong $what$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      },
+      "what": {
+        "content": "$2"
+      }
+    }
   },
   "copiesAgree": {
     "message": "Các bản khớp nhau."
@@ -917,7 +965,12 @@
     "message": "Đã hoàn tác"
   },
   "otherCopy": {
-    "message": "$1 (bản trùng)"
+    "message": "$who$ (bản trùng)",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "securitySheet": {
     "message": "Bảo mật"
@@ -953,7 +1006,12 @@
     "message": "Không có mật khẩu nào bị lộ"
   },
   "leaksFound": {
-    "message": "Số mật khẩu đã lộ: $1"
+    "message": "Số mật khẩu đã lộ: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
   },
   "leaksLater": {
     "message": "Chưa hỏi được hết. Sẽ tự thử lại sau."
@@ -963,5 +1021,126 @@
   },
   "thisDevice": {
     "message": "Thiết bị này"
+  },
+  "wantsToUse": {
+    "message": "$who$ muốn dùng $what$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      },
+      "what": {
+        "content": "$2"
+      }
+    }
+  },
+  "wantsPasskey": {
+    "message": "$who$ muốn lưu passkey mới vào $what$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      },
+      "what": {
+        "content": "$2"
+      }
+    }
+  },
+  "agentSays": {
+    "message": "Nói là: “$who$”",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "changesThings": {
+    "message": "Việc này thay đổi dữ liệu, không chỉ xem."
+  },
+  "refuse": {
+    "message": "Từ chối"
+  },
+  "allow": {
+    "message": "Cho phép"
+  },
+  "allowFor": {
+    "message": "Cho phép trong"
+  },
+  "timeOnce": {
+    "message": "Một lần"
+  },
+  "timeAlways": {
+    "message": "Tới khi thu hồi"
+  },
+  "timeOther": {
+    "message": "Tự nhập"
+  },
+  "asAsked": {
+    "message": "$who$, như agent xin",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "howLong": {
+    "message": "Bao lâu"
+  },
+  "unit": {
+    "message": "Đơn vị"
+  },
+  "typeNumber": {
+    "message": "Hãy nhập một số"
+  },
+  "mayGoOn": {
+    "message": "Đã cho phép $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "wasRefused": {
+    "message": "Đã từ chối $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "leftTime": {
+    "message": "Còn $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "unknownItem": {
+    "message": "một mục không còn nữa"
+  },
+  "phones": {
+    "message": "Điện thoại"
+  },
+  "pairPhone": {
+    "message": "Trả lời agent từ điện thoại"
+  },
+  "pairPhoneHint": {
+    "message": "Điện thoại chỉ nói đồng ý hay từ chối, không nhận mật khẩu nào."
+  },
+  "phoneNeeds": {
+    "message": "Cần server có tên miền và HTTPS"
+  },
+  "pairPhoneSteps": {
+    "message": "Quét mã này bằng camera của điện thoại. Mã dùng một lần, trong 15 phút."
+  },
+  "phonePaired": {
+    "message": "Đã ghép $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "masterToAllow": {
+    "message": "Mật khẩu chính để cho phép"
   }
 }

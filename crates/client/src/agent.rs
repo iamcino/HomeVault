@@ -138,7 +138,26 @@ pub(crate) fn approval_context(request: Uuid, agent: Uuid) -> Vec<u8> {
     .concat()
 }
 
+pub(crate) fn phone_context(phone: Uuid, agent: Uuid) -> Vec<u8> {
+    [
+        b"home-vault/phone/v1".as_slice(),
+        phone.as_bytes(),
+        agent.as_bytes(),
+    ]
+    .concat()
+}
+
 impl AgentLogin {
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// Opens what the owner sealed for this agent.
+    pub(crate) fn receive(&self, context: &[u8], sealed: &Blob) -> Result<Zeroizing<Vec<u8>>> {
+        let identity = self.keys.identity()?;
+        Ok(identity.receive(&self.keys.owner_key, context, &sealed.0)?)
+    }
+
     /// Turns a setup code into this machine's login. Works once per code.
     pub fn redeem(server: &str, code: &Code, device_name: &str) -> Result<Self> {
         let api = Api::new(server, None)?;
@@ -202,11 +221,7 @@ impl AgentLogin {
 
     /// Reads the owner's answer to `request`. Nobody else can make one.
     pub fn decision(&self, request: Uuid, sealed: &Blob) -> Result<Decision> {
-        let context = approval_context(request, self.account);
-        let plain = self
-            .keys
-            .identity()?
-            .receive(&self.keys.owner_key, &context, &sealed.0)?;
+        let plain = self.receive(&approval_context(request, self.account), sealed)?;
         serde_json::from_slice(&plain).map_err(|_| Error::Answer)
     }
 }

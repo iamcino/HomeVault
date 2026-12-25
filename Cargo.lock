@@ -6199,6 +6199,7 @@ dependencies = [
  "serde_json",
  "ureq-proto",
  "utf8-zero",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -6468,12 +6469,14 @@ dependencies = [
  "lettre",
  "ring",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "thiserror 2.0.23",
  "tokio",
  "tower",
+ "ureq",
  "uuid",
  "vault-api",
  "vault-core",

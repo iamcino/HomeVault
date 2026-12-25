@@ -87,7 +87,7 @@ jobs:
           version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
           wasm-bindgen --version 2>/dev/null | grep -qF "$version" || cargo install wasm-bindgen-cli --version "$version" --locked --force
       - run: python3 extension/pack.py
-      - run: cargo build --locked -p vault-server
+      - run: cargo build --locked -p vault-server -p vault-cli
       - name: Test it in Chromium
         run: |
           python3 -m venv browser
@@ -95,5 +95,7 @@ jobs:
           browser/bin/playwright install --with-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           browser/bin/python extension/tests/chromium.py
+      - name: Test the page for phones
+        run: browser/bin/python crates/server/tests/phone.py
       - name: Test it in Firefox
         run: browser/bin/python extension/tests/gecko.py

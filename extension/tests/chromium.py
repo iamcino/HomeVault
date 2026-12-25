@@ -2,7 +2,7 @@
 """The extension in a real Chromium, against a real server and no desktop app.
 
     python3 extension/pack.py
-    cargo build -p vault-server
+    cargo build -p vault-server -p vault-cli
     python3 extension/tests/chromium.py [folder for pictures]
 
 Needs Playwright for Python with its Chromium.
@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -187,7 +188,8 @@ class Test:
         page.goto(self.site)
         code = {"type": "fill", "url": self.site, "values": {"code": {"value": "123456"}}}
         send = "async code => { const [tab] = await chrome.tabs.query({url: code.url + '/*'}); await chrome.tabs.sendMessage(tab.id, code); }"
-        worker = self.context.service_workers[0]
+        # The page for phones has a worker too.
+        worker = next(one for one in self.context.service_workers if one.url.startswith("chrome-extension://"))
         page.get_by_role("button", name="accounts for this site").first.wait_for()
         worker.evaluate(send, code)
         expect(page.locator("[name=otp]")).to_have_value("123456")
@@ -252,7 +254,21 @@ class Test:
 
     def stays_unlocked(self):
         assert self.tell({"type": "change", "wanted": {"stay": True}}) == {}
-        worker = self.context.service_workers[0]
+        # The page for phones has a worker too.
+        worker = next(one for one in self.context.service_workers if one.url.startswith("chrome-extension://"))
+        # Any page asks how things are, also while the vault is being opened.
+        for _ in range(3):
+            self.tell({"type": "lock"})
+            page = self.own("setup.html")
+            opened = page.evaluate("""async (password) => {
+                const tell = (message) => chrome.runtime.sendMessage(message);
+                let done = false;
+                const unlocked = tell({ type: "unlock", password }).finally(() => (done = true));
+                while (!done) await tell({ type: "status" });
+                return [await unlocked, await tell({ type: "status" })];
+            }""", self.master)
+            page.close()
+            assert opened == [{"state": "open"}, {"by": "server", "state": "open"}], opened
         # As after a new start of the browser.
         worker.evaluate("async () => { await chrome.storage.session.clear(); await chrome.offscreen.closeDocument(); }")
         assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
@@ -300,7 +316,8 @@ class Test:
 
         page.get_by_role("button", name="Passwords", exact=True).click()
         page.get_by_label("Search the vault").fill("router")
-        expect(page.locator(HERE_NOW)).to_have_count(1)
+        # The town of before stands until the new one is planned.
+        expect(page.locator(HERE_NOW)).to_have_text([re.compile("Router")])
         page.locator(HERE_NOW).click()
         share = page.get_by_label("claude", exact=True)
         expect(share).to_have_value("no")
@@ -345,12 +362,107 @@ class Test:
 
         # Nothing of the vault stays on the page once it is locked.
         page.get_by_role("button", name="Lock", exact=True).click()
+        # The form for exporting asks for the master password as well.
+        expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
         password = page.get_by_label("Master password")
-        expect(password).to_be_visible()
         expect(page.get_by_text("ann@example.com")).to_have_count(0)
         password.fill(common.MASTER)
         page.keyboard.press("Enter")
         expect(page.locator(HERE_NOW).first).to_be_visible(timeout=20000)
+        page.close()
+
+    def agents_that_wait(self):
+        """An agent runs on some machine. The page answers it, and pairs a
+        phone that can."""
+        home = tempfile.TemporaryDirectory()
+        env = {**os.environ, "HOME_VAULT_HOME": home.name}
+
+        def hv(*args, **more):
+            return subprocess.Popen([common.HV, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env | more, stdin=subprocess.PIPE)
+
+        def owner(*args, more=""):
+            running = hv(*args, "--password-stdin")
+            out, why = running.communicate(f"{common.MASTER}\n{more}\n", timeout=60)
+            assert running.returncode == 0, why
+            return out
+
+        owner("login", "--name", "ann", "--server", self.server)
+        owner("add", "Bank", "--username", "ann", more="s3cret")
+        ticket = re.search(r"HV_AGENT=(\S+)", owner("agent", "add", "claude-code")).group(1)
+        owner("share", "Bank", "claude-code")
+        use = lambda: hv("run", "--purpose", "Pay the rent", "--env", "X=hv://Bank/password", "--", "sh", "-c", "echo got $X", HV_AGENT=ticket)
+
+        page = self.own("vault.html")
+        page.set_viewport_size({"width": 1100, "height": 720})
+        expect(page.locator(HERE_NOW).first).to_be_visible()
+        asked = use()
+        card = page.locator(".door form")
+        # The page looks every five seconds.
+        expect(card).to_contain_text("Claude Code wants to use Bank", timeout=20000)
+        expect(card).to_contain_text("Pay the rent")
+        self.picture(page, "door")
+        self.looks(page, "door")
+        badge = "chrome.action.getBadgeText({})"
+        assert page.evaluate(badge) == "1"
+        card.get_by_role("button", name="Refuse").click()
+        expect(page.get_by_role("status")).to_have_text("Claude Code was refused")
+        assert "the owner said no" in asked.communicate(timeout=30)[1]
+        expect(card).to_have_count(0)
+
+        asked = use()
+        card.get_by_label("Allow for").select_option("Another time")
+        card.get_by_role("button", name="Allow").click()
+        expect(page.get_by_role("status")).to_have_text("Type a number")
+        card.get_by_label("How long").fill("3")
+        card.get_by_label("Unit").select_option("hours")
+        self.picture(page, "door-time")
+        # A program that can press buttons here is not enough.
+        card.get_by_role("button", name="Allow").click()
+        expect(page.get_by_role("status")).to_have_text("Master password to allow it")
+        password = card.get_by_label("Master password to allow it")
+        password.fill("not this one")
+        card.get_by_role("button", name="Allow").click()
+        expect(page.get_by_role("status")).to_have_text("The master password is wrong", timeout=20000)
+        assert asked.poll() is None
+        password.fill(common.MASTER)
+        card.get_by_role("button", name="Allow").click()
+        assert "got" in asked.communicate(timeout=30)[0]
+        assert "got" in use().communicate(timeout=30)[0], "it asked again"
+        assert page.evaluate(badge) == ""
+
+        page.get_by_role("button", name="Account", exact=True).click()
+        page.locator("summary", has_text="Phones").click()
+        page.get_by_role("button", name="Answer agents from a phone").click()
+        code = page.get_by_role("img", name="QR code")
+        expect(code).to_be_visible()
+        self.picture(page, "door-phone")
+        link = code.evaluate("""async (canvas) => {
+            const { default: start, read_qr } = await import(chrome.runtime.getURL("wasm/vault.js"));
+            await start();
+            const big = Object.assign(document.createElement("canvas"), { width: canvas.width * 6, height: canvas.height * 6 });
+            const pen = big.getContext("2d");
+            pen.imageSmoothingEnabled = false;
+            pen.drawImage(canvas, 0, 0, big.width, big.height);
+            const { data } = pen.getImageData(0, 0, big.width, big.height);
+            return read_qr(Uint8Array.from({ length: data.length / 4 }, (_, at) => data[at * 4]), big.width)[0];
+        }""")
+        assert link.startswith(f"{self.server}/phone#"), link
+        phone = self.context.new_page()
+        phone.goto(link)
+        phone.get_by_label("Name of this phone").fill("Pixel")
+        phone.get_by_role("button", name="Pair this phone").click()
+        expect(phone.get_by_role("heading", name="Nobody is waiting")).to_be_visible()
+        expect(page.get_by_role("status")).to_have_text("Pixel is paired")
+        page.get_by_role("button", name="Delete Pixel").click()
+        page.get_by_role("button", name="Delete Pixel").click()
+        expect(page.get_by_role("button", name="Delete Pixel")).to_have_count(0)
+        phone.close()
+
+        owner("agent", "remove", "claude-code")
+        owner("rm", "Bank")
+        hv("broker", "--stop").wait()
+        owner("logout")
+        home.cleanup()
         page.close()
 
     def streets(self, page):
@@ -378,7 +490,8 @@ class Test:
         page.get_by_role("button", name="Press again").click()
         expect(page.get_by_role("button", name="Office street")).to_have_count(0)
         # The same items as drawers.
-        count = page.locator(HERE_NOW).count()
+        count = 2
+        expect(page.locator(HERE_NOW)).to_have_count(count)
         page.get_by_role("button", name="Show the cabinet").click()
         expect(page.locator(".drawer")).to_have_count(count)
         self.picture(page, "cabinet")
@@ -475,8 +588,8 @@ class Test:
         choose("hello")
         expect(status).to_have_text("No passwords can be read from this file")
         page.get_by_role("button", name="Passwords", exact=True).click()
-        expect(page.locator(HERE_NOW).first).to_be_visible()
-        before = page.locator(HERE_NOW).count()
+        before = 3
+        expect(page.locator(HERE_NOW)).to_have_count(before)
         choose(table)
         expect(page.get_by_role("heading", name="Import 23 items?")).to_be_visible()
         self.picture(page, "vault-import")
@@ -795,6 +908,7 @@ def main():
                 test.passkeys,
                 test.other_sites_get_nothing,
                 test.vault_page,
+                test.agents_that_wait,
                 test.keyboard,
                 test.materials,
                 test.forgotten_password,

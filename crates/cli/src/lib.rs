@@ -81,8 +81,12 @@ enum Command {
     Share(owner::Share),
     /// Take an item back from an agent
     Unshare { item: String, agent: String },
-    /// Answer agents that are waiting for permission on this machine
+    /// Answer agents that are waiting for permission, on this machine or, through
+    /// the server, on another
     Approve(owner::Approve),
+    /// Let phones answer agents. A phone needs a server that it can reach
+    #[command(subcommand)]
+    Phone(owner::PhoneCommand),
     /// Show the plans that you allowed agents on this machine, or end them
     Plans(owner::Plans),
     /// Show what agents used on this machine
@@ -177,6 +181,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Share(args) => owner.share(args),
         Command::Unshare { item, agent } => owner.unshare(&item, &agent),
         Command::Approve(args) => owner.approve(args),
+        Command::Phone(command) => owner.phone(command),
         Command::Plans(args) => owner.plans(args),
         Command::Log => owner.log(),
         Command::Gateway(args) => {

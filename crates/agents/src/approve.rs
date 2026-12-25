@@ -1,7 +1,14 @@
 //! The owner's side of what agents ask for, shared by `hv` and the app.
 
+use std::{
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::{Duration, Instant},
+};
+
 use uuid::Uuid;
-use vault_client::{Agent, AgentLogin, Decision, Entry, Lasts, Plan, Request, Vault};
+pub use vault_client::asks::Reply;
+use vault_client::{Agent, AgentLogin, Entry, Error::Refused, Request, Vault};
 use vault_core::code::Code;
 use zeroize::Zeroizing;
 
@@ -9,30 +16,12 @@ use crate::{
     device_name,
     home::Home,
     now,
-    text::duration,
-    wire::{self, Ask},
+    wire::{self, Answer, Ask, Waiting},
     Result,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reply {
-    No,
-    Once,
-    For(Lasts),
-}
-
-impl Reply {
-    /// Only a plan can have a plain yes, because it says how long it is for.
-    pub fn parse(text: &str, plan: Option<Lasts>) -> std::result::Result<Self, String> {
-        Ok(match (text.trim().to_lowercase().as_str(), plan) {
-            ("" | "n" | "no", _) | ("0", Some(_)) => Self::No,
-            ("0" | "o" | "once", None) => Self::Once,
-            ("y" | "yes", Some(asked)) => Self::For(asked),
-            ("always", _) => Self::For(Lasts::Always),
-            (time, _) => Self::For(Lasts::Seconds(duration(time)?.as_secs())),
-        })
-    }
-}
+/// How often the server is asked while someone looks.
+const SERVER_EVERY: Duration = Duration::from_secs(4);
 
 /// Tells the broker what the owner decided.
 pub fn answer(
@@ -43,36 +32,97 @@ pub fn answer(
     request: Request,
     reply: Reply,
 ) -> Result<()> {
-    let plan = match reply {
-        Reply::For(_) if request.passkey.is_some() => {
-            return Err("a new passkey can only be allowed once".into())
-        }
-        Reply::For(lasts) => Some(Plan {
-            items: request.items.clone(),
-            until: match lasts {
-                Lasts::Seconds(seconds) => Some(now().saturating_add(seconds)),
-                Lasts::Always => None,
-            },
-            changes: request.change,
-            purpose: request.purpose.clone(),
-        }),
-        _ => None,
-    };
-    let allow = reply != Reply::No;
-    if let (Some(passkey), true) = (request.passkey, allow) {
-        let mut entry = match request.items[..] {
-            [id] => vault.items()?.into_iter().find(|entry| entry.id == id),
-            _ => None,
-        }
-        .ok_or("the item is gone")?;
-        vault.add_passkey(&mut entry, passkey)?;
-    }
-    let sealed = vault.decide(agent, id, Decision { allow, plan })?;
+    let sealed = vault.reply(agent, id, request, reply, now())?;
     let decide = Ask::Decide {
         request: id,
-        sealed,
+        sealed: sealed.clone(),
     };
-    wire::ask(home, decide, || {}).map(|_| ())
+    match wire::ask_running(home, decide) {
+        Ok(Some(_)) => return Ok(()),
+        // The agent runs on another computer.
+        Err(why) if why.to_string() == wire::NOT_WAITING => {}
+        Ok(None) => {}
+        Err(why) => return Err(why),
+    }
+    match vault.elsewhere() {
+        Some(_) => vault.answer_ask(id, &sealed).map_err(|why| match why {
+            Refused { status: 404, .. } => wire::NOT_WAITING.into(),
+            other => other.into(),
+        }),
+        None => Err(wire::NOT_WAITING.into()),
+    }
+}
+
+/// Finds what agents wait for, on this computer and, through the server, on
+/// others.
+#[derive(Default)]
+pub struct Look {
+    elsewhere: Vec<Waiting>,
+    answered: Vec<Uuid>,
+    asked: Option<Instant>,
+    /// The server answers in its own time, and nothing waits for it.
+    coming: Option<Receiver<Vec<Waiting>>>,
+}
+
+impl Look {
+    pub fn waiting(&mut self, home: &Home, vault: &Vault) -> Result<Vec<Waiting>> {
+        self.ask_server(vault);
+        let mut waiting = match wire::ask_running(home, Ask::Waiting)? {
+            Some(Answer::Waiting(waiting)) => waiting,
+            _ => Vec::new(),
+        };
+        for one in &self.elsewhere {
+            if self.answered.contains(&one.request) {
+                continue;
+            }
+            if waiting.iter().all(|known| known.request != one.request) {
+                waiting.push(one.clone());
+            }
+        }
+        Ok(waiting)
+    }
+
+    /// What the server told before the answer still has this request in it.
+    pub fn answered(&mut self, request: Uuid) {
+        self.answered.push(request);
+    }
+
+    /// Whether the server has answered at all.
+    pub fn knows(&self) -> bool {
+        self.asked.is_some() && self.coming.is_none()
+    }
+
+    fn ask_server(&mut self, vault: &Vault) {
+        if let Some(coming) = &self.coming {
+            match coming.try_recv() {
+                Ok(found) => self.elsewhere = found,
+                Err(TryRecvError::Empty) => return,
+                // It could not be reached. What is known may be old.
+                Err(TryRecvError::Disconnected) => self.elsewhere.clear(),
+            }
+            self.coming = None;
+        }
+        if self.asked.is_some_and(|at| at.elapsed() < SERVER_EVERY) {
+            return;
+        }
+        self.asked = Some(Instant::now());
+        let Some(elsewhere) = vault.elsewhere() else {
+            return;
+        };
+        let (send, coming) = mpsc::channel();
+        self.coming = Some(coming);
+        thread::spawn(move || {
+            if let Ok(asks) = elsewhere.asks() {
+                let waiting = asks.into_iter().map(|one| Waiting {
+                    request: one.id,
+                    agent: one.agent,
+                    sealed: one.sealed,
+                });
+                // Nobody looks any more when this fails.
+                let _ = send.send(waiting.collect());
+            }
+        });
+    }
 }
 
 pub fn unshare(home: &Home, vault: &Vault, entry: &mut Entry, agent: &Agent) -> Result<()> {
@@ -92,27 +142,4 @@ pub fn set_up_agent(home: &Home, server: &str, code: &Code) -> Result<(String, Z
     let ticket = Code::generate()?;
     home.save_agent(&ticket, &login)?;
     Ok((login.name().into(), ticket.to_text()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_clear_yes_allows() {
-        let read = |text: &str| Reply::parse(text, None);
-        assert_eq!(read(""), Ok(Reply::No));
-        assert_eq!(read("no"), Ok(Reply::No));
-        assert_eq!(read("Once"), Ok(Reply::Once));
-        assert_eq!(read("0"), Ok(Reply::Once));
-        assert_eq!(read("30m"), Ok(Reply::For(Lasts::Seconds(1800))));
-        assert_eq!(read("always"), Ok(Reply::For(Lasts::Always)));
-        assert!(read("yes").is_err());
-        assert!(read("alway").is_err());
-        let plan = Some(Lasts::Seconds(60));
-        let read = |text: &str| Reply::parse(text, plan);
-        assert_eq!(read("yes"), Ok(Reply::For(Lasts::Seconds(60))));
-        assert_eq!(read(""), Ok(Reply::No));
-        assert_eq!(read("0"), Ok(Reply::No));
-    }
 }

@@ -83,7 +83,7 @@ On a login page, press the house in the field. When a site shows a QR code to tu
 
 With a server, press the Home Vault button in the toolbar and choose "Open vault". It is the same town with the same streets, cabinet, recovery codes, hidden fields and duplicates as in the app. Drop a house on a street in the left menu to move it there.
 
-What the app has in Settings is on the page "Account" here: change the master password, logged in devices, stay unlocked, find stolen passwords, import and export. In Chrome and Edge the logos come from what the browser has kept itself, so no website is asked. Requests from agents are approved in the app or `hv`, not on this page.
+What the app has in Settings is on the page "Account" here: change the master password, logged in devices, stay unlocked, find stolen passwords, import and export. In Chrome and Edge the logos come from what the browser has kept itself, so no website is asked. When an agent asks, the request appears at the top of this page, and the Home Vault button in the toolbar shows how many are waiting.
 
 ## 3. Keep the vault tidy and safe
 
@@ -140,6 +140,22 @@ Start with "Ask". Fewer items mean less risk, and make it easier for the agent t
 The app shows the agent, the item, what will be done and the reason that the agent gives. Choose how long: once, 30 minutes, 8 hours, 7 days, another time, or until taken back. Then type the master password to allow it.
 
 The master password is always needed, also when the vault is open, so that other software on the computer cannot press the button for you.
+
+With a server you can answer wherever your vault is: in the app, on the "Open vault" page of the extension, or with `hv approve`. It does not matter on which machine the agent runs. The server only passes on the sealed question and cannot read it.
+
+### Answer from a phone
+
+This needs a server with a domain and HTTPS, at an address that the phone can open.
+
+1. In the app, open Settings > "Answer agents from your phone" > "Show QR code". In the extension it is on the page "Account" > "Phones". On a machine without a screen, use `hv phone add`.
+2. Scan the code with the phone's camera, give the phone a name and press "Pair this phone". On an iPhone, add the page to the home screen first, because only pages there may send notifications.
+3. Press "Turn on notifications". From then on the phone tells you when an agent needs you.
+
+The phone only says yes or no. It holds no password and cannot open the vault. It does not ask for the master password either, so keep a screen lock on it. If you lose it, remove it where you paired it: what that phone allowed ends as well. A new passkey made by an agent can only be allowed on a computer.
+
+Notifications go through the service of the browser's maker (Google, Apple, Mozilla). They learn when your phone was called, but not what for. Without notifications nothing goes through them, and you open the page yourself.
+
+Your server sends the page that the phone shows. Whoever takes over the server could change that page to answer in your place, but only for items that you shared with an agent, and they cannot read the vault. If someone else runs your server, answer on a computer only.
 
 Refuse when:
 

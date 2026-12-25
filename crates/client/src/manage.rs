@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
-use vault_api::{Changes, GivenShare, Use};
+use vault_api::{Changes, GivenShare, OpenAsk, Use};
 use vault_core::{
     code::Code,
     generator,
@@ -17,11 +17,13 @@ use vault_core::{
 };
 
 use crate::{
-    about, addresses, exchange,
+    about, addresses,
+    asks::{phones_work, Reply},
+    exchange,
     leaks::Known,
     plain, streets,
     tidy::{self, Now, Undo},
-    twice, Agent, Draft, Entry, Error, Field, Result, Vault,
+    twice, Agent, Draft, Entry, Error, Field, Request, Result, Vault,
 };
 
 /// How many items are added before the page hears of it.
@@ -139,6 +141,14 @@ pub enum Call {
         id: Uuid,
     },
     RemoveAgent {
+        id: Uuid,
+    },
+    /// What agents wait for, wherever they run.
+    Asks,
+    /// The phones that may answer them.
+    Phones,
+    AddPhone,
+    RemovePhone {
         id: Uuid,
     },
     /// Where the server sends notices and reset codes.
@@ -435,6 +445,38 @@ impl Call {
                 vault.remove_agent(id)?;
                 json!({})
             }
+            Call::Asks => {
+                let waiting = waiting(vault)?;
+                let wanted = waiting.iter().flat_map(|ask| &ask.request.items);
+                let new = |id: &Uuid| entries.iter().all(|entry| entry.id != *id);
+                if wanted.into_iter().any(new) {
+                    // Shared a moment ago, on another device.
+                    *entries = vault.items()?;
+                }
+                let shown = waiting.iter().map(|ask| shown(ask, entries));
+                json!({ "asks": shown.collect::<Vec<_>>() })
+            }
+            Call::Phones => {
+                let work = phones_work(vault.server());
+                let phones = match work {
+                    true => vault.phones(&vault.agents()?)?,
+                    false => Vec::new(),
+                };
+                let paired = phones.iter().filter(|phone| !phone.name.is_empty());
+                let paired = paired.map(|phone| {
+                    let seen = phone.last_seen.unwrap_or(phone.created);
+                    json!({ "id": phone.id, "name": plain(&phone.name), "last_seen": seen })
+                });
+                json!({ "work": work, "phones": paired.collect::<Vec<_>>() })
+            }
+            Call::AddPhone => {
+                let link = vault.add_phone(&vault.agents()?)?;
+                json!({ "id": link.id, "qr": link.qr()? })
+            }
+            Call::RemovePhone { id } => {
+                vault.remove_phone(id)?;
+                json!({})
+            }
             Call::Mail => serde_json::to_value(vault.mail()?).map_err(|_| Error::Answer)?,
             Call::SetMail { email } => {
                 vault.set_mail(&email)?;
@@ -509,6 +551,67 @@ fn copy(entry: &Entry, shares: &[GivenShare], agents: &[Agent]) -> Value {
         "secret": secret.into_iter().find(|field| has(*field)),
         "more": more.map(|(name, _)| name).collect::<Vec<_>>(),
         "agents": names.map(|agent| plain(&agent.name)).collect::<Vec<_>>(),
+    })
+}
+
+/// Answers an agent. Allowing something takes the master password again, so
+/// that a program which can press buttons here is not enough. Whoever calls
+/// this asks for it. Gives whether an item is different now.
+pub fn answer(open: &Opened, id: Uuid, reply: Reply, time: u64) -> Result<bool> {
+    let mut waiting = waiting(&open.vault)?.into_iter();
+    let ask = waiting.find(|ask| ask.id == id);
+    let ask = ask.ok_or_else(|| no("the agent does not wait any more"))?;
+    let changed = ask.request.passkey.is_some() && reply != Reply::No;
+    let sealed = open.vault.reply(&ask.agent, id, ask.request, reply, time)?;
+    open.vault.answer_ask(id, &sealed)?;
+    Ok(changed)
+}
+
+struct Waiting {
+    id: Uuid,
+    agent: Agent,
+    request: Request,
+    expires: i64,
+}
+
+fn waiting(vault: &Vault) -> Result<Vec<Waiting>> {
+    let Some(server) = vault.elsewhere() else {
+        return Ok(Vec::new());
+    };
+    let asks = server.asks()?;
+    if asks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let agents = vault.agents()?;
+    let read = |ask: OpenAsk| {
+        let agent = agents.iter().find(|one| one.account == ask.agent)?.clone();
+        // One that cannot be read is not from this agent.
+        let request = vault.read_request(&agent, ask.id, &ask.sealed).ok()?;
+        Some(Waiting {
+            id: ask.id,
+            agent,
+            request,
+            expires: ask.expires,
+        })
+    };
+    Ok(asks.into_iter().filter_map(read).collect())
+}
+
+/// What the page shows of it. The words are the agent's own.
+fn shown(ask: &Waiting, entries: &[Entry]) -> Value {
+    let request = &ask.request;
+    let name = |id: &Uuid| entries.iter().find(|entry| entry.id == *id);
+    let names = request.items.iter().filter_map(name);
+    json!({
+        "id": ask.id,
+        "agent": plain(&ask.agent.name),
+        "items": names.map(|entry| plain(&entry.item.name)).collect::<Vec<_>>(),
+        "purpose": plain(&request.purpose),
+        "command": plain(&request.command),
+        "change": request.change,
+        "passkey": request.passkey.is_some(),
+        "plan": request.plan,
+        "expires": ask.expires,
     })
 }
 

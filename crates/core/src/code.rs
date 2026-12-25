@@ -31,6 +31,8 @@ pub enum Purpose {
     AgentTicket,
     /// Lets a browser and the app on the same computer talk in private.
     Browser,
+    /// Lets a phone answer what agents ask.
+    Phone,
 }
 
 impl Purpose {
@@ -40,6 +42,7 @@ impl Purpose {
             Purpose::AgentSetup => b"home-vault/agent-setup/v1",
             Purpose::AgentTicket => b"home-vault/agent-ticket/v1",
             Purpose::Browser => b"home-vault/browser/v1",
+            Purpose::Phone => b"home-vault/phone/v1",
         }
     }
 }

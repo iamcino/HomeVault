@@ -8,7 +8,7 @@ use std::{
 
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, Request, State},
-    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -21,6 +21,7 @@ use vault_api::*;
 use crate::{
     limit::LoginLimit,
     mail::{Letter, Outbox},
+    push,
     store::{Caller, Store},
     Error, Result,
 };
@@ -48,6 +49,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/login/second", post(finish_login))
         .route("/api/second", get(second).post(change_second))
         .route("/passkey", get(|| page("text/html", PASSKEY_PAGE)))
+        .route("/phone", get(|| phone_page("index.html")))
+        .route(
+            "/phone/{name}",
+            get(|Path(name): Path<String>| async move { phone_page(&name).await }),
+        )
         .route(
             "/passkey.js",
             get(|| page("text/javascript", include_str!("passkey.js"))),
@@ -77,6 +83,20 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/shares", get(given_shares).put(share))
         .route("/api/shares/{item}/{member}", delete(unshare))
         .route("/api/shared", get(shared_with))
+        .route("/api/asks", get(asks).post(ask))
+        .route("/api/asks/phones", get(agent_phones))
+        .route(
+            "/api/asks/{id}",
+            get(ask_answer).post(answer_ask).delete(end_ask),
+        )
+        .route("/api/phones", get(phones).post(add_phone))
+        .route("/api/phones/{id}", delete(remove_phone))
+        .route("/api/phones/{id}/agents", post(add_phone_agents))
+        .route("/api/phone", get(phone).delete(leave_phone))
+        .route("/api/phone/pair", post(pair_phone))
+        .route("/api/phone/push", put(set_push))
+        .route("/api/phone/asks", get(phone_asks))
+        .route("/api/phone/asks/{id}", post(phone_answer))
         .route("/api/log", get(log))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -119,19 +139,38 @@ fn address(app: &App, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
     }
 }
 
+/// The secret word that a request carries.
+fn bearer(parts: &Parts) -> Result<String> {
+    parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "))
+        .map(str::to_owned)
+        .ok_or(Error::Unauthorized)
+}
+
 impl FromRequestParts<Arc<App>> for Auth {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self> {
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "))
-            .ok_or(Error::Unauthorized)?
-            .to_owned();
+        let token = bearer(parts)?;
         run(app, move |store| store.caller(&token, now()))
             .await
             .map(Auth)
+    }
+}
+
+/// A request from a paired phone. Its token opens nothing else.
+struct OfPhone(Uuid);
+
+impl FromRequestParts<Arc<App>> for OfPhone {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self> {
+        let token = bearer(parts)?;
+        run(app, move |store| store.phone(&token, now()))
+            .await
+            .map(OfPhone)
     }
 }
 
@@ -267,17 +306,48 @@ async fn change_second(
 
 const PASSKEY_PAGE: &str = include_str!("passkey.html");
 
-/// The one page of this server, for passkeys in the desktop app.
+/// For passkeys in the desktop app.
 async fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
-    let rules = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; \
+    (page_headers(kind), body)
+}
+
+/// Only what is part of this server runs there, and it talks to nobody else.
+fn page_headers(kind: &'static str) -> [(HeaderName, &'static str); 5] {
+    let rules = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+                 connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; \
                  form-action 'none'; frame-ancestors 'none'";
-    let headers = [
+    [
         (header::CONTENT_TYPE, kind),
         (header::CONTENT_SECURITY_POLICY, rules),
         (header::REFERRER_POLICY, "no-referrer"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-    ];
-    (headers, body)
+        // The worker answers for the page above its own folder.
+        (HeaderName::from_static("service-worker-allowed"), "/phone"),
+    ]
+}
+
+/// The page that answers agents from a phone.
+async fn phone_page(name: &str) -> Response {
+    macro_rules! file {
+        ($kind:literal, $name:literal) => {
+            ($kind, include_bytes!(concat!("phone/", $name)).as_slice())
+        };
+    }
+    let (kind, body) = match name {
+        "index.html" => file!("text/html", "index.html"),
+        "phone.js" => file!("text/javascript", "phone.js"),
+        "keys.js" => file!("text/javascript", "keys.js"),
+        "worker.js" => file!("text/javascript", "worker.js"),
+        "phone.css" => file!("text/css", "phone.css"),
+        "app.webmanifest" => file!("application/manifest+json", "app.webmanifest"),
+        "icon.png" => file!("image/png", "icon.png"),
+        "quiet-light.png" => file!("image/png", "quiet-light.png"),
+        "quiet-dark.png" => file!("image/png", "quiet-dark.png"),
+        "asked-light.png" => file!("image/png", "asked-light.png"),
+        "asked-dark.png" => file!("image/png", "asked-dark.png"),
+        _ => return Error::NotFound.into_response(),
+    };
+    (page_headers(kind), body).into_response()
 }
 
 async fn change_password(
@@ -551,4 +621,148 @@ async fn shared_with(
 
 async fn log(State(app): Shared, Auth(caller): Auth) -> Answer<Vec<LogEntry>> {
     run(&app, move |s| s.log(caller)).await.map(Json)
+}
+
+// --- questions of agents, and phones ----------------------------------------
+
+async fn agent_phones(State(app): Shared, Auth(caller): Auth) -> Answer<Vec<ForPhone>> {
+    run(&app, move |s| s.agent_phones(caller)).await.map(Json)
+}
+
+async fn ask(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Json(new): Json<NewAsk>,
+) -> Result<StatusCode> {
+    let wake = run(&app, move |s| s.ask(caller, &new, now())).await?;
+    if !wake.is_empty() {
+        // The agent need not wait until the phones ring.
+        let app = app.clone();
+        tokio::task::spawn_blocking(move || {
+            for endpoint in wake {
+                let woken = app
+                    .store
+                    .push_key()
+                    .and_then(|key| push::wake(&key, &endpoint));
+                let done = match woken {
+                    Ok(true) => Ok(()),
+                    Ok(false) => app.store.forget_push(&endpoint),
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = done {
+                    eprintln!("error: {error}");
+                }
+            }
+        });
+    }
+    Ok(DONE)
+}
+
+async fn ask_answer(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Path(id): Path<Uuid>,
+) -> Answer<Option<AskAnswer>> {
+    run(&app, move |s| s.ask_answer(caller, id)).await.map(Json)
+}
+
+async fn end_ask(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    run(&app, move |s| s.end_ask(caller, id)).await?;
+    Ok(DONE)
+}
+
+async fn asks(State(app): Shared, Auth(caller): Auth) -> Answer<Vec<OpenAsk>> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.asks(caller, now())).await.map(Json)
+}
+
+async fn answer_ask(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Path(id): Path<Uuid>,
+    Json(answer): Json<Blob>,
+) -> Result<StatusCode> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.answer_ask(caller, id, &answer, now())).await?;
+    Ok(DONE)
+}
+
+async fn phones(State(app): Shared, Auth(caller): Auth) -> Answer<Vec<Phone>> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.phones(caller, now())).await.map(Json)
+}
+
+async fn add_phone(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Json(new): Json<NewPhone>,
+) -> Result<StatusCode> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.add_phone(caller, &new, now())).await?;
+    Ok(DONE)
+}
+
+async fn add_phone_agents(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Path(id): Path<Uuid>,
+    Json(new): Json<Vec<PhoneAgent>>,
+) -> Result<StatusCode> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.add_phone_agents(caller, id, &new)).await?;
+    Ok(DONE)
+}
+
+async fn remove_phone(
+    State(app): Shared,
+    Auth(caller): Auth,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let caller = caller.person()?;
+    run(&app, move |s| s.remove_phone(caller, id, now())).await?;
+    Ok(DONE)
+}
+
+async fn pair_phone(State(app): Shared, Json(pair): Json<PairPhone>) -> Answer<Token> {
+    run(&app, move |s| s.pair_phone(&pair, now()))
+        .await
+        .map(Json)
+}
+
+async fn phone(State(app): Shared, OfPhone(phone): OfPhone) -> Answer<PhoneState> {
+    run(&app, move |s| s.phone_state(phone)).await.map(Json)
+}
+
+async fn leave_phone(State(app): Shared, OfPhone(phone): OfPhone) -> Result<StatusCode> {
+    run(&app, move |s| s.leave_phone(phone)).await?;
+    Ok(DONE)
+}
+
+async fn set_push(
+    State(app): Shared,
+    OfPhone(phone): OfPhone,
+    Json(push): Json<Push>,
+) -> Result<StatusCode> {
+    run(&app, move |s| s.set_push(phone, push.endpoint.as_deref())).await?;
+    Ok(DONE)
+}
+
+async fn phone_asks(State(app): Shared, OfPhone(phone): OfPhone) -> Answer<Vec<OpenAsk>> {
+    run(&app, move |s| s.phone_asks(phone, now()))
+        .await
+        .map(Json)
+}
+
+async fn phone_answer(
+    State(app): Shared,
+    OfPhone(phone): OfPhone,
+    Path(id): Path<Uuid>,
+    Json(answer): Json<Blob>,
+) -> Result<StatusCode> {
+    run(&app, move |s| s.phone_answer(phone, id, &answer, now())).await?;
+    Ok(DONE)
 }

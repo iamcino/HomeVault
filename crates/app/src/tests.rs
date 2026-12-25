@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
     thread,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
@@ -20,7 +20,7 @@ use slint::{
 };
 use uuid::Uuid;
 use vault_agents::{
-    broker,
+    approve, broker,
     connect::Folders,
     home::Home,
     wire::{self, Answer, Ask, What},
@@ -28,7 +28,7 @@ use vault_agents::{
 };
 use vault_client::{second::LoginStep, Lasts, Session};
 use vault_core::{
-    code::Code,
+    code::{Code, Purpose},
     ctap,
     link::{greeting, Greeting, Link, To},
     passkey::{client_data, Passkey},
@@ -436,6 +436,18 @@ impl App {
         panic!("the request did not come");
     }
 
+    fn until(&mut self, what: &str, there: impl Fn(&Self) -> bool) {
+        for _ in 0..500 {
+            self.sent.borrow_mut().push(Cmd::Tick);
+            self.settle();
+            if there(self) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        panic!("{what} did not come");
+    }
+
     /// Pictures of the screens, to look at: set HOME_VAULT_SHOTS to a folder,
     /// and HOME_VAULT_SHOT to the names of a few, with commas.
     fn shot(&self, name: &str) {
@@ -563,6 +575,14 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
 
     // A no needs no password.
     let asked = app.ask(fill(&ticket, "GitHub", ""));
+    // By then the server has told about it too. Once answered it must not
+    // come back from there.
+    let told = Instant::now();
+    while told.elapsed() < Duration::from_secs(6) {
+        app.sent.borrow_mut().push(Cmd::Tick);
+        app.settle();
+        thread::sleep(Duration::from_millis(50));
+    }
     app.click("Refuse");
     assert_eq!(
         asked.join().unwrap().err().unwrap().to_string(),
@@ -665,6 +685,83 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
     app.click("Remove Muse");
     app.click("Remove");
     assert_eq!(app.state().get_agents().row_count(), 0);
+}
+
+/// The agent runs on a server somewhere, and its owner sits here. Later the
+/// owner takes a phone along.
+#[test]
+fn a_person_answers_agents_elsewhere_and_pairs_a_phone() {
+    let mut app = App::new();
+    // Phones need a domain, not a number.
+    app.server = app.server.replace("127.0.0.1", "localhost");
+    app.register();
+    let session = match Session::login(&app.server, "cino", PASSWORD, "Server").unwrap() {
+        LoginStep::Done(session) => session,
+        LoginStep::More(_) => panic!("there is no second step"),
+    };
+    let vault = session.unlock(PASSWORD).unwrap();
+    let there = app.folder.join("there");
+    let home = Home::at(there).unwrap();
+    let broker = home.clone();
+    thread::spawn(move || broker::run(broker, false).map_err(|error| error.to_string()));
+    while wire::ask_running(&home, Ask::Waiting).unwrap().is_none() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let code = vault.add_agent("build-bot").unwrap();
+    let (_, ticket) = approve::set_up_agent(&home, &app.server, &code).unwrap();
+    let item = vault_core::item::Item {
+        name: "GitHub".into(),
+        kind: vault_core::item::Kind::Login(vault_core::item::Login {
+            password: "s3cret".to_owned().into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let entry = vault.add(item).unwrap();
+    let agents = vault.agents().unwrap();
+    vault
+        .share(&entry, &agents[0], vault_api::Use::Ask, false, None)
+        .unwrap();
+
+    let asking = home.clone();
+    let asked = thread::spawn(move || {
+        let ask = fill(&ticket, "GitHub", "Publish the release");
+        wire::ask(&asking, ask, || {})
+    });
+    app.until("the request", |app| {
+        app.state().get_waiting().row_count() == 1
+    });
+    let row = app.state().get_waiting().row_data(0).unwrap();
+    assert_eq!(row.agent, "Build Bot");
+    assert_eq!(row.items, "GitHub", "it was not here before");
+    app.click("Agent (1)");
+    app.write("Master password to allow it", PASSWORD);
+    app.click("Allow");
+    assert_eq!(app.state().get_error(), "");
+    assert!(matches!(asked.join().unwrap(), Ok(Answer::Filled(_))));
+
+    app.click("Settings");
+    app.sheet("Answer agents from your phone");
+    app.click("Show QR code");
+    assert!(app.state().get_has_phone_code());
+    app.shot("phone");
+    let address = app.desk.phone_address().unwrap();
+    let (page, code) = address.split_once('#').unwrap();
+    assert_eq!(page, format!("{}/phone", app.server));
+    let proof = Code::parse(code).unwrap().proof(Purpose::Phone);
+    let pair = json!({ "proof": BASE64.encode(&proof), "name": "Pixel" });
+    let mut answer = vault_client::connections()
+        .post(format!("{}/api/phone/pair", app.server))
+        .header("content-type", "application/json")
+        .send(pair.to_string())
+        .unwrap();
+    let said = answer.body_mut().read_to_string().unwrap();
+    assert!(answer.status().is_success(), "{said}");
+    app.until("the phone", |app| !app.state().get_has_phone_code());
+    assert_eq!(app.state().get_phones().row_data(0).unwrap().name, "Pixel");
+    app.shot("phones");
+    app.click("Remove Pixel");
+    assert_eq!(app.state().get_phones().row_count(), 0);
 }
 
 #[test]

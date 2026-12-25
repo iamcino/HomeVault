@@ -142,6 +142,12 @@ export global State {
     in property <bool> can-mail;
     in property <string> mail;
     in property <[DeviceRow]> devices;
+    // Phones that answer agents, and whether the server lets a phone do that.
+    in property <bool> can-phone;
+    in property <[DeviceRow]> phones;
+    // The code for a phone is on the screen, until that phone used it.
+    in-out property <bool> has-phone-code;
+    in property <image> phone-qr;
     // A code is on its way. Whoever waits for it takes this back.
     in-out property <bool> mailed;
     in-out property <bool> mail-open;
@@ -256,6 +262,9 @@ export global State {
     callback new-totp();
     // `text` is the code, the name or the id.
     callback change-second(change: StepChange, text: string, password: string);
+    callback add-phone();
+    callback leave-phone();
+    callback remove-phone(id: string);
     callback set-mail(email: string);
     callback confirm-mail(code: string);
     callback backup();
