@@ -87,7 +87,7 @@ jobs:
       - run: python3 extension/pack.py
       - run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          (cd extension/dist/chromium && zip -qr "../home-vault-extension-$version-chromium.zip" .)
+          mv extension/dist/home-vault-chromium.zip "extension/dist/home-vault-extension-$version-chromium.zip"
           mv extension/dist/home-vault-gecko.zip "extension/dist/home-vault-extension-$version-firefox.zip"
       - uses: actions/upload-artifact@v7
         with:
