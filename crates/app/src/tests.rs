@@ -1686,6 +1686,10 @@ fn a_person_builds_streets_and_looks_into_houses() {
     assert_eq!(app.state().get_codes_left(), 5);
     app.click("Add to this house");
     app.shot("house-add");
+    if app.all("Add a hidden field").is_empty() {
+        // The narrow picture made the house anew, with its menu closed.
+        app.click("Add to this house");
+    }
     app.click("Add a hidden field");
     app.write("Name of the hidden field", "PIN");
     app.write("What to hide", "2468");
