@@ -56,6 +56,8 @@ Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa
 
 ### Trong một mục có gì
 
+Nhà chỉ hiện những gì mục đó đang có. Bấm "Thêm" để ghi chú, chọn logo, đặt mã 2FA, thêm ô ẩn hoặc cho agent dùng.
+
 - **Mật khẩu, tên đăng nhập, mã 2FA:** mỗi thứ có nút xem, sao chép và sửa riêng.
 - **Link:** trang web của mục. Extension chỉ điền ở những trang này, và agent chỉ gửi mật khẩu tới những địa chỉ này. Mỗi dòng một link.
 - **Ghi chú:** agent được chia sẻ mục này đọc được ghi chú. Đừng để bí mật ở đây.
@@ -89,7 +91,7 @@ Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài k
 
 - **Dọn mục trùng:** dòng "Mục trùng" hiện cạnh khu phố khi có. Với mỗi nhóm bạn có thể gộp, chỉ giữ một bản, để riêng, hoặc để sau. Có thể hoàn tác cho tới khi đóng phần này.
 - **Tìm mật khẩu đã lộ:** Cài đặt > "Bảo mật". Mặc định tắt. App chỉ gửi 5 ký tự đầu của mã băm tới Have I Been Pwned, không gửi mật khẩu.
-- **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm" ở dòng Logo và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
+- **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm", chọn "Logo khác" (trong extension: "Thêm" ở dòng Logo) và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
 - **Cửa hé mở** nghĩa là mật khẩu của nhà đó yếu hoặc đã lộ. Vào nhà, đổi mật khẩu ở trang web rồi lưu bản mới.
 - **Xác thực hai bước:** dành cho tài khoản trên máy chủ. Thiết bị mới phải có thêm mã 6 số, passkey hoặc mã qua email. Đừng chỉ lưu mã này trong chính Home Vault, vì bạn cần nó để vào kho.
 

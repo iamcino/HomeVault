@@ -549,10 +549,12 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Add");
     let ticket = app.state().get_ticket().to_string();
     assert!(!ticket.is_empty());
+    assert_eq!(app.state().get_ticket_agent(), "Claude");
     app.shot("ticket");
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Add to this house");
     app.click("Let an agent use it");
     app.click("Ask");
     assert!(app.state().get_shares().row_data(0).unwrap().how == Sharing::Ask);
@@ -659,6 +661,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
 
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Add to this house");
     app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
@@ -779,6 +782,7 @@ fn what_was_typed_for_one_request_does_not_count_for_the_next() {
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Add to this house");
     app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
@@ -1626,6 +1630,7 @@ fn a_person_builds_streets_and_looks_into_houses() {
     app.click("Passwords");
     for name in ["GitHub", "NAS", "Notion"] {
         app.click(name);
+        app.click("Add to this house");
         app.click("Let an agent use it");
         app.click("Auto");
         app.click("Back to town");
@@ -1653,6 +1658,8 @@ fn a_person_builds_streets_and_looks_into_houses() {
         "88de-02ab. Used {used}. Click to take the mark off"
     ));
     assert_eq!(app.state().get_codes_left(), 5);
+    app.click("Add to this house");
+    app.shot("house-add");
     app.click("Add a hidden field");
     app.write("Name of the hidden field", "PIN");
     app.write("What to hide", "2468");
@@ -1905,7 +1912,7 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     app.shot("leaks-town");
     let town = |app: &App| {
         let town = app.ui.global::<Town>();
-        let rows = [town.get_far(), town.get_middle(), town.get_front()];
+        let rows: Vec<_> = town.get_rows().iter().map(|row| row.houses).collect();
         let all = rows
             .into_iter()
             .flat_map(|row| row.iter().collect::<Vec<_>>());
@@ -2257,7 +2264,7 @@ fn houses_carry_the_logos_of_their_websites() {
     app.sent.borrow_mut().push(Cmd::Tick);
     app.settle();
     let town = app.ui.global::<Town>();
-    let rows = [town.get_far(), town.get_middle(), town.get_front()];
+    let rows: Vec<_> = town.get_rows().iter().map(|row| row.houses).collect();
     let mut houses = rows.iter().flat_map(|row| row.iter());
     assert!(houses.all(|house| house.logo.size().width > 0));
     drop(town);
@@ -2266,7 +2273,8 @@ fn houses_carry_the_logos_of_their_websites() {
 
     // The person's own stays when the websites are not asked any more.
     app.click("GitHub");
-    app.click("Change Logo");
+    app.click("Add to this house");
+    app.click("Another logo");
     app.write("Logo", &format!("{site}/nothing"));
     app.click("Save");
     assert_eq!(

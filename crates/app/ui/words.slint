@@ -25,6 +25,8 @@ export component Word {
     in property <string> label: root.text;
     in property <bool> main;
     in property <bool> danger;
+    // Not what one comes for most of the time.
+    in property <bool> quiet;
     in property <bool> enabled: true;
     in property <bool> has-icon;
     in property <GlyphData> icon;
@@ -41,7 +43,7 @@ export component Word {
     accessible-enabled: root.enabled;
     accessible-action-default => { root.act(); }
     function act() { if (root.enabled) { Material.touched(0); root.clicked(); } }
-    property <color> ink: root.main ? Material.on-fill : root.danger ? Theme.danger-text : Material.words;
+    property <color> ink: root.main ? Material.on-fill : root.danger ? Theme.danger-text : root.quiet ? Material.ink2 : Material.words;
     face := Rectangle {
         x: root.flush ? -8px : 0px;
         width: root.width - self.x;
@@ -164,6 +166,7 @@ component Words inherits HorizontalLayout {
     spacing: 1px;
     if !root.edits && root.field.secret && root.field.filled: Word {
         flush: root.below;
+        quiet: true;
         text: root.seen ? Lang.t("Ẩn", "Hide") : Lang.t("Xem", "Show");
         label: self.text + " " + root.what;
         clicked => { State.reveal(root.field.key); }
@@ -171,6 +174,7 @@ component Words inherits HorizontalLayout {
     if !root.edits && root.can-copy && root.field.filled: Word { flush: root.below && !root.field.secret; text: Lang.t("Sao chép", "Copy"); label: self.text + " " + root.what; clicked => { root.copy(); } }
     if !root.edits: Word {
         flush: root.below && !root.field.filled;
+        quiet: root.field.filled;
         text: root.field.filled ? Lang.t("Sửa", "Edit")
             // There is one already, from the website.
             : root.field.key == "logo" && State.logo.width > 0 ? Lang.t("Đổi", "Change") : Lang.t("Thêm", "Add");

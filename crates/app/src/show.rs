@@ -1,7 +1,7 @@
 //! Between the window and the rest of the app.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -12,6 +12,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer
 use vault_api::{Change, Proof};
 use vault_client::Address;
 use vault_core::{item::Rule, strength::Strength};
+use vault_town::House;
 
 use crate::{
     desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View, Where},
@@ -695,6 +696,7 @@ fn show(state: &State, town: &Town, view: View) {
             agent: one.agent.map(agent).unwrap_or_default(),
         }),
     );
+    let asked: Vec<_> = state.get_waiting().iter().map(|one| one.homes).collect();
     set(
         &state.get_waiting(),
         |new| state.set_waiting(new),
@@ -708,6 +710,15 @@ fn show(state: &State, town: &Town, view: View) {
             passkey: one.passkey,
             plan: one.plan.is_some(),
             lasts: words(one.plan.unwrap_or_default()),
+            homes: {
+                let houses = one.houses.into_iter();
+                let houses = houses.map(|(name, house, logo)| HouseRow {
+                    name: name.into(),
+                    logo: paint::logo(logo.as_ref()),
+                    ..looks(&house)
+                });
+                same_or_new(&asked, houses.collect())
+            },
         }),
     );
     set(
@@ -819,35 +830,28 @@ fn show_town(
     ui.set_threads(town.threads.into());
     let stand = town.houses.iter();
     paint::expect(stand.map(|one| (one.row, one.away, one.house)).collect());
-    let mut houses: [Vec<HouseRow>; 3] = Default::default();
+    ui.set_height(town.height);
+    ui.set_square(town.square);
+    let count = town.rows.len();
+    let mut houses: Vec<Vec<HouseRow>> = vec![Vec::new(); count];
     for one in town.houses {
-        let size = one.house.size();
         houses[one.row].push(HouseRow {
             id: one.id.into(),
             name: one.name.into(),
             about: one.about.into(),
-            style: one.house.style.into(),
-            seed: one.house.seed as i32,
-            grown: one.house.grown.into(),
-            lit: one.house.lit,
-            ajar: one.house.ajar,
             x: one.x,
             y: one.y,
-            width: size.width + 2.0 * vault_town::ROOM,
-            height: size.height(),
+            room: one.room,
             agents: one.agents as i32,
             away: one.away,
             chosen: one.chosen,
             logo: paint::logo(one.logo.as_ref()),
             weak: one.weak,
             leaked: one.leaked,
+            ..looks(&one.house)
         });
     }
-    let [far, middle, front] = houses;
-    set(&ui.get_far(), |new| ui.set_far(new), far);
-    set(&ui.get_middle(), |new| ui.set_middle(new), middle);
-    set(&ui.get_front(), |new| ui.set_front(new), front);
-    let mut trees: [Vec<TreeRow>; 3] = Default::default();
+    let mut trees: Vec<Vec<TreeRow>> = vec![Vec::new(); count];
     for one in town.trees {
         // Those on the far hill stand behind the first row.
         trees[(one.row - 1).max(0) as usize].push(TreeRow {
@@ -855,22 +859,33 @@ fn show_town(
             x: one.x,
             y: one.y,
             size: one.size,
+            roomy: one.roomy,
         });
     }
-    let [far, middle, front] = trees;
-    set(&ui.get_trees_far(), |new| ui.set_trees_far(new), far);
-    set(
-        &ui.get_trees_middle(),
-        |new| ui.set_trees_middle(new),
-        middle,
-    );
-    set(&ui.get_trees_front(), |new| ui.set_trees_front(new), front);
+    let old = ui.get_rows();
+    let all = houses.into_iter().zip(trees).zip(town.rows).enumerate();
+    let all = all.map(|(at, ((houses, trees), y))| {
+        // The models stay, so that a house does not lose the pointer.
+        let known = old.row_data(at).unwrap_or_default();
+        let (homes, grown) = (RefCell::new(known.houses), RefCell::new(known.trees));
+        let (was, had) = (homes.borrow().clone(), grown.borrow().clone());
+        set(&was, |new| drop(homes.replace(new)), houses);
+        set(&had, |new| drop(grown.replace(new)), trees);
+        TownRow {
+            y,
+            hill: at.min(2) as i32,
+            houses: homes.into_inner(),
+            trees: grown.into_inner(),
+        }
+    });
+    set(&old, |new| ui.set_rows(new), all.collect());
     set(
         &ui.get_signs(),
         |new| ui.set_signs(new),
         rows(town.signs, |one| SignRow {
             name: words(one.name),
             x: one.x,
+            y: one.y,
         }),
     );
     // To choose from: the streets, and none.
@@ -951,6 +966,29 @@ fn rows<A, B>(rows: Vec<A>, to: impl Fn(A) -> B) -> Vec<B> {
 
 /// Changes only the rows that are different. A new list would throw away what
 /// is being typed in a row, and where the list was scrolled to.
+/// How a house looks from the street.
+fn looks(house: &House) -> HouseRow {
+    let size = house.size();
+    HouseRow {
+        style: house.style.into(),
+        seed: house.seed as i32,
+        grown: house.grown.into(),
+        lit: house.lit,
+        ajar: house.ajar,
+        width: size.width + 2.0 * vault_town::ROOM,
+        height: size.height(),
+        ..Default::default()
+    }
+}
+
+/// Two models are never the same, so one with these rows is taken again. A
+/// question that did not change is then not shown anew.
+fn same_or_new<T: Clone + PartialEq + 'static>(known: &[ModelRc<T>], rows: Vec<T>) -> ModelRc<T> {
+    let same = known.iter().find(|one| one.iter().eq(rows.iter().cloned()));
+    same.cloned()
+        .unwrap_or_else(|| ModelRc::new(VecModel::from(rows)))
+}
+
 fn set<T: Clone + PartialEq + 'static>(
     old: &ModelRc<T>,
     replace: impl Fn(ModelRc<T>),

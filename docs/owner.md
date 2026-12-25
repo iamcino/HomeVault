@@ -56,6 +56,8 @@ A copied secret leaves the clipboard after 30 seconds. The app locks after 15 mi
 
 ### What is in an item
 
+A house shows only what the item has. Press "Add" for a note, a logo, a 2FA code, a hidden field, or to let an agent use it.
+
 - **Password, user name, 2FA code:** each has its own buttons to show, copy and edit.
 - **Links:** the websites of the item. The extension fills in only there, and agents send the password only to these addresses. One link a line.
 - **Note:** agents that may use the item can read it. Keep no secrets here.
@@ -89,7 +91,7 @@ What the app has in Settings is on the page "Account" here: change the master pa
 
 - **Duplicates:** the line "Duplicates" appears next to the town when there are any. For each group you can merge, keep only one, keep them apart, or decide later. You can undo until you close this part.
 - **Stolen passwords:** Settings > "Security". Off at first. The app sends only the first 5 characters of a hash to Have I Been Pwned, never a password.
-- **Logos of websites:** Settings > "Security" > "Get the logos of websites". Off at first. The app asks the front page of each website itself and no other service, so those websites see your IP address. To choose one yourself, go into the house, press "Add" beside Logo and paste a link to a PNG or SVG, for example from [selfh.st/icons](https://selfh.st/icons/). A logo that you chose is kept in the vault and syncs with it, and agents do not see it.
+- **Logos of websites:** Settings > "Security" > "Get the logos of websites". Off at first. The app asks the front page of each website itself and no other service, so those websites see your IP address. To choose one yourself, go into the house, press "Add", choose "Another logo" (in the extension: "Add" beside Logo) and paste a link to a PNG or SVG, for example from [selfh.st/icons](https://selfh.st/icons/). A logo that you chose is kept in the vault and syncs with it, and agents do not see it.
 - **A door that is ajar** means that the password of that house is weak or was stolen. Go in, change it on the website and save the new one.
 - **Two-step login:** for accounts on a server. A new device also needs a 6-digit code, a passkey or a code by mail. Do not keep that code only in Home Vault, because you need it to get in.
 

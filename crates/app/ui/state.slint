@@ -29,6 +29,7 @@ export struct HouseRow {
     y: length,
     width: length,
     height: length,
+    room: length,
     agents: int,
     away: bool,
     chosen: bool,
@@ -51,8 +52,10 @@ export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed:
 export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 // A later version of this app. Empty when there is none.
 export struct NewerRow { on: bool, version: string, current: string }
-export struct TreeRow { kind: int, x: length, y: length, size: float }
-export struct SignRow { name: Words, x: length }
+export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
+// The houses and trees on one slope of a hill.
+export struct TownRow { y: length, hill: int, houses: [HouseRow], trees: [TreeRow] }
+export struct SignRow { name: Words, x: length, y: length }
 export struct StreetRow { id: string, name: Words, count: int, on: bool }
 // An agent beside the town. `app` is the AI on this computer that it is.
 export struct GuestRow { id: string, name: string, count: int, app: string, title: string }
@@ -70,6 +73,7 @@ export struct WaitingRow {
     passkey: bool,
     plan: bool,
     lasts: Words,
+    homes: [HouseRow],
 }
 export struct PlanRow {
     agent: string,
@@ -351,12 +355,11 @@ export global State {
 // The town as Rust built it, and the pictures it is made of.
 export global Town {
     in property <length> width: 1100px;
-    in property <[HouseRow]> far;
-    in property <[HouseRow]> middle;
-    in property <[HouseRow]> front;
-    in property <[TreeRow]> trees-far;
-    in property <[TreeRow]> trees-middle;
-    in property <[TreeRow]> trees-front;
+    in property <length> height: 640px;
+    // Where the large tree of a season stands.
+    in property <length> square;
+    // Those behind come first.
+    in property <[TownRow]> rows;
     in property <[SignRow]> signs;
     in property <string> threads;
     // What to look at.

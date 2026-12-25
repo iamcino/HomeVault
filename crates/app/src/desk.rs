@@ -571,6 +571,8 @@ pub struct WaitingRow {
     pub request: String,
     pub agent: String,
     pub items: Vec<String>,
+    /// How they look from the street.
+    pub houses: Vec<(String, vault_town::House, Option<Png>)>,
     pub command: String,
     pub purpose: String,
     pub change: bool,
@@ -1359,7 +1361,7 @@ impl Desk {
                 let (agent, ticket) = approve::set_up_agent(&home, &server, &code)?;
                 open.fetch()?;
                 return Ok(vec![Update::Ticket {
-                    agent,
+                    agent: called(&agent),
                     ticket: ticket.to_string(),
                 }]);
             }
@@ -2052,6 +2054,13 @@ impl Open {
                 request: id.to_string(),
                 agent: agent(account),
                 items: request.items.iter().map(name).collect(),
+                houses: self
+                    .town()
+                    .houses
+                    .into_iter()
+                    .filter(|one| request.items.iter().any(|item| item.to_string() == one.id))
+                    .map(|one| (one.name, one.house, one.logo))
+                    .collect(),
                 command: match &request.passkey {
                     Some(passkey) => {
                         format!("{}, {}", plain(&passkey.rp_id), plain(&passkey.user_name))

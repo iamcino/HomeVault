@@ -5,8 +5,8 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 Đang ở giai đoạn đầu, chưa có ai ngoài dự án kiểm tra bảo mật. **Chưa dùng để lưu mật khẩu thật.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/item-dark-vi.webp">
-  <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/town-dark-vi.webp">
+  <img alt="Khu phố của Home Vault: mỗi mật khẩu là một ngôi nhà, mỗi nhóm là một phố" src="docs/screenshots/town-light-vi.webp">
 </picture>
 
 **Hướng dẫn sử dụng**
