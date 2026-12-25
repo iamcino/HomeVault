@@ -995,7 +995,6 @@ pub fn kept_material(file: &Path, season: i32) -> (i32, i32) {
 /// Paints the material that was chosen the last time, and keeps the next choice.
 pub fn choose_material(ui: &AppWindow, file: PathBuf, season: i32) {
     // The material has its own colours, so these older choices do not count.
-    ui.global::<Theme>().set_family(0);
     ui.global::<AppearanceEvents>().set_auto_accent(false);
     let material = ui.global::<Material>();
     cino_ui::bind_materials!(&material);

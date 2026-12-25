@@ -2,7 +2,7 @@
 // from Rust, which paints them in the chosen material.
 
 import {
-    Theme, Lang, FocusRing, InputModality, Motion, TooltipBubble, Material, MaterialButton, MaterialSurface, MaterialPart,
+    Theme, Lang, FocusRing, InputModality, Motion, TooltipBubble, Material, MaterialButton, MaterialSheet,
 } from "@cino-ui";
 import { State, Town, HouseRow, TreeRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
@@ -151,7 +151,7 @@ export component Gate {
     callback show-waiting();
     preferred-width: gate.preferred-width;
     height: gate.preferred-height;
-    MaterialSurface { width: 100%; height: 100%; seed: 4; }
+    MaterialSheet { width: 100%; height: 100%; seed: 4; }
     gate := HorizontalLayout {
         width: 100%;
         padding: Theme.sp-3;
