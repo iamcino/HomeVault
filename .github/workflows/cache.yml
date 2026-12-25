@@ -47,7 +47,7 @@ jobs:
       - if: matrix.name != 'extension' && steps.rust.outputs.hit != 'true'
         run: |
           cargo clippy --locked --all-targets
-          cargo test --locked --lib --bins --tests --no-run
+          cargo test --locked --tests --no-run
       - if: matrix.name == 'windows' && steps.rust.outputs.hit != 'true'
         run: cargo build --locked --bin hv --bin home-vault --bin home-vault-setup --bin pack-setup
       - if: matrix.name == 'extension' && steps.rust.outputs.hit != 'true'
