@@ -214,7 +214,7 @@ export component Street inherits Rectangle {
     property <length> foot: Town.height * root.scale;
     property <length> top: max((root.ground * 0.56 - root.at-y * root.scale) * root.lean + (root.ground - 12px - root.foot) * (1 - root.lean), root.ground - root.foot);
     // What is below it lies under the street signs of a narrow window.
-    property <length> ground: root.height - (root.strolls ? 56px + Theme.line-grow : 0px);
+    property <length> ground: root.height - (root.strolls ? 68px + Theme.line-grow : 0px);
     // Painted once for where the camera goes, in steps, so that it is not
     // painted on the way.
     pure function quality(large: float) -> float { return root.sharp(large, root.inside); }
@@ -334,12 +334,13 @@ export component Street inherits Rectangle {
         }
         for sign in Town.signs: Rectangle {
             x: root.left + sign.x * root.scale - self.width / 2;
-            y: root.top + sign.y * root.scale - 12px;
+            // Names do not get smaller with the town, so it keeps below them.
+            y: root.top + sign.y * root.scale - 12px + max(0px, 40px - 60px * root.scale);
             width: words.preferred-width + 18px;
-            height: 24px + Theme.line-grow;
+            height: (root.strolls ? 20px : 24px) + Theme.line-grow;
             border-radius: Material.paper ? 3px : 7px;
             background: Paints.sheet.with-alpha(0.72);
-            words := Text { text: Lang.t(sign.name.vi, sign.name.en); font-size: 14px; font-weight: 500; color: Material.ink2; }
+            words := Text { text: Lang.t(sign.name.vi, sign.name.en); font-size: root.strolls && !Town.focused ? 13px : 14px; font-weight: 500; color: Material.ink2; }
         }
         // Someone came with a light and waits to be let in.
         if State.waiting.length > 0: HorizontalLayout {
