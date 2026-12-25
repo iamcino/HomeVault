@@ -1,32 +1,57 @@
 // Settings are a stack of sheets. The edge of each one says how things stand, so
 // that most questions need no click. One lies open at a time.
 
-import { Theme, Lang, Page, Row, Motion, Curves, FocusRing, InputModality, Material, MaterialSurface, MaterialRule, MaterialButton } from "@cino-ui";
+import { Theme, Lang, Page, Row, Motion, Curves, FocusRing, InputModality, Material, MaterialSurface, MaterialRule, MaterialButton, MaterialSwitch } from "@cino-ui";
 import { State, Tidy, Offered, StepChange, LeaksRow, LogosRow } from "state.slint";
 import { Rule } from "parts.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, Pick } from "touch.slint";
+import { Way } from "side.slint";
 import { AboutSlint } from "std-widgets.slint";
 
+struct SectionRow { name: string, icon: GlyphData, title: string, now: string, there: bool }
+
+// It moves only when what it stands for has changed, as a password may be asked
+// for in between.
+component Toggle inherits VerticalLayout {
+    in property <bool> on;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback toggled();
+    changed on => { key.checked = root.on; }
+    alignment: center;
+    key := MaterialSwitch {
+        checked: root.on;
+        label: root.label;
+        enabled: root.enabled;
+        toggled(on) => { self.checked = root.on; root.toggled(); }
+    }
+}
+
 component Leaf {
-    in property <string> name;
+    in property <SectionRow> of;
     in-out property <string> opened;
-    in property <GlyphData> icon;
-    in property <string> title;
-    in property <string> now;
+    // The one that is open, also where none was chosen yet.
+    in property <string> shown;
+    // Beside the list there is one sheet, with its name on it.
+    in property <bool> wide;
+    property <string> title: root.of.title;
+    property <string> now: root.of.now;
     in property <bool> first;
     in property <bool> last;
-    property <bool> open: root.opened == root.name;
+    property <bool> open: root.shown == root.of.name;
     property <length> head: 52px + Theme.line-grow;
     // Under the next sheet, which lies on this one. Glass never lies on glass:
     // its panes stand apart.
-    property <length> tuck: root.last || Material.ink-kind ? 0px : Material.glass ? -8px : 16px;
+    property <length> tuck: root.wide || root.last || Material.ink-kind ? 0px : Material.glass ? -8px : 16px;
     property <length> full: root.head + body.preferred-height + Theme.sp-3;
-    height: root.open ? root.full : root.head;
-    animate height { duration: Motion.slow; easing: Curves.decelerate; }
+    height: root.open ? root.full : root.wide ? 0px : root.head;
+    visible: root.open || !root.wide;
+    animate height { duration: root.wide ? 0ms : Motion.slow; easing: Curves.decelerate; }
     function act() {
+        if (root.wide) { return; }
         Material.touched(root.open ? 7 : 6);
-        root.opened = root.open ? "" : root.name;
+        root.opened = root.open ? "" : root.of.name;
     }
     // Drawn once for where it will stand, and not for each step on the way.
     MaterialSurface {
@@ -37,7 +62,7 @@ component Leaf {
         seed: root.last ? 6 : 5;
     }
     // Paper has no shine, so its cut edge is seen by the shadow it throws.
-    if Material.paper && !root.first: Rectangle {
+    if Material.paper && !root.first && !root.wide: Rectangle {
         x: 1px;
         y: -5px;
         width: root.width - 2px;
@@ -54,11 +79,12 @@ component Leaf {
             padding-left: Theme.sp-4;
             padding-right: Theme.sp-4;
             spacing: Theme.sp-3;
-            VerticalLayout { alignment: center; Glyph { icon: root.icon; ink: root.open ? Material.words : Material.ink2; heat: area.has-hover || root.open ? 1 : 0; press: area.pressed ? 1 : 0; animate heat { duration: Motion.base; } } }
+            VerticalLayout { alignment: center; Glyph { icon: root.of.icon; ink: root.open ? Material.words : Material.ink2; heat: area.has-hover || root.open ? 1 : 0; press: area.pressed ? 1 : 0; animate heat { duration: Motion.base; } } }
             Text { text: root.title; vertical-alignment: center; font-size: Theme.fs-heading; font-weight: 600; color: Material.ink; }
             Text { text: root.now; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 1; min-width: 40px; overflow: elide; font-size: Theme.fs-body; color: Material.ink2; opacity: root.open ? 0 : 1; animate opacity { duration: Motion.fast; } }
         }
-        keys := FocusScope {
+        if !root.wide: keys := FocusScope {
+            FocusRing { focused: keys.has-focus; }
             accessible-role: button;
             accessible-label: root.title;
             accessible-description: root.now;
@@ -72,8 +98,7 @@ component Leaf {
             }
             focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
         }
-        FocusRing { focused: keys.has-focus; }
-        area := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
+        area := TouchArea { enabled: !root.wide; mouse-cursor: pointer; clicked => { root.act(); } }
     }
     Rectangle {
         x: 0;
@@ -108,6 +133,23 @@ export component Settings {
     property <int> lock-at: State.lock-after == 1 ? 0 : State.lock-after == 5 ? 1 : State.lock-after == 15 ? 2
         : State.lock-after == 60 ? 3 : State.lock-after == 240 ? 4 : 5;
     property <string> opened: "account";
+    // Where there is room, the list of them stands beside the one that is open.
+    property <bool> wide: root.width >= 860px;
+    property <string> shown: root.opened == "" || (root.opened == "trash" && State.trash.length == 0) ? (root.wide ? "account" : "") : root.opened;
+    property <[SectionRow]> sections: [
+        { name: "account", icon: Glyphs.user, title: Lang.t("Tài khoản", "Account"), now: State.account, there: true },
+        { name: "devices", icon: Glyphs.screen, title: Lang.t("Thiết bị đã đăng nhập", "Logged in devices"), now: State.devices.length, there: State.devices.length > 0 },
+        { name: "phones", icon: Glyphs.phone, title: Lang.t("Trả lời agent từ điện thoại", "Answer agents from your phone"), now: State.phones.length > 0 ? State.phones.length : Lang.t("Chưa có", "None"), there: State.can-phone },
+        { name: "sync", icon: Glyphs.cloud, title: Lang.t("Đồng bộ giữa các máy", "Sync between computers"), now: root.synced, there: State.here && State.clouds.length > 0 },
+        { name: "second", icon: Glyphs.shield, title: Lang.t("Xác thực hai bước", "Two-step login"), now: root.steps, there: State.knows-second },
+        { name: "app", icon: Glyphs.house, title: Lang.t("App trên máy này", "The app on this computer"), now: State.starts ? Lang.t("Mở cùng máy", "Starts with the computer") : State.tray ? Lang.t("Chạy ngầm khi đóng", "Stays when closed") : Lang.t("Đóng là thoát", "Closing ends it"), there: true },
+        { name: "security", icon: Glyphs.lock, title: Lang.t("Bảo mật", "Security"), now: State.stays ? Lang.t("Luôn mở", "Stays open") : State.lock-after == 0 ? Lang.t("Không tự khóa", "Never locks by itself") : Lang.t("Tự khóa sau ", "Locks after ") + root.names[root.lock-at], there: true },
+        { name: "exchange", icon: Glyphs.backup, title: Lang.t("Nhập và xuất", "Import and export"), now: "CSV, JSON", there: true },
+        { name: "trash", icon: Glyphs.delete, title: Lang.t("Thùng rác", "Trash"), now: State.trash.length, there: State.trash.length > 0 },
+        { name: "browsers", icon: Glyphs.browser, title: Lang.t("Trình duyệt", "Browsers"), now: State.browsers.length == 0 ? Lang.t("Chưa ghép", "None paired") : Lang.t("Đã ghép ", "Paired: ") + State.browsers.length, there: true },
+    ];
+    // What the person was asked about once.
+    property <string> sure;
     property <int> ways: (State.has-totp ? 1 : 0) + (State.has-mail-code ? 1 : 0) + State.step-passkeys.length;
     property <string> steps: root.ways == 0 ? Lang.t("Chưa bật", "Off") : Lang.t("Đang bật, " + root.ways + " cách", "On, " + root.ways + (root.ways == 1 ? " way" : " ways"));
     property <string> synced: State.clouds.length > 0 && State.clouds[0].linked ? State.clouds[0].title
@@ -115,14 +157,28 @@ export component Settings {
     Page {
         title: Lang.t("Cài đặt", "Settings");
         entrance: false;
+        column-max: root.wide ? 940px : Theme.content-max;
+        HorizontalLayout {
+        spacing: Theme.sp-6;
+        if root.wide: VerticalLayout {
+            alignment: start;
+            width: 248px;
+            spacing: 2px;
+            for row in root.sections: Rectangle {
+                visible: row.there;
+                height: row.there ? 40px + Theme.line-grow : 0px;
+                if row.there: Way { width: 100%; height: 100%; has-icon: true; icon: row.icon; text: row.title; on: root.shown == row.name; clicked => { root.opened = row.name; root.sure = ""; } }
+            }
+        }
         VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
         Leaf {
-            name: "account";
-            first: true;
+            of: root.sections[0];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.user;
-            title: Lang.t("Tài khoản", "Account");
-            now: State.account;
+            first: true;
             Row {
                 title: State.account;
                 subtitle: State.here ? Lang.t("Kho nằm trên máy này", "The vault is on this computer") : State.server;
@@ -155,19 +211,14 @@ export component Settings {
                     : State.newer.on ? Lang.t("Mỗi ngày hỏi GitHub một lần xem có bản mới không. Không gửi gì về bạn.", "Asks GitHub once a day for a new version. Nothing about you is sent.")
                     : Lang.t("Không tự báo khi có bản mới.", "Does not say when there is a new version.");
                 if State.newer.version != "": MaterialButton { text: Lang.t("Xem bản mới", "See it"); clicked => { State.open-newer(); } }
-                MaterialButton {
-                    text: self.on ? Lang.t("Tắt báo bản mới", "Stop update news") : Lang.t("Bật báo bản mới", "Get update news");
-                    property <bool> on: State.newer.on;
-                    clicked => { State.check-newer(!self.on); }
-                }
+                Toggle { on: State.newer.on; label: Lang.t("Báo khi có bản mới", "Say when there is a new version"); toggled => { State.check-newer(!State.newer.on); } }
             }
         }
         if State.devices.length > 0: Leaf {
-            name: "devices";
+            of: root.sections[1];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.screen;
-            title: Lang.t("Thiết bị đã đăng nhập", "Logged in devices");
-            now: State.devices.length;
             for device[at] in State.devices: VerticalLayout {
                 if at > 0: Rule { }
                 Row {
@@ -183,11 +234,10 @@ export component Settings {
             }
         }
         if State.can-phone: Leaf {
-            name: "phones";
+            of: root.sections[2];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.phone;
-            title: Lang.t("Trả lời agent từ điện thoại", "Answer agents from your phone");
-            now: State.phones.length > 0 ? State.phones.length : Lang.t("Chưa có", "None");
             Row {
                 title: Lang.t("Thêm điện thoại", "Add a phone");
                 subtitle: Lang.t("Điện thoại chỉ đồng ý hoặc từ chối, không giữ mật khẩu nào.", "The phone only says yes or no. It holds no password.");
@@ -208,11 +258,10 @@ export component Settings {
             }
         }
         if State.here && State.clouds.length > 0: Leaf {
-            name: "sync";
+            of: root.sections[3];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.cloud;
-            title: Lang.t("Đồng bộ giữa các máy", "Sync between computers");
-            now: root.synced;
             for cloud[at] in State.clouds: VerticalLayout {
                 if at > 0: Rule { }
                 Row {
@@ -235,20 +284,15 @@ export component Settings {
             }
         }
         if State.knows-second: Leaf {
-            name: "second";
+            of: root.sections[4];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.shield;
-            title: Lang.t("Xác thực hai bước", "Two-step login");
-            now: root.steps;
             Row {
                 title: Lang.t("App xác thực", "Authenticator app");
                 subtitle: State.has-totp ? Lang.t("Đang bật. Thiết bị mới cần mã 6 số từ app.", "On. New devices need a 6-digit code from it.")
                     : Lang.t("Hỏi mã 6 số khi đăng nhập thiết bị mới.", "Asks for a 6-digit code on new devices.");
-                MaterialButton {
-                    text: State.has-totp ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                    accessible-label: self.text + " " + Lang.t("app xác thực", "authenticator app");
-                    clicked => { root.change(State.has-totp ? StepChange.remove-totp : StepChange.add-totp); }
-                }
+                Toggle { on: State.has-totp; label: Lang.t("App xác thực", "Authenticator app"); toggled => { root.change(State.has-totp ? StepChange.remove-totp : StepChange.add-totp); } }
             }
             Rule { }
             Row {
@@ -276,11 +320,7 @@ export component Settings {
                     : !State.can-mail ? Lang.t("Máy chủ chưa bật gửi mail.", "This server sends no mail.")
                     : State.mail == "" ? Lang.t("Cần thêm email ở mục Tài khoản trước.", "Add a mail address under Account first.")
                     : Lang.t("Tiện, nhưng yếu hơn app xác thực và passkey.", "Handy, but weaker than an app or a passkey.");
-                if State.has-mail-code || (State.can-mail && State.mail != ""): MaterialButton {
-                    text: State.has-mail-code ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                    accessible-label: self.text + " " + Lang.t("mã qua email", "codes by mail");
-                    clicked => { root.change(State.has-mail-code ? StepChange.remove-mail : StepChange.add-mail); }
-                }
+                if State.has-mail-code || (State.can-mail && State.mail != ""): Toggle { on: State.has-mail-code; label: Lang.t("Mã qua email", "Codes by mail"); toggled => { root.change(State.has-mail-code ? StepChange.remove-mail : StepChange.add-mail); } }
             }
             if State.has-totp || State.has-mail-code || State.step-passkeys.length > 0: VerticalLayout {
                 Rule { }
@@ -292,39 +332,29 @@ export component Settings {
             }
         }
         Leaf {
-            name: "app";
+            of: root.sections[5];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.house;
-            title: Lang.t("App trên máy này", "The app on this computer");
-            now: State.starts ? Lang.t("Mở cùng máy", "Starts with the computer") : State.tray ? Lang.t("Chạy ngầm khi đóng", "Stays when closed") : Lang.t("Đóng là thoát", "Closing ends it");
             Row {
                 title: Lang.t("Chạy ngầm khi đóng cửa sổ", "Stay when the window is closed");
                 subtitle: Lang.t("App nằm cạnh đồng hồ để trình duyệt vẫn điền được mật khẩu. Kho vẫn tự khóa như thường.", "It waits beside the clock, so that browsers can still fill in passwords. The vault locks as usual.");
-                MaterialButton {
-                    text: State.tray ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                    accessible-label: self.text + " " + Lang.t("chạy ngầm khi đóng cửa sổ", "stay when the window is closed");
-                    clicked => { State.set-tray(!State.tray); }
-                }
+                Toggle { on: State.tray; label: Lang.t("Chạy ngầm khi đóng cửa sổ", "Stay when the window is closed"); toggled => { State.set-tray(!State.tray); } }
             }
             if State.can-start: VerticalLayout {
                 Rule { }
                 Row {
                     title: Lang.t("Mở cùng máy tính", "Start with the computer");
                     subtitle: Lang.t("Bắt đầu cạnh đồng hồ, không hiện cửa sổ.", "It starts beside the clock, without its window.");
-                    MaterialButton {
-                        text: State.starts ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                        accessible-label: self.text + " " + Lang.t("mở cùng máy tính", "start with the computer");
-                        clicked => { State.set-start(!State.starts); }
-                    }
+                    Toggle { on: State.starts; label: Lang.t("Mở cùng máy tính", "Start with the computer"); toggled => { State.set-start(!State.starts); } }
                 }
             }
         }
         Leaf {
-            name: "security";
+            of: root.sections[6];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.lock;
-            title: Lang.t("Bảo mật", "Security");
-            now: State.stays ? Lang.t("Luôn mở", "Stays open") : State.lock-after == 0 ? Lang.t("Không tự khóa", "Never locks by itself") : Lang.t("Tự khóa sau ", "Locks after ") + root.names[root.lock-at];
             Row {
                 title: Lang.t("Tự khóa khi không dùng", "Lock when not used");
                 subtitle: State.stays ? Lang.t("Đang tắt, vì kho luôn mở trên máy này.", "Off, because the vault stays open here.") : Lang.t("Khi khóa, khóa giải mã bị xóa khỏi bộ nhớ của app.", "Locking removes the keys from the app's memory.");
@@ -342,11 +372,7 @@ export component Settings {
                     title: Lang.t("Luôn mở trên máy này", "Stay open on this computer");
                     subtitle: State.stays ? Lang.t("Không hỏi mật khẩu, kể cả sau khi khởi động lại. Bấm Khóa thì lần sau hỏi lại.", "No password, also after a restart. After you press Lock, it asks once.")
                         : Lang.t("Mở kho một lần, sau đó không hỏi lại cho tới khi bạn khóa.", "Unlock once, and it does not ask again until you lock it.");
-                    MaterialButton {
-                        text: State.stays ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                        accessible-label: self.text + " " + Lang.t("luôn mở trên máy này", "stay open on this computer");
-                        clicked => { if (State.stays) { State.stay-open(false, ""); } else { root.change(StepChange.stay-open); } }
-                    }
+                    Toggle { on: State.stays; label: Lang.t("Luôn mở trên máy này", "Stay open on this computer"); toggled => { if (State.stays) { State.stay-open(false, ""); } else { root.change(StepChange.stay-open); } } }
                 }
             }
             Rule { }
@@ -358,12 +384,7 @@ export component Settings {
                     : self.leaks.failed ? Lang.t("Chưa kết nối được Have I Been Pwned. App sẽ tự thử lại.", "Have I Been Pwned cannot be reached. The app will try again.")
                     : self.leaks.found > 0 ? Lang.t(self.leaks.found + " trong " + self.leaks.checked + " mục có mật khẩu đã lộ.", "Stolen passwords: " + self.leaks.found + " of " + self.leaks.checked + " items.")
                     : Lang.t("Đã kiểm tra " + self.leaks.checked + " mục, chưa thấy mật khẩu nào bị lộ.", self.leaks.checked + " items checked, no stolen password found.");
-                MaterialButton {
-                    text: self.on ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                    property <bool> on: State.leaks.on;
-                    accessible-label: self.text + " " + Lang.t("tìm mật khẩu đã lộ", "look for stolen passwords");
-                    clicked => { State.check-leaks(!self.on); }
-                }
+                Toggle { on: State.leaks.on; label: Lang.t("Tìm mật khẩu đã lộ", "Look for stolen passwords"); toggled => { State.check-leaks(!State.leaks.on); } }
             }
             Rule { }
             Row {
@@ -372,23 +393,14 @@ export component Settings {
                 subtitle: !self.logos.on ? Lang.t("App hỏi thẳng từng trang web, không qua dịch vụ nào khác. Các trang đó sẽ thấy địa chỉ IP của bạn.", "Asks each website itself, no other service. Those websites see your IP address.")
                     : self.logos.busy ? Lang.t("Đang lấy, có " + self.logos.found + " trong " + self.logos.sites + " trang", "Getting them, " + self.logos.found + " of " + self.logos.sites + " sites")
                     : Lang.t("Có logo của " + self.logos.found + " trong " + self.logos.sites + " trang. Trang khác thì dán link trong từng nhà.", "Logos of " + self.logos.found + " of " + self.logos.sites + " sites. Paste a link in a house for the others.");
-                MaterialButton {
-                    text: self.on ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                    property <bool> on: State.logos.on;
-                    accessible-label: self.text + " " + Lang.t("lấy logo của trang web", "get the logos of websites");
-                    clicked => { State.fetch-logos(!self.on); }
-                }
+                Toggle { on: State.logos.on; label: Lang.t("Lấy logo của trang web", "Get the logos of websites"); toggled => { State.fetch-logos(!State.logos.on); } }
             }
             if State.can-hide: VerticalLayout {
                 Rule { }
                 Row {
                     title: Lang.t("Ẩn khỏi ảnh chụp màn hình", "Hide from screenshots");
                     subtitle: Lang.t("Cửa sổ này không hiện trong ảnh chụp, video quay và khi chia sẻ màn hình.", "This window stays out of pictures, recordings and shared screens.");
-                    MaterialButton {
-                        text: State.hides ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on");
-                        accessible-label: self.text + " " + Lang.t("ẩn khỏi ảnh chụp màn hình", "hide from screenshots");
-                        clicked => { State.hide-screen(!State.hides); }
-                    }
+                    Toggle { on: State.hides; label: Lang.t("Ẩn khỏi ảnh chụp màn hình", "Hide from screenshots"); toggled => { State.hide-screen(!State.hides); } }
                 }
             }
             if State.can-hello: VerticalLayout {
@@ -396,7 +408,7 @@ export component Settings {
                 Row {
                     title: "Windows Hello";
                     subtitle: Lang.t("Mở kho và duyệt agent bằng vân tay, khuôn mặt hoặc PIN.", "Unlock and answer agents with a finger, a face or the PIN.");
-                    MaterialButton { text: State.hello ? Lang.t("Tắt", "Turn off") : Lang.t("Bật", "Turn on"); clicked => { State.set-hello(!State.hello); } }
+                    Toggle { on: State.hello; label: "Windows Hello"; toggled => { State.set-hello(!State.hello); } }
                 }
             }
             if State.needs-pin: VerticalLayout {
@@ -415,7 +427,7 @@ export component Settings {
                         : State.offered == Offered.waiting ? Lang.t("Còn một bước: cho phép Home Vault trong Cài đặt của Windows.", "One step left: allow Home Vault in the settings of Windows.")
                         : Lang.t("Mọi app và trình duyệt trên máy lưu và dùng passkey trong kho này.", "Every app and browser here keeps and uses passkeys in this vault.");
                     if State.offered == Offered.waiting && !State.needs-pin: MaterialButton { text: Lang.t("Mở Cài đặt", "Open settings"); clicked => { State.passkey-settings(); } }
-                    MaterialButton { text: State.offered == Offered.no ? Lang.t("Bật", "Turn on") : Lang.t("Tắt", "Turn off"); enabled: !State.needs-pin || State.offered != Offered.no; clicked => { State.offer-passkeys(State.offered == Offered.no); } }
+                    Toggle { on: State.offered != Offered.no; label: Lang.t("Passkey của Windows", "Passkeys of Windows"); enabled: !State.needs-pin || State.offered != Offered.no; toggled => { State.offer-passkeys(State.offered == Offered.no); } }
                 }
             }
             Rule { }
@@ -426,11 +438,10 @@ export component Settings {
             }
         }
         Leaf {
-            name: "exchange";
+            of: root.sections[7];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.backup;
-            title: Lang.t("Nhập và xuất", "Import and export");
-            now: "CSV, JSON";
             Row {
                 title: Lang.t("Nhập mật khẩu", "Import passwords");
                 subtitle: Lang.t("Từ tệp CSV của Chrome, Edge, Firefox, Safari, KeePass, 1Password..., hoặc tệp JSON của Bitwarden.", "From a CSV file of Chrome, Edge, Firefox, Safari, KeePass, 1Password and more, or a JSON file of Bitwarden.");
@@ -450,12 +461,26 @@ export component Settings {
                 if State.twice.groups > 0: MaterialButton { text: Lang.t("Dọn mục trùng", "Tidy up"); clicked => { State.error = ""; State.tidy(Tidy.open, ""); } }
             }
         }
-        Leaf {
-            name: "browsers";
+        if State.trash.length > 0: Leaf {
+            of: root.sections[8];
+            wide: root.wide;
+            shown: root.shown;
             opened <=> root.opened;
-            icon: Glyphs.browser;
-            title: Lang.t("Trình duyệt", "Browsers");
-            now: State.browsers.length == 0 ? Lang.t("Chưa ghép", "None paired") : Lang.t("Đã ghép ", "Paired: ") + State.browsers.length;
+            for item[at] in State.trash: VerticalLayout {
+                if at > 0: Rule { }
+                Row {
+                    title: item.name;
+                    subtitle: Lang.t(item.left.vi, item.left.en);
+                    MaterialButton { text: Lang.t("Khôi phục", "Put back"); accessible-label: self.text + " " + item.name; enabled: !State.busy; clicked => { State.busy = true; State.untrash(item.id); } }
+                    MaterialButton { text: root.sure == item.id ? Lang.t("Xóa thật", "Really delete") : Lang.t("Xóa hẳn", "Delete for good"); accessible-label: self.text + " " + item.name; enabled: !State.busy; clicked => { if (root.sure == item.id) { State.busy = true; root.sure = ""; State.delete-for-good(item.id); } else { root.sure = item.id; } } }
+                }
+            }
+        }
+        Leaf {
+            of: root.sections[9];
+            wide: root.wide;
+            shown: root.shown;
+            opened <=> root.opened;
             last: true;
             for browser in State.browsers: VerticalLayout {
                 Row {
@@ -471,6 +496,7 @@ export component Settings {
                     : Lang.t("Extension cũng có thể đăng nhập thẳng vào server mà không cần app.", "It can also log in to your server by itself, without this app.");
                 MaterialButton { text: Lang.t("Ghép trình duyệt", "Pair a browser"); clicked => { root.pair(); } }
             }
+        }
         }
         }
         // Asked for by the licence of Slint.

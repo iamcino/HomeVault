@@ -146,7 +146,7 @@ impl Now<'_> {
     ) -> Result<()> {
         for id in ids {
             let entry = find(self.entries, *id)?;
-            self.vault.delete(entry)?;
+            self.vault.trash(entry)?;
             let shares = self.shares.iter().filter(|share| share.item == *id);
             gone.push((*id, entry.item.clone(), shares.cloned().collect()));
         }

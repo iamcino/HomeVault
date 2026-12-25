@@ -142,6 +142,18 @@ button.danger { color: var(--danger); }
 button.danger:active { color: var(--on-fill); }
 .link { color: var(--words); border-radius: 4px; font-size: 13px; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.link:disabled { opacity: .4; text-decoration: none; }
+.field .link.quiet { display: inline; color: var(--ink2); font-size: 13px; }
+.recipe { display: flex; align-items: center; gap: 12px; margin-top: -4px; }
+.recipe[hidden] { display: none; }
+.recipe b { min-width: 20px; text-align: center; font-weight: 500; }
+.recipe .link { min-width: 24px; min-height: 24px; }
+.recipe .part[aria-pressed="false"] { color: var(--ink2); text-decoration: line-through 1.5px; }
+.switch { position: relative; width: 44px; height: 24px; flex: none; border: 1.5px solid var(--ink2); border-radius: min(12px, calc(var(--r-small) * 2)); background: transparent; transition: background .16s; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: inherit; background: var(--ink2); transition: transform .16s; }
+.switch[aria-checked="true"] { background: var(--fill); border-color: var(--fill); }
+.switch[aria-checked="true"] i { background: var(--on-fill); transform: translateX(20px); }
+.more .way { width: 100%; }
 
 .logo { display: grid; place-items: center; width: 36px; height: 36px; flex: none; color: var(--on-fill); }
 .logo svg { width: 23px; height: 23px; }
@@ -350,6 +362,7 @@ main.single p { margin: 0; }
 .detail { padding: 4px 24px 40px 12px; overflow: auto; display: flex; flex-direction: column; gap: 20px; }
 .detail > * { max-width: 640px; width: 100%; }
 .detail > .empty { margin: auto; }
+.detail > div:empty { display: none; }
 .top { display: flex; align-items: center; gap: 12px; }
 .top h1 { flex: 1; }
 .top .letter { width: 46px; height: 46px; font-size: 19px; }

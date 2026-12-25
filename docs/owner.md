@@ -64,9 +64,17 @@ A house shows only what the item has. Press "Add" for a note, a logo, a 2FA code
 - **Hidden fields:** for a PIN or a secret answer. Agents cannot read them.
 - **2FA recovery codes:** paste the whole block that the website gave you, and the app finds each code. "Copy and mark as used" crosses the code out, so you see how many are left. Agents cannot read them.
 
+- **Old passwords:** when a password changes, the item keeps the old one, up to 10. Look there when a website did not take the new one. Agents cannot read them.
+
+"Add an item" makes a login, a bank card or a note. After you create a strong password, choose its length and leave out what a website does not take: capitals, digits or symbols.
+
+### The trash
+
+A deleted item stays in the trash for 30 days, and agents lose it right away. To have it back, open Settings > "Trash" and press "Put back". In the extension the trash is on the page "Account". An item that is back is not shared with any agent.
+
 ### Streets
 
-A street is a group that you name, such as Work, Home or Banks. Choose the street when you edit an item, and open one street from the menu on the left.
+A street is a group that you name, such as Work, Home or Banks. Choose the street when you edit an item, and open one street from the menu on the left. In a narrow window, swipe or use the arrows below the town to go from street to street.
 
 ### The cabinet
 

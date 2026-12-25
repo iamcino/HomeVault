@@ -6,7 +6,7 @@ import {
 } from "@cino-ui";
 import { State, Town, HouseRow, TreeRow, TownRow } from "state.slint";
 import { Glyphs } from "glyphs.slint";
-import { Glyph, Hint } from "touch.slint";
+import { Glyph, GlyphButton, Hint } from "touch.slint";
 import { Word, LogoTile, Paints } from "words.slint";
 import { Lights, Sky } from "season.slint";
 
@@ -193,10 +193,10 @@ export component Street inherits Rectangle {
     callback show-waiting();
 
     // As large as it fits. A narrow window shows a part, to be pulled along.
-    property <float> whole: clamp(min(root.free / Town.width, (root.height - 24px) / (Town.height - 30px)), root.free < 700px ? 0.55 : 0.5, 1.7);
+    property <float> whole: clamp(min(root.free / Town.width, (root.ground - 24px) / (Town.height - 30px)), 0.48, 1.7);
     property <bool> near: root.inside || Town.focused;
     property <float> wanted: root.inside ? clamp(330px / max(60px, Town.here-height), 1, 4)
-        : Town.focused ? clamp(min(root.free * 0.94 / Town.focus-width, (root.height - 60px) / Town.focus-height), root.whole, 2.4)
+        : Town.focused ? clamp(min(root.free * 0.94 / Town.focus-width, (root.ground - 60px) / Town.focus-height), root.whole, 2.4)
         : root.whole;
     // The camera goes to its place. When the window grows it is there at once.
     property <float> closer: root.wanted / root.whole;
@@ -212,7 +212,9 @@ export component Street inherits Rectangle {
     property <length> free-left: root.inset + root.free / 2 - root.at-x * root.scale + root.pan * (1 - root.lean);
     property <length> left: root.world > root.free ? clamp(root.free-left, root.width - root.world, root.inset) : root.inset + (root.free - root.world) / 2;
     property <length> foot: Town.height * root.scale;
-    property <length> top: max((root.height * 0.56 - root.at-y * root.scale) * root.lean + (root.height - 12px - root.foot) * (1 - root.lean), root.height - root.foot);
+    property <length> top: max((root.ground * 0.56 - root.at-y * root.scale) * root.lean + (root.ground - 12px - root.foot) * (1 - root.lean), root.ground - root.foot);
+    // What is below it lies under the street signs of a narrow window.
+    property <length> ground: root.height - (root.strolls ? 56px + Theme.line-grow : 0px);
     // Painted once for where the camera goes, in steps, so that it is not
     // painted on the way.
     pure function quality(large: float) -> float { return root.sharp(large, root.inside); }
@@ -226,12 +228,25 @@ export component Street inherits Rectangle {
     property <bool> lived-in: Town.rows.length > 0 && Town.rows[0].houses.length + (Town.rows.length > 1 ? Town.rows[1].houses.length : 0) > 0;
     // Christmas or Tết.
     property <bool> feast: Material.kind >= 4 && Material.drawn;
+    // Where the town does not fit, one goes from street to street. Before the
+    // first one is the whole town.
+    property <bool> strolls: root.free < 700px && Town.streets.length > 1 && !root.inside && (!Town.focused || Town.street-on >= 0);
+    function stroll(by: int) {
+        let to = mod(Town.street-on + 1 + by, Town.streets.length + 1) - 1;
+        if (to < 0) { State.go("all", ""); } else { State.go("street", Town.streets[to].id); }
+    }
     pull := TouchArea {
-        enabled: !root.near && root.room > 0px;
+        enabled: (!root.near && root.room > 0px) || (root.strolls && Town.focused);
         property <length> start;
-        pointer-event(event) => { if (event.kind == PointerEventKind.down) { self.start = root.pan; } }
-        moved => { root.pan = clamp(self.start + self.mouse-x - self.pressed-x, -root.room, root.room); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { self.start = root.pan; }
+            if (event.kind == PointerEventKind.up && Town.focused && root.strolls && abs(self.mouse-x - self.pressed-x) > 60px) {
+                root.stroll(self.mouse-x < self.pressed-x ? 1 : -1);
+            }
+        }
+        moved => { if (!Town.focused) { root.pan = clamp(self.start + self.mouse-x - self.pressed-x, -root.room, root.room); } }
         scroll-event(event) => {
+            if (Town.focused) { return reject; }
             root.pan = clamp(root.pan + event.delta-x + event.delta-y, -root.room, root.room);
             accept
         }
@@ -333,6 +348,30 @@ export component Street inherits Rectangle {
             height: 34px;
             spacing: Theme.sp-3;
             VerticalLayout { alignment: center; Lantern { size: 32px; } }
+        }
+    }
+    if root.strolls: Rectangle {
+        x: root.inset + (root.free - self.width) / 2;
+        y: root.height - self.height - Theme.sp-3;
+        width: min(320px, root.free - 2 * Theme.sp-6);
+        height: 44px + Theme.line-grow;
+        MaterialSheet { width: 100%; height: 100%; seed: 4; }
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            VerticalLayout { alignment: center; GlyphButton { icon: Glyphs.back; label: Lang.t("Phố trước", "Street before"); clicked => { root.stroll(-1); } } }
+            Text {
+                horizontal-stretch: 1;
+                min-width: 40px;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: Theme.fs-body;
+                font-weight: 500;
+                color: Material.ink;
+                text: Town.street-on < 0 ? Lang.t("Cả khu phố", "The whole town") : Lang.t(Town.streets[Town.street-on].name.vi, Town.streets[Town.street-on].name.en) + " · " + Town.streets[Town.street-on].count;
+            }
+            VerticalLayout { alignment: center; GlyphButton { icon: Glyphs.next; label: Lang.t("Phố sau", "Next street"); clicked => { root.stroll(1); } } }
         }
     }
     // Not over a street that is looked at, or a word from an agent.

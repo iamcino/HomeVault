@@ -3,7 +3,7 @@
 import {
     Theme, Lang, FocusRing, InputModality, Motion, Material,
 } from "@cino-ui";
-import { State, FieldRow } from "state.slint";
+import { State, FieldRow, MakingRow } from "state.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph } from "touch.slint";
 
@@ -158,6 +158,7 @@ component Words inherits HorizontalLayout {
     in property <bool> can-copy;
     in property <bool> can-make;
     in property <bool> can-remove;
+    in property <bool> can-edit: true;
     in property <bool> below;
     callback copy();
     callback save();
@@ -172,7 +173,7 @@ component Words inherits HorizontalLayout {
         clicked => { State.reveal(root.field.key); }
     }
     if !root.edits && root.can-copy && root.field.filled: Word { flush: root.below && !root.field.secret; text: Lang.t("Sao chép", "Copy"); label: self.text + " " + root.what; clicked => { root.copy(); } }
-    if !root.edits: Word {
+    if !root.edits && root.can-edit: Word {
         flush: root.below && !root.field.filled;
         quiet: root.field.filled;
         text: root.field.filled ? Lang.t("Sửa", "Edit")
@@ -185,6 +186,52 @@ component Words inherits HorizontalLayout {
     if root.edits && root.can-make: Word { text: Lang.t("Tạo mới", "Make new"); clicked => { State.generate(); } }
     if root.edits && root.can-remove: Word { text: Lang.t("Xóa", "Delete"); danger: true; clicked => { State.editing-text = ""; root.save(); } }
     if root.edits: Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.leave(); } }
+}
+
+// One kind of character: crossed out while it is left out.
+component Part {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> on;
+    callback toggled();
+    width: words.preferred-width + 14px;
+    height: 26px + Theme.line-grow;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { root.act(); }
+    function act() { Material.touched(0); root.toggled(); }
+    Rectangle { border-radius: Material.paper ? 3px : 8px; background: Material.words.with-alpha(area.pressed ? 0.24 : area.has-hover ? 0.14 : 0); }
+    words := Text { text: root.text; font-size: 13.5px; font-weight: 500; color: root.on ? Material.words : Material.ink2; }
+    if !root.on: Rectangle { width: words.preferred-width + 4px; height: 1.5px; background: Material.ink2; }
+    keys := FocusScope {
+        key-pressed(event) => { if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; } reject }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+    }
+    FocusRing { focused: keys.has-focus; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
+}
+
+// How a password is made, for websites that do not take every one. A change
+// makes a new one.
+export component Recipe inherits HorizontalLayout {
+    property <[int]> lengths: [6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64];
+    property <MakingRow> how: State.making;
+    pure function at() -> int {
+        root.how.length <= 6 ? 0 : root.how.length <= 20 ? (root.how.length - 6) / 2 : root.how.length <= 32 ? 7 + (root.how.length - 20) / 4 : root.how.length <= 48 ? 10 + (root.how.length - 32) / 8 : 13
+    }
+    function length(by: int) {
+        State.make({ length: root.lengths[clamp(root.at() + by, 0, 13)], upper: root.how.upper, digits: root.how.digits, symbols: root.how.symbols });
+    }
+    alignment: start;
+    spacing: 1px;
+    Word { flush: true; text: "−"; label: Lang.t("Ngắn hơn", "Shorter"); enabled: root.how.length > 6; clicked => { root.length(-1); } }
+    Text { width: 26px; text: root.how.length; horizontal-alignment: center; vertical-alignment: center; font-size: 13.5px; font-weight: 500; color: Material.ink; accessible-label: Lang.t("Dài " + self.text + " ký tự", self.text + " characters"); }
+    Word { text: "+"; label: Lang.t("Dài hơn", "Longer"); enabled: root.how.length < 64; clicked => { root.length(1); } }
+    Rectangle { width: 4px; }
+    Part { text: "ABC"; label: Lang.t("Chữ hoa", "Capital letters"); on: root.how.upper; toggled => { State.make({ length: root.how.length, upper: !root.how.upper, digits: root.how.digits, symbols: root.how.symbols }); } }
+    Part { text: "123"; label: Lang.t("Chữ số", "Digits"); on: root.how.digits; toggled => { State.make({ length: root.how.length, upper: root.how.upper, digits: !root.how.digits, symbols: root.how.symbols }); } }
+    Part { text: "#$&"; label: Lang.t("Ký hiệu", "Symbols"); on: root.how.symbols; toggled => { State.make({ length: root.how.length, upper: root.how.upper, digits: root.how.digits, symbols: !root.how.symbols }); } }
 }
 
 // A value, its name above it, and the words for what can be done with it.
@@ -200,6 +247,7 @@ export component ValueLine {
     in property <bool> can-copy: true;
     in property <bool> can-make;
     in property <bool> can-remove;
+    in property <bool> can-edit: true;
     in property <bool> has-icon;
     in property <GlyphData> icon;
     in property <length> size: 15px;
@@ -231,7 +279,7 @@ export component ValueLine {
                 color: root.copied ? Material.words : Material.ink2;
             }
             if !root.below: Words {
-                field: root.field; what: root.what; below: root.below; edits: root.edits; seen: root.seen; can-copy: root.can-copy; can-make: root.can-make; can-remove: root.can-remove;
+                field: root.field; what: root.what; below: root.below; edits: root.edits; seen: root.seen; can-copy: root.can-copy; can-make: root.can-make; can-remove: root.can-remove; can-edit: root.can-edit;
                 copy => { State.copy(root.field.key); root.shine(); }
                 save => { root.save(); }
                 leave => { root.leave(); }
@@ -254,8 +302,9 @@ export component ValueLine {
             }
         }
         if root.edits: Typed { label: root.what; lines: root.lines; text <=> State.editing-text; accepted => { root.save(); } left => { root.leave(); } }
+        if root.edits && root.can-make && State.made: Recipe { }
         if root.below: Words {
-            field: root.field; what: root.what; below: root.below; edits: root.edits; seen: root.seen; can-copy: root.can-copy; can-make: root.can-make; can-remove: root.can-remove;
+            field: root.field; what: root.what; below: root.below; edits: root.edits; seen: root.seen; can-copy: root.can-copy; can-make: root.can-make; can-remove: root.can-remove; can-edit: root.can-edit;
             copy => { State.copy(root.field.key); root.shine(); }
             save => { root.save(); }
             leave => { root.leave(); }

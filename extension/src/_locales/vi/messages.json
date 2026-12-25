@@ -1145,5 +1145,68 @@
   },
   "masterToAllow": {
     "message": "Mật khẩu chính để cho phép"
+  },
+  "inTrash": {
+    "message": "Đã bỏ vào thùng rác, giữ 30 ngày"
+  },
+  "trash": {
+    "message": "Thùng rác"
+  },
+  "daysLeft": {
+    "message": "Còn $who$ ngày",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "putBack": {
+    "message": "Khôi phục"
+  },
+  "forGood": {
+    "message": "Xóa hẳn"
+  },
+  "isBack": {
+    "message": "Đã khôi phục"
+  },
+  "oldPasswords": {
+    "message": "Mật khẩu cũ, có $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "usedUntil": {
+    "message": "Dùng tới $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "kindCard": {
+    "message": "Thẻ ngân hàng"
+  },
+  "shorter": {
+    "message": "Ngắn hơn"
+  },
+  "longer": {
+    "message": "Dài hơn"
+  },
+  "capitals": {
+    "message": "Chữ hoa"
+  },
+  "digits": {
+    "message": "Chữ số"
+  },
+  "symbols": {
+    "message": "Ký hiệu"
+  },
+  "addHere": {
+    "message": "Thêm vào mục này"
+  },
+  "letAgent": {
+    "message": "Cho agent dùng"
   }
 }

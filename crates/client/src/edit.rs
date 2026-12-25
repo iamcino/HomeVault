@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use vault_core::{
-    item::{Item, Kind, Login, Rule},
+    item::{Card, Item, Kind, Login, Rule},
     own::Own,
     totp::Totp,
 };
@@ -128,6 +128,8 @@ impl Field {
 pub struct Draft {
     pub id: String,
     pub login: bool,
+    /// What a bank card has.
+    pub card: Option<Card>,
     pub name: String,
     pub username: String,
     pub password: String,
@@ -162,6 +164,9 @@ impl Draft {
             draft.password = login.password.as_str().into();
             draft.totp = login.totp.as_str().into();
         }
+        if let Kind::Card(card) = &item.kind {
+            draft.card = Some(card.clone());
+        }
         draft
     }
 
@@ -179,6 +184,8 @@ impl Draft {
             let mut item = Item::default();
             if self.login {
                 item.kind = Kind::Login(Login::default());
+            } else if self.card.is_some() {
+                item.kind = Kind::Card(Card::default());
             }
             self.fill(&mut item);
             return Ok(vault.add(item)?.id);
@@ -220,6 +227,9 @@ impl Draft {
             login.username = draft.username;
             login.password = draft.password.into();
             login.totp = draft.totp.trim().to_owned().into();
+        }
+        if let (Kind::Card(card), Some(new)) = (&mut item.kind, draft.card) {
+            *card = new;
         }
     }
 }

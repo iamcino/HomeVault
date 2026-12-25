@@ -11,7 +11,11 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer
 
 use vault_api::{Change, Proof};
 use vault_client::Address;
-use vault_core::{item::Rule, strength::Strength};
+use vault_core::{
+    generator::Options,
+    item::{Card, Rule},
+    strength::Strength,
+};
 use vault_town::House;
 
 use crate::{
@@ -240,7 +244,16 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         item: item.into(),
     });
     on!(on_take_all_back, |agent| Cmd::TakeAllBack(agent.into()));
-    on!(on_generate, || Cmd::Generate);
+    on!(on_generate, || Cmd::Generate(None));
+    on!(on_make, |new| Cmd::Generate(Some(Options {
+        length: new.length.clamp(4, 128) as usize,
+        upper: new.upper,
+        digits: new.digits,
+        symbols: new.symbols,
+        ..Options::default()
+    })));
+    on!(on_untrash, |id| Cmd::Untrash(id.into()));
+    on!(on_delete_for_good, |id| Cmd::DeleteForGood(id.into()));
     let window = ui.as_weak();
     state.on_add_address(move || {
         let Some(ui) = window.upgrade() else { return };
@@ -262,9 +275,16 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     };
     let save = send.clone();
     state.on_save(move |draft| {
-        save(Cmd::Save(vault_client::Draft {
+        save(Cmd::Save(Box::new(vault_client::Draft {
             id: draft.id.into(),
             login: draft.login,
+            card: draft.card.then(|| Card {
+                holder: draft.holder.into(),
+                number: String::from(draft.number).into(),
+                expiry_month: draft.month.into(),
+                expiry_year: draft.year.into(),
+                code: String::from(draft.code).into(),
+            }),
             name: draft.name.into(),
             username: draft.username.into(),
             password: draft.password.into(),
@@ -272,7 +292,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
             addresses: addresses(),
             notes: draft.notes.into(),
             own: None,
-        }))
+        })))
     });
     on!(on_delete, || Cmd::Delete);
     on!(on_share, |agent, how, browser| Cmd::Share {
@@ -319,10 +339,18 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
             }
             Update::Code(code) => show_code(&state, Some(code)),
             Update::Form(draft) => {
+                state.set_made(false);
                 state.set_error("".into());
+                let card = draft.card.clone().unwrap_or_default();
                 state.set_draft(Draft {
                     id: draft.id.into(),
                     login: draft.login,
+                    card: draft.card.is_some(),
+                    holder: card.holder.into(),
+                    number: card.number.as_str().into(),
+                    month: card.expiry_month.into(),
+                    year: card.expiry_year.into(),
+                    code: card.code.as_str().into(),
                     name: draft.name.into(),
                     username: draft.username.into(),
                     password: draft.password.into(),
@@ -341,8 +369,10 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
             }
             Update::Password(password) if !state.get_form_open() => {
                 state.set_editing_text(password.into());
+                state.set_made(true);
             }
             Update::Value(key, value) => {
+                state.set_made(false);
                 state.set_error("".into());
                 state.set_editing_text(value.into());
                 state.set_editing(key.into());
@@ -355,6 +385,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
             Update::Password(password) => {
                 let mut draft = state.get_draft();
                 draft.password = password.into();
+                state.set_made(true);
                 state.set_draft(draft);
             }
             Update::Recovery(code) => state.set_recovery(code.into()),
@@ -571,6 +602,21 @@ fn show(state: &State, town: &Town, view: View) {
         passkeys: coming.passkeys as i32,
         done: coming.done as i32,
     });
+    set(
+        &state.get_trash(),
+        |new| state.set_trash(new),
+        rows(view.trash, |one| TrashRow {
+            id: one.id.into(),
+            name: one.name.into(),
+            left: words(one.left),
+        }),
+    );
+    state.set_making(MakingRow {
+        length: view.making.length as i32,
+        upper: view.making.upper,
+        digits: view.making.digits,
+        symbols: view.making.symbols,
+    });
     let twice = view.twice;
     state.set_twice(TwiceRow {
         open: twice.open,
@@ -650,6 +696,11 @@ fn show(state: &State, town: &Town, view: View) {
             code: one.code.into(),
             used: one.used.unwrap_or_default().into(),
         }),
+    );
+    set(
+        &state.get_old(),
+        |new| state.set_old(new),
+        rows(detail.old, field),
     );
     state.set_strength(detail.strength.unwrap_or(-1));
     state.set_twins(detail.twins.into());
@@ -906,6 +957,8 @@ fn show_town(
         |new| ui.set_street_names_en(new),
         en,
     );
+    let on = town.streets.iter().position(|one| one.on);
+    ui.set_street_on(on.map_or(-1, |at| at as i32));
     set(
         &ui.get_streets(),
         |new| ui.set_streets(new),

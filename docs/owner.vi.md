@@ -64,9 +64,17 @@ Nhà chỉ hiện những gì mục đó đang có. Bấm "Thêm" để ghi chú
 - **Ô ẩn:** nơi để mã PIN hay câu trả lời bí mật. Agent không đọc được.
 - **Mã khôi phục 2FA:** dán cả khối mà trang web đưa, app tự tách từng mã. "Sao chép và đánh dấu đã dùng" gạch mã đó đi để bạn biết còn bao nhiêu. Agent không đọc được.
 
+- **Mật khẩu cũ:** khi đổi mật khẩu, mục giữ lại tối đa 10 mật khẩu trước đó. Xem lại ở đây khi trang web chưa nhận mật khẩu mới. Agent không đọc được.
+
+"Thêm mục" tạo được đăng nhập, thẻ ngân hàng hoặc ghi chú. Sau khi tạo mật khẩu mạnh, bạn chọn độ dài và bỏ bớt loại ký tự mà trang web không nhận: chữ hoa, chữ số hoặc ký hiệu.
+
+### Thùng rác
+
+Mục đã xóa nằm trong thùng rác 30 ngày, còn agent mất quyền dùng ngay. Muốn lấy lại, mở Cài đặt > "Thùng rác" rồi bấm "Khôi phục". Trong extension, thùng rác nằm ở trang "Tài khoản". Mục lấy lại không còn chia sẻ cho agent nào.
+
 ### Chia phố
 
-Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. Chọn phố khi sửa một mục, và xem từng phố ở menu bên trái.
+Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. Chọn phố khi sửa một mục, và xem từng phố ở menu bên trái. Khi cửa sổ hẹp, vuốt hoặc bấm mũi tên dưới khu phố để qua từng phố.
 
 ### Tủ ngăn kéo
 

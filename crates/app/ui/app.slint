@@ -13,7 +13,7 @@ import { Finder, Answers } from "find.slint";
 import { Street, Gate } from "town.slint";
 import { Inside } from "house.slint";
 import { Side } from "side.slint";
-import { Paints } from "words.slint";
+import { Paints, Recipe } from "words.slint";
 import { Look } from "look.slint";
 import { Agents } from "agents.slint";
 import { Import, Export } from "exchange.slint";
@@ -52,14 +52,14 @@ component Form inherits Veil {
                     Choose {
                     label: Lang.t("Loại", "Kind");
                     key-width: 92px;
-                    choices: [{ key: Lang.t("Đăng nhập", "Login"), name: Lang.t("Đăng nhập", "Login") }, { key: Lang.t("Ghi chú", "Note"), name: Lang.t("Ghi chú", "Note") }];
-                    at: State.draft.login ? 0 : 1;
-                    selected(at) => { State.draft.login = at == 0; }
+                    choices: [{ key: Lang.t("Đăng nhập", "Login"), name: Lang.t("Đăng nhập", "Login") }, { key: Lang.t("Thẻ", "Card"), name: Lang.t("Thẻ ngân hàng", "Bank card") }, { key: Lang.t("Ghi chú", "Note"), name: Lang.t("Ghi chú", "Note") }];
+                    at: State.draft.login ? 0 : State.draft.card ? 1 : 2;
+                    selected(at) => { State.draft.login = at == 0; State.draft.card = at == 1; }
                     }
                 }
                 Labelled {
                     label: Lang.t("Tên", "Name");
-                    name := Field { label: Lang.t("Tên", "Name"); placeholder: "GitHub"; text <=> State.draft.name; accepted => { root.save(); } }
+                    name := Field { label: Lang.t("Tên", "Name"); placeholder: State.draft.card ? "Visa" : "GitHub"; text <=> State.draft.name; accepted => { root.save(); } }
                 }
                 if State.draft.login: Labelled {
                     label: Lang.t("Tên đăng nhập", "User name");
@@ -69,6 +69,27 @@ component Form inherits Veil {
                     label: Lang.t("Mật khẩu", "Password");
                     SecretField { label: Lang.t("Mật khẩu", "Password"); text <=> State.draft.password; accepted => { root.save(); } }
                     MaterialButton { text: Lang.t("Tạo", "Generate"); clicked => { State.generate(); } }
+                }
+                if State.draft.login && State.made: Recipe { }
+                if State.draft.card: Labelled {
+                    label: Lang.t("Số thẻ", "Card number");
+                    SecretField { label: Lang.t("Số thẻ", "Card number"); text <=> State.draft.number; accepted => { root.save(); } }
+                }
+                if State.draft.card: Labelled {
+                    label: Lang.t("Tên trên thẻ", "Name on the card");
+                    Field { label: Lang.t("Tên trên thẻ", "Name on the card"); placeholder: "NGUYEN VAN A"; text <=> State.draft.holder; accepted => { root.save(); } }
+                }
+                if State.draft.card: HorizontalLayout {
+                    spacing: Theme.sp-3;
+                    Labelled {
+                        label: Lang.t("Hết hạn", "Expires");
+                        Field { label: Lang.t("Tháng hết hạn", "Month it expires"); placeholder: "MM"; text <=> State.draft.month; accepted => { root.save(); } }
+                        Field { label: Lang.t("Năm hết hạn", "Year it expires"); placeholder: "YYYY"; text <=> State.draft.year; accepted => { root.save(); } }
+                    }
+                    Labelled {
+                        label: "CVV";
+                        SecretField { label: "CVV"; text <=> State.draft.code; accepted => { root.save(); } }
+                    }
                 }
                 if State.draft.login: Labelled {
                     label: Lang.t("Mã thiết lập 2FA", "One-time code setup");
@@ -813,7 +834,7 @@ export component AppWindow inherits Window {
     }
     if root.deleting: Dialog {
         heading: Lang.t("Xóa " + State.detail.name + "?", "Delete " + State.detail.name + "?");
-        body: Lang.t("Agent đang dùng mục này cũng mất quyền. Không khôi phục lại được.", "Agents that use it lose it too. This cannot be undone.");
+        body: Lang.t("Thùng rác giữ nhà này 30 ngày. Agent đang dùng nó mất quyền ngay.", "It stays in the trash for 30 days. Agents that use it lose it right away.");
         buttons: [Lang.t("Hủy", "Cancel"), Lang.t("Xóa", "Delete")];
         answered(at) => {
             root.deleting = false;

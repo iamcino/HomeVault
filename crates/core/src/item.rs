@@ -78,7 +78,7 @@ pub struct Login {
     pub passkeys: Vec<Passkey>,
 }
 
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Card {
     pub holder: String,

@@ -1145,5 +1145,68 @@
   },
   "masterToAllow": {
     "message": "Master password to allow it"
+  },
+  "inTrash": {
+    "message": "In the trash for 30 days"
+  },
+  "trash": {
+    "message": "Trash"
+  },
+  "daysLeft": {
+    "message": "Days left: $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "putBack": {
+    "message": "Put back"
+  },
+  "forGood": {
+    "message": "Delete for good"
+  },
+  "isBack": {
+    "message": "It is back"
+  },
+  "oldPasswords": {
+    "message": "Old passwords, $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "usedUntil": {
+    "message": "Used until $who$",
+    "placeholders": {
+      "who": {
+        "content": "$1"
+      }
+    }
+  },
+  "kindCard": {
+    "message": "Bank card"
+  },
+  "shorter": {
+    "message": "Shorter"
+  },
+  "longer": {
+    "message": "Longer"
+  },
+  "capitals": {
+    "message": "Capital letters"
+  },
+  "digits": {
+    "message": "Digits"
+  },
+  "symbols": {
+    "message": "Symbols"
+  },
+  "addHere": {
+    "message": "Add to this item"
+  },
+  "letAgent": {
+    "message": "Let an agent use it"
   }
 }

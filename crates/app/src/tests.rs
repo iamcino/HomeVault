@@ -1272,7 +1272,7 @@ fn a_new_device_needs_a_second_step() {
     app.shot("steps-off");
 
     // An authenticator app.
-    app.click("Turn on authenticator app");
+    app.click("Authenticator app");
     let secret = app.state().get_totp_secret();
     let totp = Totp::parse(&secret).unwrap();
     let code = |ahead: u64| totp.code(now() as u64 + ahead).0;
@@ -1357,7 +1357,7 @@ fn a_new_device_needs_a_second_step() {
     // Without the app, a passkey is what is left.
     app.click("Settings");
     app.sheet("Two-step login");
-    app.click("Turn off authenticator app");
+    app.click("Authenticator app");
     app.write("Master password", PASSWORD);
     app.click("Turn off");
     assert!(!app.state().get_has_totp());
@@ -1379,7 +1379,7 @@ fn a_new_device_needs_a_second_step() {
     app.write("Code from the mail", &mailed);
     app.click("Confirm");
     app.sheet("Two-step login");
-    app.click_below("Turn on codes by mail");
+    app.click_below("Codes by mail");
     app.write("Master password", PASSWORD);
     app.click("Turn on");
     app.click("I stored them");
@@ -1618,6 +1618,22 @@ fn a_person_builds_streets_and_looks_into_houses() {
     app.click("Work");
     app.shot("town-street");
     app.click("Passwords");
+    // A narrow window goes from one street to the next.
+    let narrow = |app: &App| {
+        cino_ui::render::render(app.ui.window(), 560, 640, 1.0, Duration::ZERO).unwrap();
+    };
+    let on = |app: &App| app.ui.global::<Town>().get_street_on();
+    assert!(app.all("Next street").is_empty());
+    for expected in [0, 1] {
+        narrow(&app);
+        app.click("Next street");
+        assert_eq!(on(&app), expected);
+    }
+    for _ in 0..2 {
+        narrow(&app);
+        app.click("Street before");
+    }
+    assert_eq!(on(&app), -1);
 
     // Who may use what.
     app.click("Agent");
@@ -1878,18 +1894,15 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     assert_eq!(app.state().get_leaks(), LeaksRow::default());
     app.click("Settings");
     app.sheet("Security");
-    let (on, off) = (
-        "Turn on look for stolen passwords",
-        "Turn off look for stolen passwords",
-    );
-    app.click(on);
+    let look = "Look for stolen passwords";
+    app.click(look);
     wait(&mut app, |app| app.state().get_leaks().failed);
     assert_eq!(app.state().get_leaks().checked, 0);
-    app.click(off);
+    app.click(look);
     app.computer.leaks.replace(service);
     assert!(asked.lock().unwrap().is_empty());
 
-    app.click(on);
+    app.click(look);
     let done = |app: &App| app.state().get_leaks().checked == 3 && !app.state().get_leaks().busy;
     wait(&mut app, done);
     app.shot("leaks-settings");
@@ -1954,7 +1967,7 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     assert!(kept.exists());
     app.click("Settings");
     app.sheet("Security");
-    app.click(off);
+    app.click(look);
     assert!(!kept.exists());
 }
 
@@ -2182,7 +2195,7 @@ fn a_new_version_is_only_told() {
     let heard = asked.lock().unwrap().clone();
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert!(heard[0].contains("HomeVault") && !heard[0].contains(env!("CARGO_PKG_VERSION")));
-    app.click("Stop update news");
+    app.click("Say when there is a new version");
     assert_eq!(app.state().get_newer().version, "");
     assert!(!app.home.path("newest.json").exists());
 }
@@ -2241,8 +2254,8 @@ fn houses_carry_the_logos_of_their_websites() {
 
     app.click("Settings");
     app.sheet("Security");
-    let off = "Turn off get the logos of websites";
-    app.click("Turn on get the logos of websites");
+    let off = "Get the logos of websites";
+    app.click("Get the logos of websites");
     let done = |app: &App| {
         let logos = app.state().get_logos();
         logos.on && !logos.busy
@@ -2369,15 +2382,15 @@ fn the_app_stays_and_starts_only_when_it_is_told_to() {
     assert_eq!(now(&app), (false, false, false));
     app.shot("app-settings");
     // Starting without a window needs the icon beside the clock.
-    app.click("Turn on start with the computer");
+    app.click("Start with the computer");
     assert_eq!(now(&app), (true, true, false));
     assert!(app.computer.starts.get());
-    app.click("Turn off stay when the window is closed");
+    app.click("Stay when the window is closed");
     assert_eq!(now(&app), (false, false, false));
     assert!(!app.computer.starts.get());
-    app.click("Turn on stay when the window is closed");
+    app.click("Stay when the window is closed");
     app.sheet("Security");
-    app.click("Turn on hide from screenshots");
+    app.click("Hide from screenshots");
     assert_eq!(now(&app), (true, false, true));
     // It is about this computer, not about who uses it.
     app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
@@ -2405,7 +2418,7 @@ fn the_vault_stays_open_until_it_is_locked_by_hand() {
     app.write("Master password", PASSWORD);
     app.click("Unlock");
     settings(&mut app);
-    app.click("Turn on stay open on this computer");
+    app.click("Stay open on this computer");
     app.write("Master password", "not the password");
     app.click_below("Turn on");
     assert_eq!(app.state().get_error(), "The master password is wrong");
@@ -2434,7 +2447,7 @@ fn the_vault_stays_open_until_it_is_locked_by_hand() {
     app.write("Master password", PASSWORD);
     app.click("Unlock");
     settings(&mut app);
-    app.click("Turn off stay open on this computer");
+    app.click("Stay open on this computer");
     assert!(!kept.exists() && !restart(&mut app));
 }
 
@@ -2496,4 +2509,67 @@ fn many_items_stand_in_a_cabinet() {
     app.click("Back to the cabinet");
     app.click("Show the town");
     assert!(!app.state().get_cabinet());
+}
+
+#[test]
+fn what_was_deleted_or_changed_can_be_had_back() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "first-Pass1", "");
+
+    // A website takes no symbols, and nothing longer than 12.
+    app.click("GitHub");
+    app.click("Edit Password");
+    app.click("Make new");
+    assert_eq!(app.state().get_editing_text().len(), 20);
+    app.click("Symbols");
+    for _ in 0..4 {
+        app.click("Shorter");
+    }
+    let made = app.state().get_editing_text();
+    assert_eq!(made.len(), 12);
+    assert!(made.chars().all(|c| c.is_ascii_alphanumeric()), "{made}");
+    app.shot("house-make");
+    app.click("Save");
+    let old = app.state().get_old();
+    assert_eq!(old.row_count(), 1);
+    assert_eq!(old.row_data(0).unwrap().value, "");
+    app.click("Show old passwords");
+    let label = old.row_data(0).unwrap().label.en;
+    app.click(&format!("Show {label}"));
+    let seen = app.state().get_old().row_data(0).unwrap().value;
+    assert_eq!(seen, "first-Pass1");
+    app.click(&format!("Copy {label}"));
+    assert_eq!(*app.computer.copied.borrow(), "first-Pass1");
+    app.shot("house-old");
+
+    app.click("Delete item");
+    app.click("Delete");
+    assert_eq!(app.state().get_total(), 0);
+    app.click("Settings");
+    app.sheet("Trash");
+    app.shot("trash-settings");
+    app.click("Put back GitHub");
+    assert_eq!(app.state().get_total(), 1);
+    assert_eq!(app.state().get_trash().row_count(), 0);
+}
+
+#[test]
+fn a_bank_card_is_added_in_the_form() {
+    let mut app = App::new();
+    app.register();
+    app.click("Add item");
+    app.click("Bank card");
+    app.write("Name", "Visa");
+    app.write("Card number", "4111 1111 1111 1111");
+    app.write("Name on the card", "CINO");
+    app.write("Month it expires", "09");
+    app.write("Year it expires", "2030");
+    app.write("CVV", "123");
+    app.shot("form-card");
+    app.click("Save");
+    app.click("Visa");
+    assert_eq!(app.state().get_first().value, "CINO");
+    assert!(app.state().get_safe().filled);
+    app.shot("house-card");
 }

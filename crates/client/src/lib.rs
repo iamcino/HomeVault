@@ -20,7 +20,7 @@ pub mod twice;
 pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
 pub use edit::{about, addresses, Address, Draft, Field};
 pub use http::{Api, LOCAL};
-pub use person::{Agent, Entry, Session, Vault};
+pub use person::{Agent, Contents, Entry, Session, Vault};
 #[cfg(not(target_arch = "wasm32"))]
 pub use transport::connections;
 
@@ -45,6 +45,16 @@ pub enum Error {
     Answer,
     #[error(transparent)]
     Crypto(#[from] vault_core::Error),
+}
+
+/// In seconds since 1970.
+fn now() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    return (js_sys::Date::now() / 1000.0) as u64;
+    #[cfg(not(target_arch = "wasm32"))]
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |since| since.as_secs())
 }
 
 impl Error {

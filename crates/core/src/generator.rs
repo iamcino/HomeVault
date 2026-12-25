@@ -1,5 +1,6 @@
 //! Random passwords.
 
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::{seal::random, Error, Result};
@@ -11,7 +12,8 @@ const SYMBOLS: &str = "!@#$%^&*()-_=+[]{};:,.?";
 /// Easy to mistake for one another when read from a screen.
 const AMBIGUOUS: &str = "Il1O0o";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Options {
     pub length: usize,
     pub lower: bool,

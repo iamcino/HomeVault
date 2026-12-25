@@ -52,7 +52,7 @@ component Attic {
         }
         Text {
             y: State.has-code && !root.copied ? 5px : (parent.height - self.height) / 2;
-            text: root.copied ? Lang.t("Đã sao chép", "Copied") : State.has-code ? State.code-shown : Lang.t("Chưa có 2FA", "No 2FA yet");
+            text: root.copied ? Lang.t("Đã sao chép", "Copied") : State.has-code ? State.code-shown : State.safe.key != "password" ? "" : Lang.t("Chưa có 2FA", "No 2FA yet");
             font-size: State.has-code && !root.copied ? 25px : 14px;
             letter-spacing: State.has-code ? 1px : 0px;
             font-weight: 500;
@@ -150,10 +150,10 @@ component Cellar {
             color: Material.ink2;
             text: root.edits ? (State.editing-text == "" ? Lang.t("Dán cả khối vào đây, tôi tự tách từng mã", "Paste it all here, I find the codes") : Lang.t("Nhận ra " + root.count + " mã", "Found " + root.count + (root.count == 1 ? " code" : " codes")))
                 : State.codes.length > 0 ? Lang.t("Mã khôi phục 2FA, còn " + State.codes-left, "2FA recovery codes, " + State.codes-left + " left")
-                : Lang.t("Hầm: chưa có mã khôi phục 2FA", "Cellar: no 2FA recovery codes yet");
+                : State.safe.key != "password" ? "" : Lang.t("Hầm: chưa có mã khôi phục 2FA", "Cellar: no 2FA recovery codes yet");
         }
         if !root.edits && State.codes.length > 0: Word { quiet: true; text: State.codes-seen ? Lang.t("Ẩn", "Hide") : Lang.t("Xem", "Show"); label: self.text + " " + Lang.t("mã khôi phục", "recovery codes"); clicked => { State.reveal("codes"); } }
-        if !root.edits: Word { quiet: State.codes.length > 0; text: State.codes.length > 0 ? Lang.t("Sửa", "Edit") : Lang.t("Thêm", "Add"); label: self.text + " " + Lang.t("mã khôi phục", "recovery codes"); clicked => { State.error = ""; State.edit-value("codes"); } }
+        if !root.edits && (State.codes.length > 0 || State.safe.key == "password"): Word { quiet: State.codes.length > 0; text: State.codes.length > 0 ? Lang.t("Sửa", "Edit") : Lang.t("Thêm", "Add"); label: self.text + " " + Lang.t("mã khôi phục", "recovery codes"); clicked => { State.error = ""; State.edit-value("codes"); } }
         if root.edits: Word { text: Lang.t("Lưu", "Save"); main: true; enabled: !State.busy; clicked => { root.save(); } }
         if root.edits: Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.leave(); } }
     }
@@ -310,10 +310,11 @@ component Notes inherits VerticalLayout {
     property <bool> sharing;
     property <bool> adding;
     property <bool> hiding;
+    property <bool> looking-back;
     property <string> hidden-name;
     property <string> hidden-value;
     property <string> item: State.detail.id;
-    changed item => { root.sharing = false; root.adding = false; root.hiding = false; root.hidden-name = ""; root.hidden-value = ""; }
+    changed item => { root.sharing = false; root.adding = false; root.hiding = false; root.looking-back = false; root.hidden-name = ""; root.hidden-value = ""; }
     function let-go() { root.hiding = false; State.let-go += 1; }
     property <int> hidden-count: State.fields.length;
     changed hidden-count => { root.let-go(); root.hidden-name = ""; root.hidden-value = ""; }
@@ -365,6 +366,14 @@ component Notes inherits VerticalLayout {
     if State.passkeys != "": Line {
         Text { text: "Passkey"; font-size: 12.5px; color: Material.ink2; }
         HorizontalLayout { spacing: 8px; Glyph { icon: Glyphs.passkey; ink: Material.words; } Text { text: State.passkeys; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; font-size: 15px; font-weight: 500; color: Material.ink; } }
+    }
+    if State.old.length > 0: Line {
+        HorizontalLayout {
+            Text { horizontal-stretch: 1; vertical-alignment: center; text: Lang.t("Mật khẩu cũ, có " + State.old.length, "Old passwords, " + State.old.length); font-size: 12.5px; color: Material.ink2; }
+            if root.looking-back: Word { quiet: true; danger: true; text: Lang.t("Xóa hết", "Delete all"); label: Lang.t("Xóa hết mật khẩu cũ", "Delete all old passwords"); clicked => { root.looking-back = false; State.set-value("old", ""); } }
+            Word { quiet: true; text: root.looking-back ? Lang.t("Đóng", "Close") : Lang.t("Xem", "Show"); label: self.text + " " + Lang.t("mật khẩu cũ", "old passwords"); clicked => { root.looking-back = !root.looking-back; } }
+        }
+        for field in root.looking-back ? State.old : []: ValueLine { field: field; can-edit: false; }
     }
     if root.hiding: Line {
         Text { text: Lang.t("Ô ẩn mới, agent không đọc được", "New hidden field, agents cannot read it"); font-size: 12.5px; color: Material.ink2; }
