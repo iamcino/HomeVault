@@ -31,7 +31,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
@@ -64,7 +64,7 @@ jobs:
           }
           pack "" target/release/home-vault target/release/hv
           pack "-server" target/release/vault-server
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: home-vault-${{ matrix.name }}
           path: |
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
@@ -92,7 +92,7 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           (cd extension/dist/chromium && zip -qr "../home-vault-extension-$version-chromium.zip" .)
           mv extension/dist/home-vault-gecko.zip "extension/dist/home-vault-extension-$version-firefox.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: home-vault-extension
           path: extension/dist/*.zip
