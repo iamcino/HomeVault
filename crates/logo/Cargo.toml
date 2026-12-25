@@ -11,7 +11,7 @@ publish.workspace = true
 data-encoding = "2.11"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 percent-encoding = "2"
-resvg = { version = "0.49", default-features = false }
+resvg = { version = "0.51", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 thiserror = "2"
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }
