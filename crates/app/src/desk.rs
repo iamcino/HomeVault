@@ -16,7 +16,7 @@ mod twice;
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -206,7 +206,7 @@ pub enum Cmd {
     FetchLogos(bool),
     /// Whether to look for a newer version of this app.
     CheckNewer(bool),
-    /// The page of the newer version.
+    /// Puts the newer version in place, or shows its page.
     OpenNewer,
     /// Where people make the PIN that Windows Hello needs.
     PinSettings,
@@ -363,6 +363,8 @@ pub enum Update {
     Mailed,
     /// Brings the window up.
     Front,
+    /// The app closes, for its installer.
+    Leave,
     /// Brings it up for a question about a passkey.
     Asked,
     /// That question is answered, so people can go back to where they were.
@@ -711,6 +713,15 @@ pub trait Computer {
     /// Who knows about newer versions. Empty for nobody.
     fn releases(&self) -> String {
         vault_client::newer::SERVICE.into()
+    }
+    /// Where the installer of the next version waits. None when no installer
+    /// put this app here.
+    fn updates(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Starts it. It closes the app, puts the new one in place and opens it.
+    fn update(&mut self, _setup: &Path) -> Result<()> {
+        Err("this app was not installed".into())
     }
     /// Who knows about stolen passwords.
     fn leaks(&self) -> String {
@@ -1130,7 +1141,11 @@ impl Desk {
             }
             Cmd::FetchLogos(on) => self.fetch_logos(on)?,
             Cmd::CheckNewer(on) => self.check_newer(on)?,
-            Cmd::OpenNewer => self.open_newer()?,
+            Cmd::OpenNewer => {
+                if self.open_newer()? {
+                    return Ok(vec![Update::Leave]);
+                }
+            }
             Cmd::Refresh => {
                 self.find_apps();
                 self.opened()?.fetch()?;
@@ -1691,7 +1706,10 @@ impl Desk {
         }
         let news = self.tick_leaks() | self.tick_logos() | self.tick_newer();
         let Some(open) = &mut self.open else {
-            return Vec::new();
+            return match news {
+                true => vec![self.view()],
+                false => Vec::new(),
+            };
         };
         if let Some(name) = open.phones.tick(&open.vault, &open.agents) {
             let done = Text(format!("Đã ghép {name}"), format!("{name} is paired"));

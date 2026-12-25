@@ -9,23 +9,26 @@ use vault_setup::{dress, Lang, Material, SetupState, SetupWindow, Theme};
 fn every_state_draws() {
     init().unwrap();
     let folder = std::env::var_os("HOME_VAULT_SHOTS").map(PathBuf::from);
-    for (name, state, kind) in [
-        ("start-porcelain", SetupState::Start, 0),
-        ("start-glass", SetupState::Start, 1),
-        ("start-paper", SetupState::Start, 2),
-        ("start-ink", SetupState::Start, 3),
-        ("start-christmas", SetupState::Start, 4),
-        ("start-tet", SetupState::Start, 5),
-        ("done-porcelain", SetupState::Done, 0),
-        ("done-glass", SetupState::Done, 1),
-        ("done-paper", SetupState::Done, 2),
-        ("done-ink", SetupState::Done, 3),
-        ("done-christmas", SetupState::Done, 4),
-        ("done-tet", SetupState::Done, 5),
-        ("upgrade", SetupState::Upgrade, 0),
-        ("failed", SetupState::Failed, 1),
-        ("remove", SetupState::Remove, 0),
-        ("removed", SetupState::Removed, 2),
+    for (name, state, kind, at) in [
+        ("start-porcelain", SetupState::Start, 0, None),
+        ("start-glass", SetupState::Start, 1, None),
+        ("start-paper", SetupState::Start, 2, None),
+        ("start-ink", SetupState::Start, 3, None),
+        ("start-christmas", SetupState::Start, 4, None),
+        ("start-tet", SetupState::Start, 5, None),
+        ("done-porcelain", SetupState::Done, 0, None),
+        ("done-glass", SetupState::Done, 1, None),
+        ("done-paper", SetupState::Done, 2, None),
+        ("done-ink", SetupState::Done, 3, None),
+        ("done-christmas", SetupState::Done, 4, None),
+        ("done-tet", SetupState::Done, 5, None),
+        ("build-1", SetupState::Working, 0, Some(0.3)),
+        ("build-2", SetupState::Working, 1, Some(0.8)),
+        ("upgrade", SetupState::Upgrade, 0, None),
+        ("removing", SetupState::Removing, 2, Some(0.55)),
+        ("failed", SetupState::Failed, 1, None),
+        ("remove", SetupState::Remove, 0, None),
+        ("removed", SetupState::Removed, 2, None),
     ] {
         for english in [false, true] {
             let variant = Variant {
@@ -44,7 +47,7 @@ fn every_state_draws() {
             ui.set_state(state);
             let stage = dress(&ui);
             ui.show().unwrap();
-            stage.still();
+            stage.at(at);
             render(ui.window(), 760, 500, 1.0, Duration::from_millis(50)).unwrap();
             if let Some(folder) = &folder {
                 let meta = Meta::default().with(variant, 760, 500, 1.0);

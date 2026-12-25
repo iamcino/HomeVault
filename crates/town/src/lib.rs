@@ -22,5 +22,5 @@ pub use land::{disc, hill, tree, HILLS, HILL_MARGIN, TREES};
 pub use logo::{keyhole, logo};
 pub use material::{hash, Kind, Picture, MARGIN};
 pub use noel::{snow, Decor};
-pub use section::{door, section, DOOR, SECTION, SECTION_ROOF};
+pub use section::{door, section, strongbox, DOOR, SECTION, SECTION_ROOF, STRONGBOX};
 pub use tet::petals;

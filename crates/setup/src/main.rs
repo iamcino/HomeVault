@@ -1,9 +1,10 @@
 //! ```text
-//! HomeVault-Setup.exe [--silent] [--no-hv]
+//! HomeVault-Setup.exe [--silent | --update] [--no-hv]
 //! uninstall-home-vault.exe [--silent]
 //! ```
 //!
-//! Both are this program: without files inside, it removes Home Vault. It ends
+//! `--update` comes from the app: the work starts at once, and at the end the
+//! app opens again. Both are this program: without files inside, it removes Home Vault. It ends
 //! with 0 when that worked, 1223 when the person closed it, 2 when it was
 //! started in a wrong way, or a [`Failure`](vault_setup::win::Failure).
 
@@ -26,7 +27,7 @@ mod app {
     use vault_setup::{
         package::find,
         win::{self, Choices, Failure},
-        Lang, Material, SetupState, SetupWindow, Theme, WindowFrame,
+        Lang, Material, SetupStage, SetupState, SetupWindow, Theme, WindowFrame,
     };
     use windows::Win32::System::LibraryLoader::{
         SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32,
@@ -39,10 +40,11 @@ mod app {
         // Before anything else loads: this may run from the Downloads folder.
         // SAFETY: a plain call with a constant.
         let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
-        let (mut silent, mut with_hv) = (false, true);
+        let (mut silent, mut updates, mut with_hv) = (false, false, true);
         for argument in std::env::args_os().skip(1) {
             match argument.to_str() {
                 Some("--silent") => silent = true,
+                Some("--update") => updates = true,
                 Some("--no-hv") => with_hv = false,
                 _ => return WRONG_USE,
             }
@@ -50,7 +52,7 @@ mod app {
         let here = std::env::current_exe().and_then(std::fs::read);
         let removes = here.is_ok_and(|program| find(&program).is_none());
         if !silent {
-            if let Ok(code) = show(removes, with_hv) {
+            if let Ok(code) = show(removes, updates && !removes, with_hv) {
                 return code;
             }
             // Without a window there is still the work that the person wants,
@@ -105,7 +107,7 @@ mod app {
         }
     }
 
-    fn show(removes: bool, with_hv: bool) -> Result<i32, PlatformError> {
+    fn show(removes: bool, updates: bool, with_hv: bool) -> Result<i32, PlatformError> {
         select_backend()?;
         let ui = SetupWindow::new()?;
         ui.global::<Lang>()
@@ -170,7 +172,11 @@ mod app {
             let start = start.clone();
             move || start()
         });
-        ui.on_remove(move || start());
+
+        ui.on_remove({
+            let start = start.clone();
+            move || start()
+        });
         ui.on_open_app(|| {
             win::start();
             let _ = slint::quit_event_loop();
@@ -200,8 +206,35 @@ mod app {
             }
         });
         ui.show()?;
+        let _pace = updates.then(|| pace(&ui, start));
         slint::run_event_loop()?;
         Ok(ui.get_result())
+    }
+
+    /// For the app, which asked the person already: starts by itself once the
+    /// window is there, and opens the app when the house is done.
+    fn pace(ui: &SetupWindow, start: Rc<impl Fn() + 'static>) -> slint::Timer {
+        let (timer, ui) = (slint::Timer::default(), ui.as_weak());
+        let mut waited = 0;
+        let every = std::time::Duration::from_millis(100);
+        timer.start(slint::TimerMode::Repeated, every, move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let state = ui.get_state();
+            let done = SetupState::Done;
+            let ready = match state {
+                SetupState::Start | SetupState::Upgrade => true,
+                _ => state == done && ui.global::<SetupStage>().get_shown() == done as i32,
+            };
+            waited = if ready { waited + 1 } else { 0 };
+            if waited == 9 && state != done {
+                start();
+            }
+            if waited == 16 && state == done {
+                win::start();
+                let _ = slint::quit_event_loop();
+            }
+        });
+        timer
     }
 
     fn finish(ui: &SetupWindow, outcome: Result<(), Failure>, removes: bool) {

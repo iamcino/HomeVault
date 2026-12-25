@@ -2,16 +2,19 @@
 //! through the browser.
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{connections, run, run_here};
+pub use native::{connections, download, run, run_here};
 #[cfg(target_arch = "wasm32")]
 pub use web::{run, run_here};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use std::{sync::OnceLock, time::Duration};
+    use std::{io::Read, sync::OnceLock, time::Duration};
 
     use http::Request;
-    use ureq::tls::{RootCerts, TlsConfig};
+    use ureq::{
+        tls::{RootCerts, TlsConfig},
+        RequestExt,
+    };
     use vault_server::local::Local;
 
     use crate::{Error, Result};
@@ -24,6 +27,28 @@ mod native {
         let status = response.status().as_u16();
         let body = response.body_mut().with_config().limit(MAX_ANSWER);
         Ok((status, body.read_to_vec().map_err(network)?))
+    }
+
+    /// A large file of a known size, with time for a slow connection. The other
+    /// text is where the answer sends us instead, if it does.
+    pub fn download(request: Request<()>, size: u64) -> Result<(u16, String, Vec<u8>)> {
+        let network = |error: ureq::Error| Error::Network(error.to_string());
+        let request = request.with_agent(connections()).configure();
+        let slow = request.timeout_global(Some(Duration::from_secs(30 * 60)));
+        let mut answer = slow.build().run().map_err(network)?;
+        let place = answer.headers().get("location");
+        let place = place.and_then(|place| place.to_str().ok());
+        let (status, place) = (
+            answer.status().as_u16(),
+            place.unwrap_or_default().to_owned(),
+        );
+        let mut bytes = Vec::new();
+        if status == 200 {
+            let body = answer.body_mut().as_reader();
+            let read = body.take(size + 1).read_to_end(&mut bytes);
+            read.map_err(|error| Error::Network(error.to_string()))?;
+        }
+        Ok((status, place, bytes))
     }
 
     /// For a vault on this computer. Nothing leaves this program.

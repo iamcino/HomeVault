@@ -179,6 +179,20 @@ impl Computer for System {
         Ok(webbrowser::open(url)?)
     }
 
+    #[cfg(windows)]
+    fn updates(&self) -> Option<PathBuf> {
+        let here = std::env::current_exe().ok()?;
+        // Only the installer leaves this beside the app.
+        let installed = here.with_file_name("uninstall-home-vault.exe").is_file();
+        Some(dirs::data_local_dir()?.join("Home Vault Update")).filter(|_| installed)
+    }
+
+    #[cfg(windows)]
+    fn update(&mut self, setup: &std::path::Path) -> Result<()> {
+        std::process::Command::new(setup).arg("--update").spawn()?;
+        Ok(())
+    }
+
     fn file_to_save(&mut self, files: Files, name: &str) -> Option<PathBuf> {
         let mut window = chooser(files).set_file_name(name);
         if files == Files::Passwords {

@@ -337,6 +337,7 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 state.set_busy(false);
                 show(&state, &ui.global::<Town>(), *view);
             }
+            Update::Leave => drop(slint::quit_event_loop()),
             Update::Code(code) => show_code(&state, Some(code)),
             Update::Form(draft) => {
                 state.set_made(false);
@@ -572,6 +573,7 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_newer(NewerRow {
         on: view.newer.on,
         version: view.newer.version.into(),
+        ready: view.newer.ready,
         current: env!("CARGO_PKG_VERSION").into(),
     });
     state.set_leaks(LeaksRow {

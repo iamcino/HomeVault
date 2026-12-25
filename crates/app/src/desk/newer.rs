@@ -1,5 +1,5 @@
-//! Whether there is a newer Home Vault. The app only says so: it neither
-//! downloads nor starts anything.
+//! Whether there is a newer Home Vault. Where the installer put this app, its
+//! next one is fetched too, and starts when the person says so.
 
 use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use vault_client::newer;
+use vault_client::newer::{self, Newest};
 
 use super::*;
 
@@ -20,7 +20,10 @@ const CURRENT: &str = env!("CARGO_PKG_VERSION");
 #[derive(Default)]
 pub(super) struct Newer {
     known: Known,
-    job: Option<Receiver<vault_client::Result<Option<String>>>>,
+    job: Option<Receiver<vault_client::Result<Option<Newest>>>>,
+    fetching: Option<Receiver<bool>>,
+    /// The installer lies here, whole. False when it cannot be had.
+    fetched: Option<bool>,
     failed: Option<Instant>,
 }
 
@@ -28,7 +31,7 @@ pub(super) struct Newer {
 #[serde(default)]
 struct Known {
     asked: u64,
-    version: Option<String>,
+    newest: Option<Newest>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -36,6 +39,8 @@ pub struct NewerView {
     pub on: bool,
     /// Empty when this one is the newest.
     pub version: String,
+    /// The app can put it in place by itself.
+    pub ready: bool,
 }
 
 impl Newer {
@@ -48,9 +53,9 @@ impl Newer {
     }
 
     /// The person may have it by now.
-    fn version(&self) -> Option<&str> {
-        let version = self.known.version.as_deref()?;
-        newer::is_after(version, CURRENT).then_some(version)
+    fn newest(&self) -> Option<&Newest> {
+        let newest = self.known.newest.as_ref()?;
+        newer::is_after(&newest.version, CURRENT).then_some(newest)
     }
 }
 
@@ -64,15 +69,34 @@ impl Desk {
         Ok(())
     }
 
-    pub(super) fn open_newer(&mut self) -> Result<()> {
-        let version = self.newer.version().ok_or("this is the newest version")?;
-        self.computer.open_page(&newer::page(version))
+    /// True when the installer has started and waits for the app to close.
+    pub(super) fn open_newer(&mut self) -> Result<bool> {
+        let newest = self.newer.newest().ok_or("this is the newest version")?;
+        if self.newer.fetched == Some(true) {
+            if let (Some(setup), Some(folder)) = (&newest.setup, self.computer.updates()) {
+                let path = folder.join(&setup.name);
+                // It lay on the disk for a while.
+                if std::fs::read(&path).is_ok_and(|file| setup.is(&file)) {
+                    self.computer.update(&path)?;
+                    return Ok(true);
+                }
+            }
+        }
+        self.computer.open_page(&newer::page(&newest.version))?;
+        Ok(false)
     }
 
     pub(super) fn newer_view(&self) -> NewerView {
+        let newest = self.newer.newest();
+        // Where the app can put it in place, it is told once that is so.
+        let comes = newest.is_some_and(|one| one.setup.is_some())
+            && self.newer.fetched.is_none()
+            && self.computer.updates().is_some();
+        let version = newest.filter(|_| !comes).map(|one| one.version.clone());
         NewerView {
             on: self.settings.check_newer,
-            version: self.newer.version().unwrap_or_default().into(),
+            version: version.unwrap_or_default(),
+            ready: self.newer.fetched == Some(true),
         }
     }
 
@@ -82,7 +106,27 @@ impl Desk {
         if !self.settings.check_newer || service.is_empty() {
             return false;
         }
+        let folder = self.computer.updates();
         let newer = &mut self.newer;
+        if let Some(job) = &newer.fetching {
+            newer.fetched = match job.try_recv() {
+                Ok(done) => Some(done),
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => Some(false),
+            };
+            newer.fetching = None;
+            return true;
+        }
+        if let (None, Some(folder), Some(newest)) = (newer.fetched, folder, newer.newest()) {
+            if let Some(setup) = newest.setup.clone() {
+                let (sender, answer) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = sender.send(keep(&setup, &service, &folder).is_ok());
+                });
+                newer.fetching = Some(answer);
+                return false;
+            }
+        }
         if let Some(job) = &newer.job {
             let answer = match job.try_recv() {
                 Ok(answer) => answer.ok(),
@@ -90,20 +134,23 @@ impl Desk {
                 Err(TryRecvError::Disconnected) => None,
             };
             newer.job = None;
-            let Some(version) = answer else {
+            let Some(newest) = answer else {
                 newer.failed = Some(Instant::now() + AGAIN);
                 return false;
             };
-            let before = newer.version().map(str::to_owned);
+            let changed = newest != newer.known.newest;
+            if changed {
+                newer.fetched = None;
+            }
             newer.known = Known {
                 asked: now(),
-                version,
+                newest,
             };
             if let Ok(known) = serde_json::to_vec(&newer.known) {
                 // Without it GitHub is only asked once more.
                 let _ = std::fs::write(self.home.path(FILE), known);
             }
-            return newer.version() != before.as_deref();
+            return changed;
         }
         let soon = newer.failed.is_some_and(|until| until > Instant::now());
         // A clock that was wrong must not stop this for years.
@@ -119,4 +166,16 @@ impl Desk {
         newer.job = Some(answer);
         false
     }
+}
+
+/// Leaves the installer in the folder, and nothing else.
+fn keep(setup: &newer::Setup, service: &str, folder: &Path) -> Result<()> {
+    let path = folder.join(&setup.name);
+    if std::fs::read(&path).is_ok_and(|file| setup.is(&file)) {
+        return Ok(());
+    }
+    let file = setup.fetch(service)?;
+    let _ = std::fs::remove_dir_all(folder);
+    std::fs::create_dir_all(folder)?;
+    Ok(std::fs::write(path, file)?)
 }

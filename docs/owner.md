@@ -119,7 +119,7 @@ With a server, whoever runs it uses `vault-server backup FILE`. That copies the 
 
 ### New versions
 
-When there is a new version, a line appears next to the town. It opens the page to download it. Run the new installer: your vault and settings stay. After an update, start the AIs that use Home Vault again.
+On Windows the installed app fetches a new version from GitHub and checks that the file is whole. Then a line appears next to the town. Press "Update": the app closes for a moment, the installer adds a storey to your house, and the app opens again. Your vault and settings stay. Elsewhere the line opens the page to download it. To hear nothing of new versions, turn that off in Settings. After an update, start the AIs that use Home Vault again.
 
 ### Sync without a server
 

@@ -106,3 +106,36 @@ pub fn door(kind: Kind, dark: bool, scale: f32) -> Picture {
     }
     out
 }
+
+/// The box in which the vault lies, without its margin.
+pub const STRONGBOX: (f32, f32) = (76.0, 56.0);
+
+pub fn strongbox(kind: Kind, dark: bool, scale: f32) -> Picture {
+    let (w, h) = STRONGBOX;
+    let corner = if kind == Kind::Paper { 3.0 } else { 9.0 };
+    let shape = |pen: &mut Pen| {
+        pen.round_box(0.0, 0.0, w, h, corner);
+        pen.fill();
+    };
+    let marks = |pen: &mut Pen| {
+        // Under the lid, and the keyhole of the logo.
+        pen.fill_box(0.0, 17.0, w, 1.8);
+        pen.arc(w / 2.0, 31.0, 5.0, 5.0, 0.0, std::f32::consts::TAU);
+        pen.close();
+        pen.fill();
+        pen.to(w / 2.0 - 2.4, 33.0);
+        pen.line(w / 2.0 + 2.4, 33.0);
+        pen.line(w / 2.0 + 4.0, 44.0);
+        pen.line(w / 2.0 - 4.0, 44.0);
+        pen.close();
+        pen.fill();
+    };
+    Piece {
+        on: true,
+        round: 10.0,
+        seed: 6.0,
+        carve: Some(&marks),
+        ..Piece::new(kind, dark, scale, STRONGBOX, &shape)
+    }
+    .paint()
+}

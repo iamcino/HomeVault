@@ -4,7 +4,7 @@
 use std::{
     cell::{Cell, RefCell},
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
     thread,
@@ -82,6 +82,9 @@ struct Fake {
     /// Who knows about newer versions.
     releases: RefCell<String>,
     page: RefCell<String>,
+    /// Where installers wait, and the one that was started.
+    updates: RefCell<Option<PathBuf>>,
+    updated: RefCell<Option<PathBuf>>,
     /// On the person's security key.
     passkey: Arc<Mutex<Option<Passkey>>>,
 }
@@ -148,6 +151,13 @@ impl Computer for Copied {
     }
     fn releases(&self) -> String {
         self.0.releases.borrow().clone()
+    }
+    fn updates(&self) -> Option<PathBuf> {
+        self.0.updates.borrow().clone()
+    }
+    fn update(&mut self, setup: &Path) -> Result<()> {
+        self.0.updated.replace(Some(setup.into()));
+        Ok(())
     }
     fn starts(&self) -> Option<bool> {
         Some(self.0.starts.get())
@@ -2155,21 +2165,30 @@ fn the_same_login_twice_becomes_one() {
     );
 }
 
-#[test]
-fn a_new_version_is_only_told() {
+/// Plays GitHub, which knows a version 99.1.0. Keeps what it was asked.
+fn releases(setup: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+    use sha2::{Digest, Sha256};
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let service = format!("http://{}", listener.local_addr().unwrap());
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     let heard = asked.clone();
+    let digest = data_encoding::HEXLOWER.encode(&Sha256::digest("the installer"));
+    let list = format!(
+        r#"[{{"tag_name":"v99.1.0","draft":false,"prerelease":true,"assets":[{{"id":7,"size":13,
+        "name":"HomeVault-Setup-99.1.0-x64.exe","digest":"sha256:{digest}"}}]}}]"#
+    );
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let lines = BufReader::new(stream.try_clone().unwrap()).lines();
             let lines = lines.map_while(|line| line.ok());
             let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let answer = match head[0].contains("/releases/assets/7 ") {
+                true => setup,
+                false => &list,
+            };
             heard.lock().unwrap().push(head.join("\n"));
-            let answer = r#"[{"tag_name":"v99.1.0","draft":false,"prerelease":true}]"#;
             let long = answer.len();
             let _ = write!(
                 stream,
@@ -2177,6 +2196,45 @@ fn a_new_version_is_only_told() {
             );
         }
     });
+    (service, asked)
+}
+
+#[test]
+fn a_new_version_puts_itself_in_place() {
+    let folder = std::env::temp_dir().join(format!("home-vault-updates-{}", std::process::id()));
+    for (sent, fine) in [("the installer", true), ("another thing", false)] {
+        let _ = std::fs::remove_dir_all(&folder);
+        let (service, asked) = releases(sent);
+        let mut app = App::new();
+        app.register();
+        app.computer.updates.replace(Some(folder.clone()));
+        app.computer.releases.replace(service);
+        wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+        let heard = asked.lock().unwrap().join("\n");
+        assert!(!heard.contains(env!("CARGO_PKG_VERSION")));
+        app.click("Settings");
+        let setup = folder.join("HomeVault-Setup-99.1.0-x64.exe");
+        assert_eq!(setup.exists(), fine);
+        if !fine {
+            app.click("See it");
+            assert_eq!(*app.computer.updated.borrow(), None);
+            continue;
+        }
+        app.shot("newer-ready");
+        // Someone changes it before the person says yes.
+        std::fs::write(&setup, "another thing").unwrap();
+        app.click("Update");
+        assert_eq!(*app.computer.updated.borrow(), None);
+        std::fs::write(&setup, "the installer").unwrap();
+        app.click("Update");
+        assert_eq!(app.computer.updated.borrow().as_ref(), Some(&setup));
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_new_version_is_only_told() {
+    let (service, asked) = releases("");
     let mut app = App::new();
     app.register();
     app.computer.releases.replace(service);

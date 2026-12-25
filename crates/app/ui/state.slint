@@ -55,7 +55,7 @@ export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed:
 // The logos of the websites, and how many have one.
 export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 // A later version of this app. Empty when there is none.
-export struct NewerRow { on: bool, version: string, current: string }
+export struct NewerRow { on: bool, version: string, ready: bool, current: string }
 export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
 // The houses and trees on one slope of a hill.
 export struct TownRow { y: length, hill: int, houses: [HouseRow], trees: [TreeRow] }
