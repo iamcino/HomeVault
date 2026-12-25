@@ -1589,6 +1589,7 @@ impl Desk {
         let agent = open.agents.iter().find(|one| one.account == account);
         let passkey = request.passkey.is_some();
         approve::answer(&home, &open.vault, agent.ok_or(gone)?, id, request, reply)?;
+        open.look.answered(id);
         open.waiting.retain(|one| one.0 != id);
         if passkey {
             open.fetch()?;

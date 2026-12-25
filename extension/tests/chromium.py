@@ -301,7 +301,8 @@ class Test:
 
         page.get_by_role("button", name="Passwords", exact=True).click()
         page.get_by_label("Search the vault").fill("router")
-        expect(page.locator(HERE_NOW)).to_have_count(1)
+        # The town of before stands until the new one is planned.
+        expect(page.locator(HERE_NOW)).to_have_text([re.compile("Router")])
         page.locator(HERE_NOW).click()
         share = page.get_by_label("claude", exact=True)
         expect(share).to_have_value("no")
@@ -380,7 +381,8 @@ class Test:
         expect(page.locator(HERE_NOW).first).to_be_visible()
         asked = use()
         card = page.locator(".door form")
-        expect(card).to_contain_text("Claude Code wants to use Bank")
+        # The page looks every five seconds.
+        expect(card).to_contain_text("Claude Code wants to use Bank", timeout=20000)
         expect(card).to_contain_text("Pay the rent")
         self.picture(page, "door")
         self.looks(page, "door")
@@ -472,7 +474,8 @@ class Test:
         page.get_by_role("button", name="Press again").click()
         expect(page.get_by_role("button", name="Office street")).to_have_count(0)
         # The same items as drawers.
-        count = page.locator(HERE_NOW).count()
+        count = 2
+        expect(page.locator(HERE_NOW)).to_have_count(count)
         page.get_by_role("button", name="Show the cabinet").click()
         expect(page.locator(".drawer")).to_have_count(count)
         self.picture(page, "cabinet")
@@ -569,8 +572,8 @@ class Test:
         choose("hello")
         expect(status).to_have_text("No passwords can be read from this file")
         page.get_by_role("button", name="Passwords", exact=True).click()
-        expect(page.locator(HERE_NOW).first).to_be_visible()
-        before = page.locator(HERE_NOW).count()
+        before = 3
+        expect(page.locator(HERE_NOW)).to_have_count(before)
         choose(table)
         expect(page.get_by_role("heading", name="Import 23 items?")).to_be_visible()
         self.picture(page, "vault-import")

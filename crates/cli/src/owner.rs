@@ -626,6 +626,7 @@ impl Owner {
             }
             for one in &waiting {
                 self.answer(&vault, &agents, &items, one)?;
+                look.answered(one.request);
             }
             if !args.watch {
                 return Ok(());

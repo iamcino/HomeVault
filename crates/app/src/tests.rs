@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
     thread,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
@@ -575,6 +575,14 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
 
     // A no needs no password.
     let asked = app.ask(fill(&ticket, "GitHub", ""));
+    // By then the server has told about it too. Once answered it must not
+    // come back from there.
+    let told = Instant::now();
+    while told.elapsed() < Duration::from_secs(6) {
+        app.sent.borrow_mut().push(Cmd::Tick);
+        app.settle();
+        thread::sleep(Duration::from_millis(50));
+    }
     app.click("Refuse");
     assert_eq!(
         asked.join().unwrap().err().unwrap().to_string(),

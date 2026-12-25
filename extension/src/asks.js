@@ -6,6 +6,8 @@ globalThis.homeVaultAsks = ({ tell, manage, say, button, called, step }) => {
   place.removeAttribute("title");
   /** The cards by the id of what is asked. What people chose there stays. */
   const cards = new Map();
+  /** A list that was asked for before the answer still has them. */
+  const answered = new Set();
 
   const DAY = 86400;
   const long = (count, unit) =>
@@ -51,6 +53,7 @@ globalThis.homeVaultAsks = ({ tell, manage, say, button, called, step }) => {
       const done = await tell({ type: "answer", password: password.value, id, reply });
       no.disabled = yes.disabled = false;
       if (done) {
+        answered.add(id);
         drop(id);
         say(text(reply === "no" ? "wasRefused" : "mayGoOn", who));
       }
@@ -106,7 +109,7 @@ globalThis.homeVaultAsks = ({ tell, manage, say, button, called, step }) => {
     if (!asks) return;
     for (const id of cards.keys()) if (!asks.some((one) => one.id === id)) drop(id);
     for (const one of asks) {
-      if (cards.has(one.id)) continue;
+      if (cards.has(one.id) || answered.has(one.id)) continue;
       cards.set(one.id, card(one));
       place.append(cards.get(one.id).form);
     }

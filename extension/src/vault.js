@@ -170,12 +170,17 @@
   const DRAG = "application/x-home-vault-item";
   const town = globalThis.homeVaultTown({ enter: (id) => show(id), drop: DRAG });
 
+  /** How many forms were opened. What comes late must not replace a form that
+      somebody has begun to fill in. */
+  let forms = 0;
+
   async function items() {
+    const mine = forms;
     if (!(await load()) || now.page !== "items") return;
     main.className = "split";
     main.replaceChildren(menu, stage, detail);
     look();
-    await show(now.chosen);
+    if (mine === forms) await show(now.chosen);
   }
 
   async function load() {
@@ -192,9 +197,10 @@
 
   /** After a change of one item, which stays open. */
   async function refresh() {
+    const mine = forms;
     if (!(await load())) return;
     look();
-    await show(now.chosen);
+    if (mine === forms) await show(now.chosen);
   }
 
   // Chromium keeps the logos of the sites that were visited, and gives them to
@@ -406,8 +412,9 @@
     const known = now.items.some((item) => item.id === id);
     main.classList.toggle("chosen", known);
     if (!known) return detail.replaceChildren();
+    const mine = forms;
     const item = await manage({ call: "item", id });
-    if (!item || now.chosen !== id) return;
+    if (!item || now.chosen !== id || mine !== forms) return;
     // What is copied or looked at was used, which the town shows.
     const value = async (field) => (await manage({ call: "value", id, field, uses: true }))?.value;
 
@@ -612,6 +619,7 @@
       say(text("saved"));
       await items();
     });
+    forms++;
     detail.replaceChildren(form);
     inputs.name.focus();
   }
@@ -995,9 +1003,14 @@
   // --- start ------------------------------------------------------------------------
 
   let state = "";
+  let starts = 0;
   async function start() {
+    const mine = ++starts;
     const found = await ask({ type: "status" });
+    if (mine !== starts) return;
     state = found.state;
+    // Several things notice that it locked. What is typed by then stays.
+    if (state === "locked" && view.querySelector(".unlock")) return;
     const alone = (...parts) => {
       document.body.classList.add("alone");
       view.replaceChildren(...parts);

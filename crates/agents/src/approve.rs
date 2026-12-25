@@ -58,6 +58,7 @@ pub fn answer(
 #[derive(Default)]
 pub struct Look {
     elsewhere: Vec<Waiting>,
+    answered: Vec<Uuid>,
     asked: Option<Instant>,
     /// The server answers in its own time, and nothing waits for it.
     coming: Option<Receiver<Vec<Waiting>>>,
@@ -71,11 +72,19 @@ impl Look {
             _ => Vec::new(),
         };
         for one in &self.elsewhere {
+            if self.answered.contains(&one.request) {
+                continue;
+            }
             if waiting.iter().all(|known| known.request != one.request) {
                 waiting.push(one.clone());
             }
         }
         Ok(waiting)
+    }
+
+    /// What the server told before the answer still has this request in it.
+    pub fn answered(&mut self, request: Uuid) {
+        self.answered.push(request);
     }
 
     /// Whether the server has answered at all.
