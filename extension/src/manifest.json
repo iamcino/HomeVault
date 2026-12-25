@@ -23,6 +23,7 @@
     "activeTab",
     "alarms",
     "clipboardWrite",
+    "favicon",
     "nativeMessaging",
     "offscreen",
     "storage"

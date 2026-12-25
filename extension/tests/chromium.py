@@ -25,6 +25,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 EXTENSION = pathlib.Path(os.environ.get("HOME_VAULT_EXTENSION", HERE.parent / "dist" / "chromium"))
 ID = "mhifmhkbphedaepicmajcbobhaoeblmn"
 
+# What can be seen of the vault: houses in the town, or drawers in the cabinet.
+HERE_NOW = "[data-item]:not([inert])"
 QR = pathlib.Path(HERE / "qr.html").read_text("utf-8")
 
 
@@ -262,7 +264,7 @@ class Test:
         page = self.own("vault.html")
         page.set_viewport_size({"width": 1100, "height": 720})
         status = page.get_by_role("status")
-        page.locator(".pick").first.click()
+        page.locator(HERE_NOW).first.click()
         # Secrets are not on the page before they are asked for.
         password = page.locator("div.field").filter(has=page.get_by_text("Password", exact=True))
         expect(password).to_contain_text("••••")
@@ -281,14 +283,14 @@ class Test:
         page.get_by_role("button", name="Add an address").click()
         page.get_by_label("Website").nth(1).fill("nas.lan/router")
         page.get_by_label("Matches").nth(1).select_option("path")
-        page.get_by_role("button", name="Save").click()
+        page.get_by_role("button", name="Save", exact=True).click()
         expect(status).to_have_text("This is not a one-time code setup")
         page.get_by_label("One-time code setup").fill("JBSWY3DPEHPK3PXP")
-        page.get_by_role("button", name="Save").click()
+        page.get_by_role("button", name="Save", exact=True).click()
         expect(page.get_by_role("heading", name="Router")).to_be_visible()
         expect(page.locator(".code-now")).to_have_text(re.compile(r"^\d{3} \d{3}$"))
 
-        page.get_by_role("button", name="Agents").click()
+        page.get_by_role("button", name="Agents", exact=True).click()
         self.picture(page, "vault-no-agents")
         page.get_by_label("Agent name").fill("Claude")
         page.get_by_role("button", name="Add agent").click()
@@ -296,10 +298,10 @@ class Test:
         self.picture(page, "vault-agent-code")
         page.get_by_role("button", name="Done").click()
 
-        page.get_by_role("button", name="Passwords").click()
+        page.get_by_role("button", name="Passwords", exact=True).click()
         page.get_by_label("Search the vault").fill("router")
-        expect(page.locator(".pick")).to_have_count(1)
-        page.locator(".pick").click()
+        expect(page.locator(HERE_NOW)).to_have_count(1)
+        page.locator(HERE_NOW).click()
         share = page.get_by_label("claude", exact=True)
         expect(share).to_have_value("no")
         share.select_option("ask")
@@ -312,31 +314,34 @@ class Test:
         expect(browser).to_be_enabled()
         self.picture(page, "vault")
         self.looks(page, "vault")
-        page.get_by_role("button", name="Edit").click()
+        page.get_by_role("button", name="Edit", exact=True).click()
         expect(page.get_by_role("heading", name="Edit")).to_be_visible()
         expect(page.get_by_label("Matches").nth(1)).to_have_value("path")
         self.picture(page, "vault-edit")
         page.get_by_label("Name", exact=True).fill("Router at home")
-        page.get_by_role("button", name="Save").click()
+        page.get_by_role("button", name="Save", exact=True).click()
         expect(page.get_by_role("heading", name="Router at home")).to_be_visible()
         page.set_viewport_size({"width": 420, "height": 720})
         self.picture(page, "vault-narrow")
         page.set_viewport_size({"width": 1100, "height": 720})
 
-        page.get_by_role("button", name="Agents").click()
+        page.get_by_role("button", name="Agents", exact=True).click()
         expect(page.get_by_text("Items it may use: 1")).to_be_visible()
         self.picture(page, "vault-agents")
-        page.get_by_role("button", name="Delete").click()
+        page.get_by_role("button", name="Delete", exact=True).click()
         page.get_by_role("button", name="Press again").click()
         expect(page.get_by_text("No agents yet")).to_be_visible()
-        page.get_by_role("button", name="Passwords").click()
-        page.locator(".pick").filter(has_text="Router").click()
-        page.get_by_role("button", name="Delete").click()
+        page.get_by_role("button", name="Passwords", exact=True).click()
+        page.locator(HERE_NOW).filter(has_text="Router").click()
+        page.get_by_role("button", name="Delete", exact=True).click()
         page.get_by_role("button", name="Press again").click()
         expect(page.get_by_text("Router")).to_have_count(0)
 
+        self.streets(page)
+        self.own_things(page)
+        self.duplicates(page)
         self.exchange(page)
-        page.get_by_role("button", name="Passwords").click()
+        page.get_by_role("button", name="Passwords", exact=True).click()
 
         # Nothing of the vault stays on the page once it is locked.
         page.get_by_role("button", name="Lock", exact=True).click()
@@ -345,8 +350,108 @@ class Test:
         expect(page.get_by_text("ann@example.com")).to_have_count(0)
         password.fill(common.MASTER)
         page.keyboard.press("Enter")
-        expect(page.locator(".pick").first).to_be_visible(timeout=20000)
+        expect(page.locator(HERE_NOW).first).to_be_visible(timeout=20000)
         page.close()
+
+    def streets(self, page):
+        whole = page.get_by_role("button", name="The whole town")
+        page.get_by_role("button", name="Add a street").click()
+        page.get_by_label("Name of the street").fill("Work")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_label("Name of the street")).to_have_count(0)
+        self.add(page, "Office", "https://office.example", "a fine long password 1")
+        expect(page.get_by_label("Which street this is on").locator("option:checked")).to_have_text("Work")
+        page.get_by_role("button", name="Work").click()
+        expect(page.locator(HERE_NOW)).to_have_count(1)
+        page.get_by_role("button", name="Rename").click()
+        page.get_by_label("Name of the street").fill("Office street")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_role("button", name="Office street")).to_have_attribute("aria-current", "true")
+        page.wait_for_timeout(900)
+        self.picture(page, "town-street")
+        whole.click()
+        # What is dropped on a street moves there.
+        page.locator("[data-item]").filter(has_text="localhost").first.drag_to(page.get_by_role("button", name="Office street"))
+        expect(page.get_by_role("button", name="Office street")).to_contain_text("2")
+        page.get_by_role("button", name="Office street").click()
+        page.get_by_role("button", name="Remove street").click()
+        page.get_by_role("button", name="Press again").click()
+        expect(page.get_by_role("button", name="Office street")).to_have_count(0)
+        # The same items as drawers.
+        count = page.locator(HERE_NOW).count()
+        page.get_by_role("button", name="Show the cabinet").click()
+        expect(page.locator(".drawer")).to_have_count(count)
+        self.picture(page, "cabinet")
+        page.get_by_role("button", name="Show the town").click()
+        expect(page.locator(".town [data-item]")).to_have_count(count)
+
+    def add(self, page, name, url, password, username="ann"):
+        page.get_by_role("button", name="Add item").first.click()
+        page.get_by_label("Name", exact=True).fill(name)
+        page.get_by_label("User name").fill(username)
+        page.get_by_label("Password", exact=True).fill(password)
+        page.get_by_label("Website").fill(url)
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_role("heading", name=name)).to_be_visible()
+
+    def own_things(self, page):
+        """What only the person sees of an item."""
+        status = page.get_by_role("status")
+        page.locator(HERE_NOW).filter(has_text="Office").click()
+        page.get_by_role("button", name="Add 2FA recovery codes").click()
+        page.get_by_label("2FA recovery codes").fill("Your codes:\n1. aaaa-1111   2. bbbb-2222\n3. cccc-3333")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_text("3 left")).to_be_visible()
+        assert "aaaa" not in page.locator("main").inner_text()
+        page.get_by_role("button", name="Copy and mark as used").first.click()
+        expect(page.get_by_text("2 left")).to_be_visible()
+        page.get_by_role("button", name="Show 2FA recovery codes").click()
+        expect(page.locator(".one-code.used")).to_have_text("aaaa-1111")
+        page.get_by_role("button", name="Add a hidden field").click()
+        page.get_by_label("Name, such as PIN").fill("PIN")
+        page.get_by_label("What to hide").fill("2468")
+        page.get_by_role("button", name="Save", exact=True).click()
+        pin = page.locator("div.field").filter(has=page.get_by_text("PIN", exact=True))
+        expect(pin).to_contain_text("••••")
+        pin.get_by_role("button", name="Show").click()
+        expect(pin).to_contain_text("2468")
+        self.picture(page, "house")
+        for link, fine in ((f"{self.site}/no-logo", False), (f"{self.site}/logo.svg", True)):
+            page.get_by_role("button", name="Add logo").click()
+            page.get_by_label("Link to a PNG or SVG").fill(link)
+            page.get_by_role("button", name="Save", exact=True).click()
+            if fine:
+                expect(page.locator(".detail img.sign")).to_be_visible()
+            else:
+                expect(status).to_have_text("There is no picture to be had from this link")
+                page.get_by_role("button", name="Cancel").click()
+        size = page.evaluate("[document.querySelector('.detail img.sign').naturalWidth, document.querySelector('.detail img.sign').naturalHeight]")
+        assert size == [128, 64], size
+        page.get_by_role("button", name="Edit PIN").click()
+        page.get_by_label("PIN", exact=True).fill("")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.get_by_text("PIN", exact=True)).to_have_count(0)
+
+    def duplicates(self, page):
+        status = page.get_by_role("status")
+        self.add(page, "Office again", "https://office.example/login", "another long password 2")
+        twice = page.get_by_role("button", name="Duplicates")
+        expect(twice).to_be_visible()
+        twice.click()
+        expect(page.get_by_text("The copies differ.")).to_be_visible()
+        page.get_by_role("button", name="Show passwords").click()
+        expect(page.get_by_text("another long password 2")).to_be_visible()
+        self.picture(page, "twice")
+        page.get_by_role("radio", name="Office again").check(force=True)
+        page.get_by_role("button", name="Merge", exact=True).click()
+        expect(status).to_have_text("Merged")
+        expect(page.get_by_role("heading", name="No duplicates left")).to_be_visible()
+        page.get_by_role("button", name="Undo").click()
+        expect(page.get_by_role("heading", name="Tidy up duplicates")).to_be_visible()
+        page.get_by_role("button", name="Keep apart").click()
+        page.get_by_role("button", name="Done").click()
+        expect(page.locator(HERE_NOW).filter(has_text="Office")).to_have_count(2)
+        expect(twice).to_have_count(0)
 
     def exchange(self, page):
         """Passwords from another app, and for one."""
@@ -369,14 +474,14 @@ class Test:
 
         choose("hello")
         expect(status).to_have_text("No passwords can be read from this file")
-        page.get_by_role("button", name="Passwords").click()
-        expect(page.locator(".pick").first).to_be_visible()
-        before = page.locator(".pick").count()
+        page.get_by_role("button", name="Passwords", exact=True).click()
+        expect(page.locator(HERE_NOW).first).to_be_visible()
+        before = page.locator(HERE_NOW).count()
         choose(table)
         expect(page.get_by_role("heading", name="Import 23 items?")).to_be_visible()
         self.picture(page, "vault-import")
         page.get_by_role("button", name="Import", exact=True).click()
-        expect(page.locator(".pick")).to_have_count(before + 23, timeout=20000)
+        expect(page.locator(HERE_NOW)).to_have_count(before + 23, timeout=20000)
         choose(table)
         expect(page.get_by_role("heading", name="Everything is in the vault already")).to_be_visible()
         page.get_by_role("button", name="Done").click()
@@ -429,7 +534,7 @@ class Test:
         search = page.get_by_label("Search the vault")
         expect(search).to_be_focused()
         page.keyboard.type("LÓCAL")
-        expect(page.locator(".pick[aria-current]")).to_have_count(1)
+        expect(page.locator("[data-item][aria-current]")).to_have_count(1)
         expect(page.locator(".field.first")).to_be_visible()
         page.keyboard.press("Enter")
         expect(page.get_by_role("status")).to_have_text("Copied")
@@ -472,6 +577,31 @@ class Test:
         expect(page.get_by_text("Home Vault is ready")).to_be_visible()
         page.close()
         assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
+
+    def new_password(self):
+        """Another device is logged out when the master password changes."""
+        page = self.own("vault.html")
+        page.set_viewport_size({"width": 1100, "height": 900})
+        status = page.get_by_role("status")
+        page.get_by_role("button", name="Account", exact=True).click()
+        page.locator("summary").filter(has_text="Logged in devices").click()
+        expect(page.get_by_text("This device", exact=True)).to_be_visible()
+        self.picture(page, "devices")
+        page.locator("summary").filter(has_text="Security").click()
+        self.picture(page, "security")
+        page.get_by_role("button", name="Change password").click()
+        old, new, again = page.get_by_label("Current password"), page.get_by_label("New master password"), page.get_by_label("Master password again")
+        new_master = "a third long password"
+        old.fill("not the password")
+        new.fill(new_master)
+        again.fill(new_master)
+        page.get_by_role("button", name="Change password").click()
+        expect(status).to_have_text("The master password is wrong", timeout=20000)
+        old.fill(self.master)
+        page.get_by_role("button", name="Change password").click()
+        expect(status).to_have_text("Saved", timeout=20000)
+        self.master = new_master
+        page.close()
 
     def security_key(self, page):
         """A security key that this page can use."""
@@ -668,6 +798,7 @@ def main():
                 test.keyboard,
                 test.materials,
                 test.forgotten_password,
+                test.new_password,
                 test.two_steps,
                 test.stays_unlocked,
                 test.popup,

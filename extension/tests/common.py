@@ -22,13 +22,19 @@ SERVER = os.environ.get("HOME_VAULT_SERVER", ROOT / "target" / "debug" / "vault-
 MASTER = "correct horse battery"
 
 
+LOGO = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="#c33"/></svg>'
+
+
 class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         page = (HERE / "site.html").read_bytes()
         if self.path.startswith("/welcome"):
             page = b"<!doctype html><title>Welcome</title><h1>Welcome</h1>"
+        kind = "text/html; charset=utf-8"
+        if self.path == "/logo.svg":
+            page, kind = LOGO, "image/svg+xml"
         self.send_response(200)
-        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("content-type", kind)
         # As strict as sites get about what others add to them.
         if self.path.startswith("/strict"):
             self.send_header("content-security-policy", "default-src 'none'; script-src 'unsafe-inline'; form-action 'self'")

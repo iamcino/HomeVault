@@ -5,16 +5,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use vault_core::{own::Street, strength::Strength};
-use vault_town::{hash, House, ROOM};
+use vault_town::{
+    plan::{self, Place as Spot, Plan, Tree},
+    House,
+};
 
 use super::*;
 
-/// How high the town is. Its width depends on how many live there.
-const HEIGHT: f32 = 640.0;
-const NARROWEST: f32 = 1100.0;
-/// The three rows of a street: where the houses stand, and how much larger the
-/// near ones are.
-const ROWS: [(f32, f32); 3] = [(232.0, 1.0), (384.0, 1.12), (540.0, 1.22)];
 /// What was used in these seconds has its lights on: a week.
 const LATELY: u64 = 7 * 86_400;
 
@@ -58,7 +55,7 @@ impl Uses {
     /// From 1 to 10.
     fn grown(&self, item: Uuid) -> u8 {
         let times = self.0.get(&item).map_or(0, |used| used.times);
-        (1.0 + 2.0 * f64::from(times + 1).log2()).min(10.0) as u8
+        plan::grown(times)
     }
 
     /// When, or 0.
@@ -88,7 +85,7 @@ pub enum Place {
 pub struct Town {
     pub width: f32,
     pub houses: Vec<HouseRow>,
-    pub trees: Vec<TreeRow>,
+    pub trees: Vec<Tree>,
     pub signs: Vec<SignRow>,
     /// Two houses with the same password are tied together. Commands of a path.
     pub threads: String,
@@ -120,15 +117,6 @@ pub struct HouseRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TreeRow {
-    pub kind: i32,
-    pub x: f32,
-    pub y: f32,
-    pub size: f32,
-    pub row: i32,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct SignRow {
     pub name: Text,
     pub x: f32,
@@ -145,10 +133,7 @@ pub struct StreetRow {
 
 struct Block<'a> {
     street: Option<&'a Street>,
-    list: Vec<(&'a Entry, House)>,
-    columns: usize,
-    width: f32,
-    x: f32,
+    list: Vec<&'a Entry>,
 }
 
 fn nowhere() -> Text {
@@ -193,39 +178,69 @@ impl Open {
 
     pub(super) fn town(&self) -> Town {
         let blocks = self.blocks();
-        let width = blocks
-            .last()
-            .map_or(NARROWEST, |last| last.x + last.width / 2.0);
-        let mut town = Town {
-            width,
-            streets: self.street_rows(),
-            leaked: self.place == Place::Leaked,
-            ..Town::default()
+        let houses = |block: &Block| {
+            let list = block.list.iter();
+            list.map(|entry| self.house(entry, block.street)).collect()
         };
+        let houses: Vec<Vec<_>> = blocks.iter().map(houses).collect();
+        let plan = Plan::new(&houses, self.streets.is_empty());
         let found: Vec<_> = self.found().into_iter().map(|entry| entry.id).collect();
         let seeks = !self.query.trim().is_empty() || self.place != Place::Everywhere;
-        for (at, block) in blocks.iter().enumerate() {
-            self.build(&mut town, block, at, &|id| seeks && !found.contains(&id));
-        }
-        // A few on the far hill.
-        for (at, (part, y)) in [(0.5, 208.0), (0.7, 206.0), (0.3, 212.0)]
-            .iter()
-            .enumerate()
-        {
-            town.trees.push(tree(at as i32, width * part, *y, 0));
-        }
-        if blocks.len() > 1 {
-            town.signs = blocks
+        let is_away = |id| seeks && !found.contains(&id);
+        let spots = plan.places.iter();
+        let spots: Vec<_> = spots
+            .map(|spot| (spot, blocks[spot.street].list[spot.house]))
+            .collect();
+        let signs = blocks.iter().zip(&plan.streets);
+        let signs = signs
+            .filter(|_| blocks.len() > 1)
+            .map(|(block, part)| SignRow {
+                name: block.street.map_or_else(nowhere, called_street),
+                x: part.x,
+            });
+        Town {
+            width: plan.width,
+            streets: self.street_rows(),
+            leaked: self.place == Place::Leaked,
+            signs: signs.collect(),
+            threads: self.threads(&spots, &is_away),
+            focus: self.focus(&plan, &blocks, &spots, &is_away),
+            houses: spots
                 .iter()
-                .map(|block| SignRow {
-                    name: block.street.map_or_else(nowhere, called_street),
-                    x: block.x,
-                })
-                .collect();
+                .map(|(spot, entry)| self.house_row(spot, entry, is_away(entry.id)))
+                .collect(),
+            trees: plan.trees,
         }
-        town.threads = self.threads(&town);
-        town.focus = self.focus(&town, &blocks);
-        town
+    }
+
+    fn house_row(&self, spot: &Spot, entry: &Entry, away: bool) -> HouseRow {
+        let shares = self.shares.iter().filter(|share| share.item == entry.id);
+        HouseRow {
+            id: entry.id.to_string(),
+            name: plain(&entry.item.name),
+            about: plain(about(&entry.item)),
+            house: spot.looks,
+            x: spot.x,
+            y: spot.y,
+            row: spot.row,
+            agents: shares.count(),
+            away,
+            chosen: self.chosen == Some(entry.id),
+            logo: self.logo(entry),
+            weak: Self::is_weak(entry),
+            leaked: self.leaks.times(entry).is_some(),
+        }
+    }
+
+    fn house(&self, entry: &Entry, street: Option<&Street>) -> House {
+        let seed = seed(entry.id);
+        House {
+            style: street.map_or_else(|| plan::style_alone(seed), |street| street.style),
+            seed,
+            grown: self.uses.grown(entry.id),
+            lit: self.uses.is_lately(entry.id),
+            ajar: Self::is_weak(entry) || self.leaks.times(entry).is_some(),
+        }
     }
 
     fn street_rows(&self) -> Vec<StreetRow> {
@@ -255,215 +270,68 @@ impl Open {
         rows
     }
 
-    /// Each street is as wide as it has houses, and the town as its streets.
     fn blocks(&self) -> Vec<Block<'_>> {
         let mut blocks: Vec<Block> = Vec::new();
         for street in self.streets.iter().map(Some).chain([None]) {
             let lives = |entry: &&Entry| self.street_of(entry) == street;
-            let house = |entry: &Entry| House {
-                // Without streets there is one house of every kind.
-                style: street.map_or((seed(entry.id) / 7 % 5) as u8, |street| street.style),
-                seed: seed(entry.id),
-                grown: self.uses.grown(entry.id),
-                lit: self.uses.is_lately(entry.id),
-                ajar: Self::is_weak(entry) || self.leaks.times(entry).is_some(),
-            };
-            let lives = self.entries.iter().filter(lives);
-            let mut list: Vec<_> = lives.map(|entry| (entry, house(entry))).collect();
-            if street.is_none() && list.is_empty() && !blocks.is_empty() {
-                continue;
+            let list: Vec<_> = self.entries.iter().filter(lives).collect();
+            if street.is_some() || !list.is_empty() || blocks.is_empty() {
+                blocks.push(Block { street, list });
             }
-            // The high ones stand behind.
-            list.sort_by(|a, b| b.1.size().height().total_cmp(&a.1.size().height()));
-            let fewest = if self.streets.is_empty() {
-                list.len().clamp(2, 4)
-            } else {
-                2
-            };
-            let columns = list.len().div_ceil(ROWS.len()).max(fewest);
-            blocks.push(Block {
-                street,
-                list,
-                columns,
-                width: (columns as f32 * 128.0 + 24.0).max(262.0),
-                x: 0.0,
-            });
-        }
-        let whole: f32 = blocks.iter().map(|block| block.width).sum();
-        let room = (NARROWEST - whole).max(0.0) / blocks.len().max(1) as f32;
-        let mut x = 0.0;
-        for block in &mut blocks {
-            block.width += room;
-            block.x = x + block.width / 2.0;
-            x += block.width;
         }
         blocks
     }
 
-    fn build(&self, town: &mut Town, block: &Block, at: usize, is_away: &dyn Fn(Uuid) -> bool) {
-        let step = ((block.width - 24.0) / block.columns as f32).min(210.0);
-        let nudge = [-8.0, 6.0, -4.0, 8.0, -6.0][at % 5];
-        let turn = if at % 2 == 1 { 1.0 } else { -1.0 };
-        // Few houses stand in the middle, not on the far hill.
-        let first = usize::from(block.list.len() <= block.columns);
-        for (row, (base, _)) in ROWS.into_iter().enumerate() {
-            let start = row.checked_sub(first).map(|row| row * block.columns);
-            let here = start
-                .and_then(|start| block.list.get(start..))
-                .unwrap_or(&[]);
-            let here = &here[..here.len().min(block.columns)];
-            let shift = [14.0, -12.0, 4.0][row] * turn;
-            let base = base + nudge;
-            for (n, (entry, house)) in here.iter().enumerate() {
-                let shares = self.shares.iter().filter(|share| share.item == entry.id);
-                town.houses.push(HouseRow {
-                    id: entry.id.to_string(),
-                    name: plain(&entry.item.name),
-                    about: plain(about(&entry.item)),
-                    house: *house,
-                    x: block.x + shift + (n as f32 - (here.len() as f32 - 1.0) / 2.0) * step,
-                    y: base + if n % 2 == 1 { 6.0 } else { -6.0 },
-                    row,
-                    agents: shares.count(),
-                    away: is_away(entry.id),
-                    chosen: self.chosen == Some(entry.id),
-                    logo: self.logo(entry),
-                    weak: Self::is_weak(entry),
-                    leaked: self.leaks.times(entry).is_some(),
-                });
-            }
-            // Something grows where nobody lives.
-            let free = if here.is_empty() {
-                0
-            } else {
-                block.columns - 1
-            };
-            if here.len() < block.columns {
-                for n in free..block.columns {
-                    let wide = if here.is_empty() { 1.0 } else { 1.25 };
-                    let aside = if n > 0 { -14.0 } else { 14.0 };
-                    let x = (n as f32 - (block.columns as f32 - 1.0) / 2.0) * step * wide;
-                    let which = town.trees.len() as i32;
-                    let tree = tree(which, block.x + x + aside, base + 12.0, row as i32 + 1);
-                    town.trees.push(tree);
-                }
-            }
-            let which = town.trees.len() as i32;
-            let edge = block.x - block.width / 2.0 + 4.0;
-            town.trees
-                .push(tree(which, edge, base + 14.0, row as i32 + 1));
-        }
-    }
-
-    /// From door to door, in short stitches.
-    fn threads(&self, town: &Town) -> String {
-        use std::fmt::Write;
-        let foot: HashMap<_, _> = town
-            .houses
-            .iter()
-            .map(|house| (house.id.as_str(), (house.x, house.y - 4.0, house.away)))
-            .collect();
-        let mut same: HashMap<&str, Vec<&Entry>> = HashMap::new();
+    /// Between houses with the same password.
+    fn threads(&self, spots: &[(&Spot, &Entry)], is_away: &dyn Fn(Uuid) -> bool) -> String {
+        let mut same: HashMap<&str, Vec<Uuid>> = HashMap::new();
         for entry in &self.entries {
             if let Some(password) = Field::Password.of(&entry.item) {
-                same.entry(password).or_default().push(entry);
+                same.entry(password).or_default().push(entry.id);
             }
         }
-        let mut path = String::new();
-        let mut pairs: Vec<_> = same
-            .values()
-            .flat_map(|all| all.windows(2).map(|pair| (pair[0].id, pair[1].id)))
-            .collect();
+        let pairs = same.values().flat_map(|all| all.windows(2));
+        let mut pairs: Vec<_> = pairs.map(|pair| (pair[0], pair[1])).collect();
         pairs.sort();
+        // Not between two that nobody looks for.
+        pairs.retain(|(one, other)| !is_away(*one) || !is_away(*other));
+        let spot_of = |id: Uuid| {
+            let spot = spots.iter().find(|(_, entry)| entry.id == id);
+            spot.map(|(spot, _)| *spot)
+        };
+        let mut path = String::new();
         for (one, other) in pairs {
-            let ends = (foot.get(&*one.to_string()), foot.get(&*other.to_string()));
-            let (Some(a), Some(b)) = ends else { continue };
-            // Not between two that nobody looks for.
-            if a.2 && b.2 {
-                continue;
-            }
-            let low = (a.1 + b.1) / 2.0;
-            let points = [
-                (a.0, a.1),
-                (a.0 + 20.0, low + 40.0),
-                (b.0 - 10.0, low + 50.0),
-                (b.0, b.1),
-            ];
-            let on = |t: f32| {
-                let part = |p: [f32; 4]| {
-                    let u = 1.0 - t;
-                    p[0] * u * u * u
-                        + 3.0 * p[1] * u * u * t
-                        + 3.0 * p[2] * u * t * t
-                        + p[3] * t * t * t
-                };
-                (part(points.map(|p| p.0)), part(points.map(|p| p.1)))
-            };
-            let far = (a.0 - b.0).hypot(a.1 - b.1);
-            let steps = (far / 10.0).max(4.0) as usize;
-            for step in 0..steps {
-                let (from, to) = (step as f32, step as f32 + 0.35);
-                let (from, to) = (on(from / steps as f32), on(to / steps as f32));
-                let _ = write!(path, "M{:.1} {:.1}L{:.1} {:.1}", from.0, from.1, to.0, to.1);
+            if let (Some(one), Some(other)) = (spot_of(one), spot_of(other)) {
+                plan::thread(&mut path, one, other);
             }
         }
         path
     }
 
     /// The street that was chosen, or what the search found.
-    fn focus(&self, town: &Town, blocks: &[Block]) -> Option<[f32; 4]> {
+    fn focus(
+        &self,
+        plan: &Plan,
+        blocks: &[Block],
+        spots: &[(&Spot, &Entry)],
+        is_away: &dyn Fn(Uuid) -> bool,
+    ) -> Option<[f32; 4]> {
         if !self.query.trim().is_empty() {
-            let here: Vec<_> = town.houses.iter().filter(|house| !house.away).collect();
-            if here.is_empty() {
-                return None;
-            }
-            let (mut left, mut right) = (f32::MAX, f32::MIN);
-            let (mut top, mut low) = (f32::MAX, f32::MIN);
-            for one in here {
-                let size = one.house.size();
-                let large = ROWS[one.row].1;
-                let half = (size.width / 2.0 + ROOM) * large;
-                left = left.min(one.x - half);
-                right = right.max(one.x + half);
-                top = top.min(one.y - size.height() * large);
-                low = low.max(one.y + 30.0);
-            }
-            let wide = (right - left + 120.0).max(420.0);
-            return Some([
-                (left + right) / 2.0,
-                (top + low) / 2.0,
-                wide,
-                low - top + 60.0,
-            ]);
+            let here = spots.iter().filter(|(_, entry)| !is_away(entry.id));
+            return plan::around(here.map(|(spot, _)| *spot));
         }
         let Place::Street(street) = self.place else {
             return None;
         };
-        let block = blocks
-            .iter()
-            .find(|block| block.street.map(|one| one.id) == street)?;
-        Some([block.x, 372.0, block.width.min(HEIGHT * 1.6), 560.0])
+        plan.street(
+            blocks
+                .iter()
+                .position(|block| block.street.map(|one| one.id) == street)?,
+        )
     }
 }
 
 fn called_street(street: &Street) -> Text {
     let name = plain(&street.name);
     Text(name.clone(), name)
-}
-
-fn tree(which: i32, x: f32, y: f32, row: i32) -> TreeRow {
-    let large = [0.7, 0.9, 1.0, 1.15][row.clamp(0, 3) as usize];
-    TreeRow {
-        kind: which % vault_town::TREES,
-        x,
-        y,
-        size: large * (0.85 + hash(which, 8) * 0.35),
-        row,
-    }
-}
-
-/// How the houses of a new street are built: each one another way.
-pub(super) fn next_style(streets: &[Street]) -> u8 {
-    let used = |style: &u8| streets.iter().filter(|one| one.style % 5 == *style).count();
-    (0..5).min_by_key(used).unwrap_or_default()
 }

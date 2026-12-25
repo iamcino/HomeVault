@@ -29,28 +29,29 @@ def manifest(browser):
     else:
         del made["key"], made["minimum_chrome_version"]
         made["permissions"].remove("offscreen")
+        made["permissions"].remove("favicon")
         del made["background"]["service_worker"]
     return json.dumps(made, indent=2) + "\n"
 
 
-def vault(to):
-    """The vault itself, from crates/web."""
-    build = ["cargo", "build", "--locked", "--release", "-p", "vault-web", "--target", TARGET]
+def wasm(package, name, to):
+    """The vault itself is crates/web, and the painter crates/web-town."""
+    build = ["cargo", "build", "--locked", "--release", "-p", package, "--target", TARGET]
     build += ["--message-format", "json-render-diagnostics"]
     # wasm-bindgen reads what this would throw away, and drops it afterwards.
     env = {**os.environ, "CARGO_PROFILE_RELEASE_STRIP": "none"}
     out = subprocess.run(build, cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE).stdout
     files = [name for line in out.splitlines() for name in json.loads(line).get("filenames", [])]
-    made = next(name for name in files if name.endswith("vault_web.wasm"))
+    made = next(name for name in files if name.endswith(f"{package.replace('-', '_')}.wasm"))
     bind = ["wasm-bindgen", made, "--target", "web", "--no-typescript"]
-    subprocess.run([*bind, "--out-name", "vault", "--out-dir", str(to)], check=True)
+    subprocess.run([*bind, "--out-name", name, "--out-dir", str(to)], check=True)
 
 
-def pack(browser, wasm, to):
+def pack(browser, parts, to):
     folder = to / browser
     shutil.rmtree(folder, ignore_errors=True)
     shutil.copytree(SOURCE, folder)
-    shutil.copytree(wasm, folder / "wasm")
+    shutil.copytree(parts, folder / "wasm")
     (folder / "manifest.json").write_text(manifest(browser), "utf-8")
     with zipfile.ZipFile(to / f"home-vault-{browser}.zip", "w", zipfile.ZIP_DEFLATED) as made:
         for path in sorted(folder.rglob("*")):
@@ -66,7 +67,8 @@ if __name__ == "__main__":
     target = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else SOURCE.parent / "dist")
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as made:
-        vault(made)
+        wasm("vault-web", "vault", made)
+        wasm("vault-web-town", "town", made)
         for name in ("chromium", "gecko"):
             pack(name, made, target)
             print(target / f"home-vault-{name}.zip")

@@ -3,7 +3,8 @@
 const act = {
   press(document, { words }) {
     const buttons = [...document.querySelectorAll("button, summary")];
-    const button = buttons.find((one) => `${one.textContent} ${one.ariaLabel}`.includes(words) && !one.disabled);
+    const all = buttons.filter((one) => `${one.textContent} ${one.ariaLabel}`.includes(words) && !one.disabled);
+    const button = all.find((one) => [one.textContent, one.ariaLabel].includes(words)) ?? all[0];
     button?.click();
     return !!button;
   },
@@ -21,6 +22,8 @@ const act = {
     document.defaultView.location.reload();
     return true;
   },
+  // How many houses have been painted.
+  painted: (document) => [...document.querySelectorAll(".house canvas")].filter((one) => one.dataset.key && one.width !== 300).length,
   text: (document) => document.body.innerText,
 };
 

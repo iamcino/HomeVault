@@ -1155,7 +1155,7 @@ impl Desk {
                 let street = Street {
                     id: Uuid::new_v4(),
                     name: street_name(&name)?,
-                    style: town::next_style(&open.streets),
+                    style: vault_town::plan::next_style(open.streets.iter().map(|one| one.style)),
                 };
                 let place = Where::Street(Some(street.id));
                 open.change_streets(|streets| streets.push(street))?;

@@ -84,6 +84,8 @@ globalThis.homeVault = (() => {
       "this file is encrypted: export it again as JSON without encryption": "closedFile",
       "the file is too large": "tooLarge",
       "give the agent a name": "noName",
+      "give the street a name": "noName",
+      "give the hidden field a name": "noName",
     }[failed];
     if (said) return text(said);
     if (failed !== undefined) return text("failed", failed);

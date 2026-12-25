@@ -79,6 +79,12 @@ Install the extension as the [README](../README.md#dùng-extension) says, then c
 
 On a login page, press the house in the field. When a site shows a QR code to turn on 2FA, press the Home Vault button in the toolbar and choose to scan it. When a site asks for a passkey, Home Vault opens a window to choose one.
 
+### The vault in the browser
+
+With a server, press the Home Vault button in the toolbar and choose "Open vault". It is the same town with the same streets, cabinet, recovery codes, hidden fields and duplicates as in the app. Drop a house on a street in the left menu to move it there.
+
+What the app has in Settings is on the page "Account" here: change the master password, logged in devices, stay unlocked, find stolen passwords, import and export. In Chrome and Edge the logos come from what the browser has kept itself, so no website is asked. Requests from agents are approved in the app or `hv`, not on this page.
+
 ## 3. Keep the vault tidy and safe
 
 - **Duplicates:** the line "Duplicates" appears next to the town when there are any. For each group you can merge, keep only one, keep them apart, or decide later. You can undo until you close this part.

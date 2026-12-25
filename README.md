@@ -28,6 +28,7 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 | `crates/setup` | Bộ cài cho Windows |
 | `crates/logo` | Tìm logo của trang web, đổi thành PNG nhỏ |
 | `crates/town` | Vẽ khu phố, nhà và logo theo từng chất liệu |
+| `crates/web-town` | Vẽ khu phố cho extension, cũng là WebAssembly |
 | `crates/web` | Kho chạy trong extension, biên dịch từ cùng mã sang WebAssembly |
 | `extension` | Extension cho Chrome, Edge, Brave, Firefox và các trình duyệt cùng họ |
 | `assets/logo` | Logo cho nền sáng và nền tối, vẽ bằng `cargo run -p vault-town --example icons` |
@@ -214,7 +215,7 @@ python3 extension/pack.py
 
 Sau khi cài, trang thiết lập tự mở để bạn đăng nhập hoặc tạo tài khoản bằng mã mời. Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hỏi passkey, Home Vault hiện cửa sổ riêng để bạn chọn, và "Dùng cách khác" trả lại cho trình duyệt.
 
-Bấm biểu tượng Home Vault trên thanh công cụ rồi chọn "Mở kho" để xem, tìm, thêm, sửa và xóa mục, thêm agent và chọn mục nào agent được dùng. Mã cài agent dán vào `hv agent join` trên máy chạy agent. Yêu cầu của agent vẫn được duyệt trên máy chạy `hv`, chưa duyệt được từ trang này.
+Bấm biểu tượng Home Vault trên thanh công cụ rồi chọn "Mở kho". Kho hiện thành khu phố như trong app, có phố riêng, tủ ngăn kéo, mã khôi phục 2FA, ô ẩn, dọn mục trùng, thêm agent và chọn mục nào agent được dùng. Trang "Tài khoản" có đổi mật khẩu chính, thiết bị đã đăng nhập và tìm mật khẩu đã lộ. Mã cài agent dán vào `hv agent join` trên máy chạy agent. Yêu cầu của agent vẫn được duyệt trên máy chạy `hv`, chưa duyệt được từ trang này.
 
 - Mục chỉ được đưa ra ở đúng trang đã lưu, gồm các trang con cùng tên miền. Trang nhúng từ nơi khác không nhận được gì.
 - Mỗi địa chỉ của một mục có thể khớp cả trang web (mặc định), đúng một host, mọi trang dưới một đường dẫn, đúng một địa chỉ, hoặc không bao giờ. Một mục có thể có nhiều địa chỉ.
@@ -303,7 +304,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ, và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. App chỉ báo, không tự tải về. Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ (extension cũng vậy), và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. App chỉ báo, không tự tải về. Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

@@ -163,6 +163,7 @@ class Test:
         for label, value in {"Name": "Router", "User name": "admin", "Password": "hunter2"}.items():
             self.until(label, lambda: self.ask("vault.html", "fill", label=label, value=value))
         self.press("vault.html", "Save")
+        self.until("a painted house", lambda: self.ask("vault.html", "painted"))
         self.press("vault.html", "Show")
         self.until("the password", lambda: "hunter2" in self.ask("vault.html", "text"))
         self.press("vault.html", "Agents")

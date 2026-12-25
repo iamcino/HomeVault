@@ -79,6 +79,12 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 
 Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
 
+### Mở kho ngay trong trình duyệt
+
+Nếu dùng máy chủ, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn "Mở kho". Vẫn là khu phố đó, có phố, tủ, mã khôi phục, ô ẩn và mục trùng như trong app. Kéo một ngôi nhà thả vào tên phố ở menu bên trái để chuyển phố.
+
+Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài khoản": đổi mật khẩu chính, thiết bị đã đăng nhập, luôn mở khóa, tìm mật khẩu đã lộ, nhập và xuất. Trên Chrome và Edge, logo lấy từ những gì trình duyệt đã lưu sẵn, nên không trang web nào bị hỏi. Yêu cầu của agent được duyệt trong app hoặc `hv`, không duyệt ở trang này.
+
 ## 3. Giữ kho gọn và an toàn
 
 - **Dọn mục trùng:** dòng "Mục trùng" hiện cạnh khu phố khi có. Với mỗi nhóm bạn có thể gộp, chỉ giữ một bản, để riêng, hoặc để sau. Có thể hoàn tác cho tới khi đóng phần này.
