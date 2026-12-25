@@ -188,7 +188,8 @@ class Test:
         page.goto(self.site)
         code = {"type": "fill", "url": self.site, "values": {"code": {"value": "123456"}}}
         send = "async code => { const [tab] = await chrome.tabs.query({url: code.url + '/*'}); await chrome.tabs.sendMessage(tab.id, code); }"
-        worker = self.context.service_workers[0]
+        # The page for phones has a worker too.
+        worker = next(one for one in self.context.service_workers if one.url.startswith("chrome-extension://"))
         page.get_by_role("button", name="accounts for this site").first.wait_for()
         worker.evaluate(send, code)
         expect(page.locator("[name=otp]")).to_have_value("123456")
@@ -253,7 +254,21 @@ class Test:
 
     def stays_unlocked(self):
         assert self.tell({"type": "change", "wanted": {"stay": True}}) == {}
-        worker = self.context.service_workers[0]
+        # The page for phones has a worker too.
+        worker = next(one for one in self.context.service_workers if one.url.startswith("chrome-extension://"))
+        # Any page asks how things are, also while the vault is being opened.
+        for _ in range(3):
+            self.tell({"type": "lock"})
+            page = self.own("setup.html")
+            opened = page.evaluate("""async (password) => {
+                const tell = (message) => chrome.runtime.sendMessage(message);
+                let done = false;
+                const unlocked = tell({ type: "unlock", password }).finally(() => (done = true));
+                while (!done) await tell({ type: "status" });
+                return [await unlocked, await tell({ type: "status" })];
+            }""", self.master)
+            page.close()
+            assert opened == [{"state": "open"}, {"by": "server", "state": "open"}], opened
         # As after a new start of the browser.
         worker.evaluate("async () => { await chrome.storage.session.clear(); await chrome.offscreen.closeDocument(); }")
         assert self.tell({"type": "status"}) == {"by": "server", "state": "open"}
@@ -347,8 +362,9 @@ class Test:
 
         # Nothing of the vault stays on the page once it is locked.
         page.get_by_role("button", name="Lock", exact=True).click()
+        # The form for exporting asks for the master password as well.
+        expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
         password = page.get_by_label("Master password")
-        expect(password).to_be_visible()
         expect(page.get_by_text("ann@example.com")).to_have_count(0)
         password.fill(common.MASTER)
         page.keyboard.press("Enter")

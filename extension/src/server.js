@@ -155,6 +155,23 @@ async function used(id) {
   await store.put("uses", await run("seal", "uses", JSON.stringify(all)));
 }
 
+/** Work after which the vault is open. Any page may ask meanwhile how things
+    are, and that must not lock what is just being opened. */
+let unlocking = 0;
+let unlocks = 0;
+const unlocksBy = (work) => async (...args) => {
+  unlocking++;
+  unlocks++;
+  try {
+    await opening?.catch(() => {});
+    return await work(...args);
+  } finally {
+    unlocking--;
+    // What was asked before this does not know of it.
+    opening = null;
+  }
+};
+
 /** Opens the vault again when it should be open. */
 let opening = null;
 export function state() {
@@ -165,9 +182,10 @@ export function state() {
 async function reopen() {
   const session = await store.get("session");
   if (!session) return "unpaired";
+  const before = unlocks;
   const key = await keptKey();
   if (!key) {
-    await lock();
+    if (!unlocking && before === unlocks) await lock();
     return "locked";
   }
   if (await run("is_open")) return "open";
@@ -194,10 +212,10 @@ async function opened() {
   });
 }
 
-export async function login({ server, name, password, device }) {
+export const login = unlocksBy(async ({ server, name, password, device }) => {
   await run("login", server, name, password, device);
   return loggedIn();
-}
+});
 
 /** Opens the vault, or gives the ways to do the second step. */
 async function loggedIn() {
@@ -210,10 +228,10 @@ async function loggedIn() {
 
 export const sendLoginCode = (half) => run("send_login_code", JSON.stringify(half));
 
-export async function finishLogin({ half, password, proof }) {
+export const finishLogin = unlocksBy(async ({ half, password, proof }) => {
   await run("finish_login", JSON.stringify(half), password, JSON.stringify(proof));
   return loggedIn();
-}
+});
 
 /** Two-step login, for the extension's own page. */
 export const second = async () => JSON.parse(await run("second"));
@@ -224,18 +242,18 @@ export const changeSecond = async (password, change) =>
 /** The whole vault as the text of a file for other apps. */
 export const exported = (password, table) => run("export", password, table);
 
-export async function register({ server, invite, name, password, device }) {
+export const register = unlocksBy(async ({ server, invite, name, password, device }) => {
   const recovery = await run("register", server, invite, name, password, device);
   // The account is there from here on, so the code must come out.
   await store.remove("items");
   await opened().catch(() => {});
   return { recovery };
-}
+});
 
 /** Has the server mail a code for setting a new master password. */
 export const askReset = ({ server, name }) => run("ask_reset", server, name);
 
-export async function recover({ server, reset, code, password, device }) {
+export const recover = unlocksBy(async ({ server, reset, code, password, device }) => {
   const recovery = await run("recover", server, reset, code, password, device);
   // From here on the new code must come out, and what was here is of no use.
   const half = await run("waiting");
@@ -250,14 +268,14 @@ export async function recover({ server, reset, code, password, device }) {
     await forgetHere();
   }
   return { recovery };
-}
+});
 
-export async function unlock(password) {
+export const unlock = unlocksBy(async (password) => {
   const session = await store.get("session");
   await run("set_session", session);
   await run("unlock", password);
   await opened();
-}
+});
 
 export async function lock() {
   await chrome.storage.session.remove(["key", "used"]);
