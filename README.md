@@ -39,7 +39,7 @@ cargo test
 
 ## Tải về
 
-Bản dùng thử nằm ở [Releases](https://github.com/iamcino/HomeVault/releases). Bản mới hơn nữa, chưa phát hành, nằm ở cuối trang của lần chạy mới nhất trong [Build](https://github.com/iamcino/HomeVault/actions/workflows/build.yml) (cần đăng nhập GitHub).
+Bản dùng thử nằm ở [Releases](https://github.com/iamcino/HomeVault/releases).
 
 - **Windows 10, 11:** chạy `HomeVault-Setup`. Không cần quyền quản trị, và gỡ được trong Cài đặt của Windows. Gỡ app không xóa kho của bạn. Bộ cài chưa có chữ ký số nên SmartScreen có thể cảnh báo.
 - **Linux:** giải nén `home-vault-…-linux`, trong đó có app `home-vault` và lệnh `hv`.

@@ -1,0 +1,56 @@
+name: Rust with its cache
+description: The newest stable Rust, and the libraries that cache.yml has built for it.
+
+inputs:
+  name:
+    description: Which cache, `linux`, `windows` or `extension`.
+    required: true
+  save:
+    description: Only looks whether the cache is there, for who makes it.
+    default: "false"
+outputs:
+  key:
+    value: ${{ steps.rust.outputs.key }}
+  paths:
+    value: ${{ steps.rust.outputs.paths }}
+  hit:
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --component clippy ${{ inputs.name == 'extension' && '--target wasm32-unknown-unknown' || '' }}
+        rustup default stable
+        version=$(rustc --version | cut -d' ' -f2)
+        # Without our own crates, so that a new version of them changes nothing.
+        libraries=$({ tr -d '\r' < Cargo.lock | awk 'BEGIN { RS = "" } /\nsource = /'; tr -d '\r' < Cargo.toml | sed -n '/^\[profile/,$p'; } | sha256sum | cut -c1-20)
+        {
+          echo "version=$version"
+          echo "key=${{ inputs.name }}-$version-$libraries"
+          echo "paths<<END"
+          echo "~/.cargo/registry"
+          echo "~/.cargo/bin/wasm-bindgen"
+          echo "target"
+          echo "END"
+        } >> "$GITHUB_OUTPUT"
+        # Smaller and quicker to build. A failed test names its line all the same.
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+    - uses: actions/cache/restore@v6
+      id: cache
+      with:
+        path: ${{ steps.rust.outputs.paths }}
+        key: ${{ steps.rust.outputs.key }}
+        restore-keys: ${{ inputs.save != 'true' && format('{0}-{1}-', inputs.name, steps.rust.outputs.version) || '' }}
+        lookup-only: ${{ inputs.save == 'true' }}
+    - if: runner.os == 'Linux' && inputs.name == 'linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+    - if: inputs.name == 'extension' && (inputs.save != 'true' || steps.cache.outputs.cache-hit != 'true')
+      shell: bash
+      run: |
+        version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+        wasm-bindgen --version 2>/dev/null | grep -qF "$version" || cargo install wasm-bindgen-cli --version "$version" --locked --force

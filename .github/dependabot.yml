@@ -22,10 +22,10 @@ updates:
       - dependency-name: cino-ui
       - dependency-name: "slint*"
       - dependency-name: "i-slint*"
-      # Slint brings these too. A newer one of ours would be a second copy in
-      # the app, so they move with Slint.
+      # Slint and others bring these too. A newer one of ours would be a second
+      # copy in the app, so they move together.
       - dependency-name: resvg
-      - dependency-name: windows-registry
+      - dependency-name: "windows*"
   - package-ecosystem: github-actions
     directory: /
     schedule:

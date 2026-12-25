@@ -1,8 +1,8 @@
 name: CI
 
+# Runs only what the files of a pull request can break. tools/ci.py says what
+# that is. After a merge nothing is tested again.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
@@ -13,89 +13,133 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  changes:
     # Private repositories pay for every minute. The variable CI_WHEN_PRIVATE of
     # the repository, set to true, runs it all the same.
     if: ${{ !github.event.repository.private || vars.CI_WHEN_PRIVATE == 'true' }}
-    strategy:
-      # A failure on one system says nothing about the other.
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.checks.outputs.linux }}
+      windows: ${{ steps.checks.outputs.windows }}
+      windows_tests: ${{ steps.checks.outputs.windows_tests }}
+      package: ${{ steps.checks.outputs.package }}
+      installer: ${{ steps.checks.outputs.installer }}
+      login_script: ${{ steps.checks.outputs.login_script }}
+      web: ${{ steps.checks.outputs.web }}
+      chromium: ${{ steps.checks.outputs.chromium }}
+      firefox: ${{ steps.checks.outputs.firefox }}
+      phone: ${{ steps.checks.outputs.phone }}
+    steps:
+      # The merge with main, and main itself.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: checks
+        run: python3 tools/ci.py HEAD^1
+      - if: steps.checks.outputs.format == 'true'
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          cargo +stable fmt --check
+
+  linux:
+    needs: changes
+    if: needs.changes.outputs.linux != ''
+    runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      CRATES: ${{ needs.changes.outputs.linux }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/rust
         with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
-      - name: Install what the window needs
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-      - name: Test the Windows package
-        if: runner.os == 'Windows'
-        run: |
-          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense /t REG_DWORD /d 1 /f
-          cargo build --locked --bin hv --bin home-vault
-          packaging/windows/test.ps1
-      - name: Test the installer
-        if: runner.os == 'Windows'
-        run: |
-          cargo build --locked --bin home-vault-setup --bin pack-setup
-          packaging/windows/setup.ps1 -Programs target/debug
-          packaging/windows/test-setup.ps1
+          name: linux
+      - run: cargo clippy --locked --all-targets $CRATES -- -D warnings
+      - run: cargo test --locked --lib --bins --tests $CRATES
       - name: Test the login in a browser
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.login_script == 'true'
         run: |
           python3 -m venv browser
           browser/bin/pip install playwright==1.63.0
           browser/bin/playwright install --with-deps chromium
           # Ubuntu keeps Chromium from having a sandbox otherwise.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          cargo test --locked -p vault-cli --test hv -- --ignored the_login_script
+          cargo test --locked --tests $CRATES -- --ignored the_login_script
         env:
           HOME_VAULT_TEST_PYTHON: ${{ github.workspace }}/browser/bin/python
 
-  extension:
-    if: ${{ !github.event.repository.private || vars.CI_WHEN_PRIVATE == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  windows:
+    needs: changes
+    if: needs.changes.outputs.windows != '' || needs.changes.outputs.package == 'true' || needs.changes.outputs.installer == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CRATES: ${{ needs.changes.outputs.windows }}
+      TESTS: ${{ needs.changes.outputs.windows_tests }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/rust
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/bin/wasm-bindgen
-            target
-          key: extension-${{ hashFiles('Cargo.lock') }}
-      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
-      - run: cargo clippy --locked -p vault-web -p vault-web-town --target wasm32-unknown-unknown -- -D warnings
-      - name: Install wasm-bindgen
+          name: windows
+      # What Linux has tested already only has to compile here.
+      - if: env.CRATES != ''
+        run: cargo clippy --locked --all-targets $CRATES -- -D warnings
+      - if: env.TESTS != ''
+        run: cargo test --locked --lib --bins --tests $TESTS
+      - if: needs.changes.outputs.package == 'true' || needs.changes.outputs.installer == 'true'
+        run: cargo build --locked --bin hv --bin home-vault --bin home-vault-setup --bin pack-setup
+      - name: Test the Windows package
+        if: needs.changes.outputs.package == 'true'
+        shell: pwsh
         run: |
-          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
-          wasm-bindgen --version 2>/dev/null | grep -qF "$version" || cargo install wasm-bindgen-cli --version "$version" --locked --force
-      - run: python3 extension/pack.py
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense /t REG_DWORD /d 1 /f
+          packaging/windows/test.ps1
+      - name: Test the installer
+        if: needs.changes.outputs.installer == 'true'
+        shell: pwsh
+        run: |
+          packaging/windows/setup.ps1 -Programs target/debug
+          packaging/windows/test-setup.ps1
+
+  extension:
+    needs: changes
+    if: needs.changes.outputs.chromium == 'true' || needs.changes.outputs.firefox == 'true' || needs.changes.outputs.phone == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CRATES: ${{ needs.changes.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+        with:
+          name: extension
+      - if: env.CRATES != ''
+        run: cargo clippy --locked $CRATES --target wasm32-unknown-unknown -- -D warnings
+      - if: needs.changes.outputs.chromium == 'true' || needs.changes.outputs.firefox == 'true'
+        run: python3 extension/pack.py
       - run: cargo build --locked -p vault-server -p vault-cli
-      - name: Test it in Chromium
+      - name: Get the browsers
         run: |
           python3 -m venv browser
           browser/bin/pip install playwright==1.63.0 selenium==4.40.0
           browser/bin/playwright install --with-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          browser/bin/python extension/tests/chromium.py
+      - name: Test it in Chromium
+        if: needs.changes.outputs.chromium == 'true'
+        run: browser/bin/python extension/tests/chromium.py
       - name: Test the page for phones
+        if: needs.changes.outputs.phone == 'true'
         run: browser/bin/python crates/server/tests/phone.py
       - name: Test it in Firefox
+        if: needs.changes.outputs.firefox == 'true'
         run: browser/bin/python extension/tests/gecko.py
