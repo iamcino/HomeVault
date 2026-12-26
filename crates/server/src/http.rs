@@ -53,6 +53,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/login", post(login))
         .route("/api/login/mail", post(login_mail))
         .route("/api/login/second", post(finish_login))
+        .route("/api/login/passkey", post(start_passkey))
+        .route("/api/login/passkey/finish", post(login_passkey))
         .route("/api/second", get(second).post(change_second))
         .route("/passkey", get(|| page("text/html", PASSKEY_PAGE)))
         .route("/phone", get(|| phone_page("index.html")))
@@ -285,6 +287,38 @@ async fn finish_login(
     app.limit.code_was_right(account);
     notify(&app, account, Letter::NewLogin { device, from }).await;
     Ok(Json(done))
+}
+
+/// Counted by address only, because nobody said yet who they are.
+async fn start_passkey(
+    State(app): Shared,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Answer<PasskeyStart> {
+    let from = address(&app, peer, &headers);
+    if !app.limit.attempt(&passkey_from(from), from, now()) {
+        return Err(Error::TooManyAttempts);
+    }
+    run(&app, move |s| s.start_passkey(now())).await.map(Json)
+}
+
+async fn login_passkey(
+    State(app): Shared,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(login): Json<PasskeyLogin>,
+) -> Answer<PasskeyLoggedIn> {
+    let from = address(&app, peer, &headers);
+    let device = login.device_name.clone();
+    let done = run(&app, move |s| s.login_passkey(&login, now())).await?;
+    app.limit.succeeded(&passkey_from(from), from);
+    notify(&app, done.done.account, Letter::NewLogin { device, from }).await;
+    Ok(Json(done))
+}
+
+/// No account has a name like this.
+fn passkey_from(address: IpAddr) -> String {
+    format!("passkey {address}")
 }
 
 async fn second(State(app): Shared, Auth(caller): Auth) -> Answer<SecondSettings> {

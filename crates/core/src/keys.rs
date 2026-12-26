@@ -109,9 +109,19 @@ impl WrappingKey {
     /// For a device that can sign but not keep a secret for others, such as
     /// Windows Hello. The same signature gives the same key.
     pub fn from_signature(signature: &[u8]) -> Result<Self> {
+        Self::from_secret(signature, b"home-vault/device/v1")
+    }
+
+    /// For the secret that a passkey gives for our salt (the `prf` extension of
+    /// WebAuthn). Only this passkey gives it, after it checked the person.
+    pub fn from_passkey(secret: &[u8; 32]) -> Result<Self> {
+        Self::from_secret(secret, b"home-vault/passkey/v1")
+    }
+
+    fn from_secret(secret: &[u8], info: &[u8]) -> Result<Self> {
         let mut key = [0u8; 32];
-        Hkdf::<Sha256>::new(None, signature)
-            .expand(b"home-vault/device/v1", &mut key)
+        Hkdf::<Sha256>::new(None, secret)
+            .expand(info, &mut key)
             .map_err(|_| Error::KdfSettings)?;
         Ok(Self(key))
     }

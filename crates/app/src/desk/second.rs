@@ -166,6 +166,7 @@ impl Desk {
                         name,
                         rp_id,
                         key,
+                        vault_key: None,
                     };
                     self.change_second(Change::AddPasskey(new), &password)
                 }),

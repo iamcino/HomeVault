@@ -3,7 +3,7 @@
 //! reach it. All of it is the same code as in the app.
 
 use serde::Serialize;
-use vault_api::Changes;
+use vault_api::{Assertion, Changes, NewPasskey, PasskeyLogin};
 use vault_client::{
     asks::Reply,
     exchange::{self, Format},
@@ -178,6 +178,64 @@ impl Keeper {
         let change = read(change).map_err(trouble)?;
         let codes = session.change_second(password, change).map_err(trouble)?;
         text(&codes).map_err(trouble)
+    }
+
+    /// `new` is a `vault_api::NewPasskey`. With the secret that the passkey
+    /// gives, it opens the vault by itself.
+    pub fn add_passkey(
+        &self,
+        password: &str,
+        new: &str,
+        secret: Option<Vec<u8>>,
+    ) -> std::result::Result<String, JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        let new: NewPasskey = read(new).map_err(trouble)?;
+        let secret = secret.as_deref().map(exactly).transpose()?;
+        let codes = session
+            .add_passkey(password, new, secret)
+            .map_err(trouble)?;
+        text(&codes).map_err(trouble)
+    }
+
+    /// Something for a passkey to sign, for logging in with nothing else.
+    pub fn start_passkey(&self, server: &str) -> std::result::Result<String, JsError> {
+        Ok(Session::start_passkey(server).map_err(trouble)?.challenge)
+    }
+
+    /// `signed` is a `vault_api::Assertion`.
+    pub fn login_passkey(
+        &mut self,
+        server: &str,
+        challenge: &str,
+        signed: &str,
+        secret: &[u8],
+        device: &str,
+    ) -> std::result::Result<(), JsError> {
+        let signed: Assertion = read(signed).map_err(trouble)?;
+        let login = PasskeyLogin {
+            challenge: challenge.into(),
+            signed,
+            device_name: device.into(),
+        };
+        let (session, vault) =
+            Session::login_passkey(server, &login, exactly(secret)?).map_err(trouble)?;
+        self.half = None;
+        self.session = Some(session);
+        self.open = Some(Opened::new(vault));
+        Ok(())
+    }
+
+    pub fn unlock_with_passkey(
+        &mut self,
+        id: &str,
+        secret: &[u8],
+    ) -> std::result::Result<(), JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        let vault = session
+            .unlock_with_passkey(id, exactly(secret)?)
+            .map_err(trouble)?;
+        self.open = Some(Opened::new(vault));
+        Ok(())
     }
 
     /// A secret for an authenticator app, with its QR code row by row.
@@ -424,6 +482,10 @@ impl Keeper {
     fn opened(&mut self) -> Result<&mut Opened> {
         self.open.as_mut().ok_or_else(locked)
     }
+}
+
+fn exactly(secret: &[u8]) -> std::result::Result<&[u8; 32], JsError> {
+    secret.try_into().map_err(|_| trouble(Error::Answer))
 }
 
 fn locked() -> Error {

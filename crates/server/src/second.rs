@@ -1,6 +1,6 @@
 //! The second step of logging in: a one-time code, a passkey, a code sent by
-//! mail, or a backup code. The master password always comes first, because the
-//! vault opens with nothing else.
+//! mail, or a backup code. The master password comes first, because the vault
+//! opens with it. Only a passkey that can keep a secret opens it by itself.
 
 use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
 use ring::signature::{self, UnparsedPublicKey};
@@ -12,7 +12,7 @@ use vault_api::*;
 use vault_core::{passkey::may_use, totp::Totp};
 
 use crate::{
-    store::{add_device, blob, hash, log, login_hash, random, secret_text, short_text},
+    store::{add_device, blob, from_json, hash, log, login_hash, random, secret_text, short_text},
     store::{Caller, Store},
     Error, Result,
 };
@@ -33,7 +33,14 @@ CREATE TABLE passkeys (
     rp_id TEXT NOT NULL,
     key BLOB NOT NULL,
     created INTEGER NOT NULL,
+    -- Sealed with the secret of the passkey, when it opens the vault by itself.
+    vault_key BLOB,
     PRIMARY KEY (account, id)
+) STRICT, WITHOUT ROWID;
+-- What was given out for logging in with nothing but a passkey.
+CREATE TABLE challenges (
+    challenge TEXT PRIMARY KEY,
+    expires INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE backup_codes (
     account BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -51,6 +58,15 @@ CREATE TABLE logins (
     expires INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX logins_account ON logins(account);
+";
+
+/// For databases from before passkeys could open a vault.
+pub const PASSKEYS_OPEN: &str = "
+ALTER TABLE passkeys ADD COLUMN vault_key BLOB;
+CREATE TABLE challenges (
+    challenge TEXT PRIMARY KEY,
+    expires INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
 ";
 
 const LOGIN_SECS: i64 = 10 * 60;
@@ -204,7 +220,9 @@ impl Store {
                             |r| Ok((r.get(0)?, r.get(1)?)),
                         )
                         .optional()?;
-                    known.is_some_and(|(site, key)| is_signed(signed, &site, &key, &challenge))
+                    known.is_some_and(|(site, key)| {
+                        is_signed(signed, &site, &key, &challenge, false)
+                    })
                 }
             };
             if !right {
@@ -226,6 +244,75 @@ impl Store {
                 },
             )?;
             Ok((done, device))
+        })
+    }
+
+    /// Something for a passkey to sign, before anyone knows whose it is.
+    pub fn start_passkey(&self, now: i64) -> Result<PasskeyStart> {
+        let challenge = secret_text()?;
+        self.write(|tx| {
+            tx.execute("DELETE FROM challenges WHERE expires <= ?1", [now])?;
+            tx.execute(
+                "INSERT INTO challenges VALUES (?1, ?2)",
+                params![challenge, now + LOGIN_SECS],
+            )?;
+            Ok(())
+        })?;
+        Ok(PasskeyStart { challenge })
+    }
+
+    /// Logs in with nothing but a passkey. It has to have checked the person,
+    /// with a PIN or a finger, so it is two steps in one.
+    pub fn login_passkey(&self, login: &PasskeyLogin, now: i64) -> Result<PasskeyLoggedIn> {
+        let known = self.write(|tx| {
+            // Also when the rest goes wrong: each works once.
+            Ok(tx.execute(
+                "DELETE FROM challenges WHERE challenge = ?1 AND expires > ?2",
+                params![login.challenge, now],
+            )?)
+        })?;
+        if known == 0 {
+            return Err(LATE);
+        }
+        let signed = &login.signed;
+        self.write(|tx| {
+            // Anyone can add a passkey with the id of another, so only the
+            // signature says which it is.
+            let mut keys = tx.prepare(
+                "SELECT account, rp_id, key, vault_key FROM passkeys
+                 WHERE id = ?1 AND vault_key IS NOT NULL",
+            )?;
+            let keys = keys.query_map([&signed.id], |r| {
+                Ok((
+                    r.get::<_, Uuid>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    blob(r, 3)?,
+                ))
+            })?;
+            let keys = keys.collect::<rusqlite::Result<Vec<_>>>()?;
+            let (account, _, _, opens) = keys
+                .into_iter()
+                .find(|(_, site, key, _)| is_signed(signed, site, key, &login.challenge, true))
+                .ok_or(Error::Invalid("this passkey does not open a vault here"))?;
+            log(tx, account, "login", None, now)?;
+            let Token { token } = add_device(tx, account, &login.device_name, now)?;
+            let (name, kdf, vault_key, identity) = tx.query_row(
+                "SELECT name, kdf, vault_key, identity FROM accounts WHERE id = ?1",
+                [account],
+                |r| Ok((r.get(0)?, r.get::<_, String>(1)?, blob(r, 2)?, blob(r, 3)?)),
+            )?;
+            Ok(PasskeyLoggedIn {
+                name,
+                kdf: from_json(&kdf)?,
+                vault_key: opens,
+                done: LoggedIn {
+                    account,
+                    token,
+                    vault_key,
+                    identity,
+                },
+            })
         })
     }
 
@@ -355,13 +442,15 @@ fn settings(db: &Connection, account: Uuid) -> Result<SecondSettings> {
         )
         .optional()?
         .unwrap_or_default();
-    let mut keys =
-        db.prepare("SELECT id, name, created FROM passkeys WHERE account = ?1 ORDER BY created")?;
+    let mut keys = db.prepare(
+        "SELECT id, name, created, vault_key FROM passkeys WHERE account = ?1 ORDER BY created",
+    )?;
     let keys = keys.query_map([account], |r| {
         Ok(PasskeyInfo {
             id: r.get(0)?,
             name: r.get(1)?,
             created: r.get(2)?,
+            vault_key: r.get::<_, Option<_>>(3)?.map(Blob),
         })
     })?;
     Ok(SecondSettings {
@@ -461,7 +550,8 @@ fn add_passkey(tx: &Transaction, account: Uuid, new: &NewPasskey, now: i64) -> R
     let key = BASE64URL_NOPAD
         .decode(new.key.as_bytes())
         .map_err(|_| bad())?;
-    if public_key(&key).is_none() || new.id.is_empty() || new.id.len() > 1400 {
+    let too_long = new.vault_key.as_ref().is_some_and(|key| key.0.len() > 200);
+    if public_key(&key).is_none() || new.id.is_empty() || new.id.len() > 1400 || too_long {
         return Err(bad());
     }
     let full: bool = tx.query_row(
@@ -473,14 +563,15 @@ fn add_passkey(tx: &Transaction, account: Uuid, new: &NewPasskey, now: i64) -> R
         return Err(Error::Invalid("there are too many passkeys"));
     }
     tx.execute(
-        "INSERT OR REPLACE INTO passkeys VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT OR REPLACE INTO passkeys VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             account,
             new.id,
             short_text(&new.name),
             new.rp_id.to_lowercase(),
             key,
-            now
+            now,
+            new.vault_key.as_ref().map(|key| &key.0)
         ],
     )?;
     Ok(())
@@ -509,8 +600,9 @@ fn public_key(spki: &[u8]) -> Option<UnparsedPublicKey<&[u8]>> {
     ))
 }
 
-/// See <https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion>.
-fn is_signed(signed: &Assertion, site: &str, key: &[u8], challenge: &str) -> bool {
+/// See <https://www.w3.org/TR/webauthn-3/#sctn-verifying-assertion>. `alone`
+/// when no password came before: then the passkey must have checked the person.
+fn is_signed(signed: &Assertion, site: &str, key: &[u8], challenge: &str, alone: bool) -> bool {
     #[derive(Deserialize)]
     struct ClientData {
         #[serde(rename = "type")]
@@ -519,6 +611,8 @@ fn is_signed(signed: &Assertion, site: &str, key: &[u8], challenge: &str) -> boo
         origin: String,
     }
     const PRESENT: u8 = 1;
+    const CHECKED: u8 = 4;
+    let wanted = if alone { PRESENT | CHECKED } else { PRESENT };
     let decode = |text: &str| BASE64URL_NOPAD.decode(text.as_bytes()).ok();
     let checked = || {
         let client = decode(&signed.client_data)?;
@@ -529,7 +623,7 @@ fn is_signed(signed: &Assertion, site: &str, key: &[u8], challenge: &str) -> boo
             && is_ours(&said.origin, site)
             && data.len() >= 37
             && data[..32] == *Sha256::digest(site.as_bytes())
-            && data[32] & PRESENT != 0;
+            && data[32] & wanted == wanted;
         let message = [data.as_slice(), &Sha256::digest(&client)].concat();
         let signature = decode(&signed.signature)?;
         let right = public_key(key)?.verify(&message, &signature).is_ok();
@@ -579,12 +673,12 @@ mod tests {
         };
         let get = "webauthn.get";
         let right = sign(get, "YWJj", "https://example.com");
-        assert!(is_signed(&right, "example.com", &key, "YWJj"));
+        assert!(is_signed(&right, "example.com", &key, "YWJj", true));
         let extension = sign(get, "YWJj", "chrome-extension://abc");
-        assert!(is_signed(&extension, "example.com", &key, "YWJj"));
+        assert!(is_signed(&extension, "example.com", &key, "YWJj", true));
 
-        assert!(!is_signed(&right, "example.com", &key, "ZGVm"));
-        assert!(!is_signed(&right, "example.org", &key, "YWJj"));
+        assert!(!is_signed(&right, "example.com", &key, "ZGVm", true));
+        assert!(!is_signed(&right, "example.org", &key, "YWJj", true));
         for (kind, origin) in [
             ("webauthn.create", "https://example.com"),
             (get, "https://badexample.com"),
@@ -592,15 +686,18 @@ mod tests {
             (get, "https://example.com.evil.org"),
         ] {
             let wrong = sign(kind, "YWJj", origin);
-            assert!(!is_signed(&wrong, "example.com", &key, "YWJj"), "{origin}");
+            assert!(
+                !is_signed(&wrong, "example.com", &key, "YWJj", true),
+                "{origin}"
+            );
         }
         let mut changed = sign(get, "YWJj", "https://example.com");
         changed.client_data = extension.client_data;
-        assert!(!is_signed(&changed, "example.com", &key, "YWJj"));
+        assert!(!is_signed(&changed, "example.com", &key, "YWJj", true));
         let other = Passkey::generate("example.com", "dXNlcg", "cino").unwrap();
         let other = other.register().unwrap().public_key;
         let other = BASE64URL_NOPAD.decode(other.as_bytes()).unwrap();
-        assert!(!is_signed(&right, "example.com", &other, "YWJj"));
+        assert!(!is_signed(&right, "example.com", &other, "YWJj", true));
     }
 
     #[test]

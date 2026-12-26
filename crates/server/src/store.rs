@@ -11,7 +11,7 @@ use vault_core::{keys::KdfSettings, share::PublicKey};
 
 use crate::{asks, second, Error, Result};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
 CREATE TABLE accounts (
@@ -179,8 +179,12 @@ impl Store {
                 }
                 if from < 3 {
                     tx.execute_batch(second::TABLES)?;
+                } else {
+                    tx.execute_batch(second::PASSKEYS_OPEN)?;
                 }
-                tx.execute_batch(asks::TABLES)?;
+                if from < 4 {
+                    tx.execute_batch(asks::TABLES)?;
+                }
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -1273,6 +1277,6 @@ fn to_json<T: serde::Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(|_| Error::Invalid("the value cannot be stored"))
 }
 
-fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+pub(crate) fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).map_err(|_| Error::Invalid("the stored value cannot be read"))
 }

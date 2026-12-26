@@ -16,12 +16,14 @@
   const header = (title, hint) =>
     make("div", {}, logo(), make("h1", { textContent: title }), make("p", { textContent: hint }));
 
+  const whole = (server) => (/^https?:\/\//.test(server.trim()) ? server.trim() : `https://${server.trim()}`);
+
   /** `fields` maps names to labels and what kind of field it is. */
-  function form({ title, hint, fields, action, check, submit, links, passkey }) {
+  function form({ title, hint, fields, action, check, submit, links, passkey, passkeyText = "useOne" }) {
     const inputs = {};
     const why = make("p", { className: "trouble", role: "alert" });
     const go = make("button", { type: "submit", className: "wide main", textContent: action });
-    const use = passkey ? make("button", { type: "button", className: "wide", textContent: text("useOne"), onclick: () => passkey(why) }) : null;
+    const use = passkey ? make("button", { type: "button", className: "wide", textContent: text(passkeyText), onclick: () => passkey(why, inputs) }) : null;
     const asked = Object.entries(fields).filter(([name]) => !here || name !== "server");
     const rows = asked.map(([name, [label, properties]]) => {
       const { tag = "input", ...rest } = properties;
@@ -36,8 +38,7 @@
       if (here) {
         values.server = here;
       } else if ("server" in values) {
-        const server = values.server.trim();
-        values.server = /^https?:\/\//.test(server) ? server : `https://${server}`;
+        values.server = whole(values.server);
       }
       for (const name in known) known[name] = values[name] ?? known[name];
       why.textContent = check?.(values) ?? "";
@@ -64,8 +65,28 @@
         const result = await ask({ type: "login", values });
         return loggedIn(result, values.password);
       },
+      // A server that is only a number cannot have passkeys.
+      passkey: (!here || passkeys.site(here)) && byPasskey,
+      passkeyText: "loginPasskey",
       links: [link(text("forgot"), forgot), link(text("newAccount"), register), ...(here ? [] : [link(text("noServer"), pair)])],
     });
+
+  /** Neither the name nor the password: the passkey knows whose it is, and
+      gives the secret that opens the vault. */
+  async function byPasskey(why, inputs) {
+    if (inputs.server && !inputs.server.reportValidity()) return;
+    const server = here ?? whole(inputs.server.value);
+    known.server = server;
+    const site = passkeys.site(server);
+    why.textContent = site ? "" : text("passkeyNeeds");
+    if (!site) return;
+    const { challenge, ...rest } = await ask({ type: "start-passkey", server });
+    if (!challenge) return (why.textContent = trouble(rest));
+    const used = await passkeys.login({ challenge, site }).catch(() => null);
+    if (!used) return (why.textContent = text("noPasskey"));
+    if (!used.secret) return (why.textContent = text("passkeyAlone"));
+    why.textContent = loggedIn(await ask({ type: "login-passkey", values: { server, challenge, ...used } })) ?? "";
+  }
 
   /** Two codes set a new master password. This is about the first one. */
   const forgot = () =>
