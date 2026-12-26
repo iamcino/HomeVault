@@ -58,6 +58,12 @@ docker compose logs     # có mã mời cho tài khoản đầu tiên
 docker compose exec home-vault vault-server help
 ```
 
+Máy chủ chạy bằng user 65532, không dùng root. Nếu bạn mount một thư mục của máy vào `/data` thay cho volume có sẵn, hãy giao thư mục đó cho user này trước:
+
+```sh
+sudo chown -R 65532:65532 /srv/home-vault
+```
+
 Từ mã nguồn:
 
 ```sh

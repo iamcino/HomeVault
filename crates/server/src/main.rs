@@ -48,6 +48,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let data = PathBuf::from(env::var_os("HOME_VAULT_DATA").unwrap_or_else(|| "data".into()));
     let open = || -> Result<Store, Box<dyn std::error::Error>> {
         create_private_dir(&data)?;
+        if let Some(why) = not_ours(&data) {
+            return Err(why.into());
+        }
         Ok(Store::open(&data.join("vault.db"))?)
     };
     match args[..] {
@@ -129,4 +132,47 @@ fn create_private_dir(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
     dir.create(path)
+}
+
+/// What to do when the folder belongs to someone else, as one of the host does
+/// that is mounted into a container.
+#[cfg(unix)]
+fn not_ours(data: &std::path::Path) -> Option<String> {
+    use std::{fs, io::ErrorKind, os::unix::fs::MetadataExt};
+
+    let denied = |tried: std::io::Result<()>| {
+        tried.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
+    };
+    let probe = data.join(format!(".probe-{}", std::process::id()));
+    let folder = denied(fs::File::create_new(&probe).map(drop));
+    let _ = fs::remove_file(&probe);
+    let file = |path: &std::path::PathBuf| {
+        denied(fs::OpenOptions::new().append(true).open(path).map(drop))
+    };
+    let mut files = ["vault.db", "vault.db-wal", "vault.db-shm"]
+        .map(|name| data.join(name))
+        .into_iter();
+    let which = if folder {
+        data.to_owned()
+    } else {
+        files.find(file)?
+    };
+    let owner = fs::metadata(&which).ok()?;
+    // The kernel shows a process as a folder of its user.
+    let me = fs::metadata("/proc/self").ok()?;
+    let (me, owner) = (
+        format!("{}:{}", me.uid(), me.gid()),
+        format!("{}:{}", owner.uid(), owner.gid()),
+    );
+    let (which, here) = (which.display(), data.display());
+    Some(format!(
+        "user {me} may not write to {which}, which belongs to {owner}.\n\
+         On the computer that has the folder, run: chown -R {me} FOLDER\n\
+         With Docker, FOLDER is what is mounted at {here}."
+    ))
+}
+
+#[cfg(not(unix))]
+fn not_ours(_: &std::path::Path) -> Option<String> {
+    None
 }
