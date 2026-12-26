@@ -27,6 +27,7 @@ use vault_agents::{
     wire::{self, Answer, Ask, What},
     Result,
 };
+use vault_client::newer::Source;
 use vault_client::{second::LoginStep, Lasts, Session};
 use vault_core::{
     code::{Code, Purpose},
@@ -83,7 +84,7 @@ struct Fake {
     tailscale: RefCell<Option<PathBuf>>,
     person: Cell<u8>,
     /// Who knows about newer versions.
-    releases: RefCell<String>,
+    releases: RefCell<Option<Source>>,
     page: RefCell<String>,
     /// Where installers wait, and the one that was started.
     updates: RefCell<Option<PathBuf>>,
@@ -158,7 +159,7 @@ impl Computer for Copied {
     fn gate(&self) -> SocketAddr {
         ([127, 0, 0, 1], 0).into()
     }
-    fn releases(&self) -> String {
+    fn releases(&self) -> Option<Source> {
         self.0.releases.borrow().clone()
     }
     fn updates(&self) -> Option<PathBuf> {
@@ -2280,18 +2281,36 @@ fn the_same_login_twice_becomes_one() {
     );
 }
 
+/// What GitHub does when it is asked.
+#[derive(Clone, Copy, PartialEq)]
+enum GitHub {
+    Fine,
+    /// Only the way that counts who asks.
+    OnlyApi,
+    Missing,
+    Damaged,
+    /// The connection ends in the middle of the installer.
+    Breaks,
+}
+
 /// Plays GitHub, which knows a version 99.1.0. Keeps what it was asked.
-fn releases(setup: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+fn releases(way: &Arc<Mutex<GitHub>>) -> (Option<Source>, Arc<Mutex<Vec<String>>>) {
     use sha2::{Digest, Sha256};
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let service = format!("http://{}", listener.local_addr().unwrap());
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let source = Source {
+        web: format!("{address}/HomeVault"),
+        api: format!("{address}/api"),
+    };
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
-    let heard = asked.clone();
+    let (heard, way) = (asked.clone(), way.clone());
     let digest = data_encoding::HEXLOWER.encode(&Sha256::digest("the installer"));
+    let name = "HomeVault-Setup-99.1.0-x64.exe";
+    let sums = format!("{digest}  {name}\n");
     let list = format!(
-        r#"[{{"tag_name":"v99.1.0","draft":false,"prerelease":true,"assets":[{{"id":7,"size":13,
-        "name":"HomeVault-Setup-99.1.0-x64.exe","digest":"sha256:{digest}"}}]}}]"#
+        r#"[{{"tag_name":"v99.1.0","draft":false,"prerelease":true,"assets":[
+        {{"name":"{name}","digest":"sha256:{digest}"}}]}}]"#
     );
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -2299,60 +2318,115 @@ fn releases(setup: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
             let lines = BufReader::new(stream.try_clone().unwrap()).lines();
             let lines = lines.map_while(|line| line.ok());
             let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
-            let answer = match head[0].contains("/releases/assets/7 ") {
-                true => setup,
-                false => &list,
+            let path = head[0].split(' ').nth(1).unwrap();
+            let way = *way.lock().unwrap();
+            let answer = match path.rsplit('/').next().unwrap() {
+                "refs?service=git-upload-pack" if way != GitHub::OnlyApi => {
+                    "003e12ab refs/tags/v0.1.0\n003f12ab refs/tags/v99.1.0\n0000"
+                }
+                "SHA256SUMS" => &sums,
+                "releases?per_page=20" => &list,
+                file if file == name => match way {
+                    GitHub::Missing => "",
+                    GitHub::Damaged => "another thing",
+                    GitHub::Breaks => "the inst",
+                    _ => "the installer",
+                },
+                _ => "",
             };
             heard.lock().unwrap().push(head.join("\n"));
-            let long = answer.len();
+            let status = if answer.is_empty() { 404 } else { 200 };
+            let long = answer.len() + if answer == "the inst" { 5 } else { 0 };
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\ncontent-length: {long}\r\nconnection: close\r\n\r\n{answer}"
+                "HTTP/1.1 {status} OK\r\ncontent-length: {long}\r\nconnection: close\r\n\r\n{answer}"
             );
         }
     });
-    (service, asked)
+    (Some(source), asked)
 }
 
 #[test]
 fn a_new_version_puts_itself_in_place() {
     let folder = std::env::temp_dir().join(format!("home-vault-updates-{}", std::process::id()));
-    for (sent, fine) in [("the installer", true), ("another thing", false)] {
-        let _ = std::fs::remove_dir_all(&folder);
-        let (service, asked) = releases(sent);
-        let mut app = App::new();
-        app.register();
-        app.computer.updates.replace(Some(folder.clone()));
-        app.computer.releases.replace(service);
-        wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
-        let heard = asked.lock().unwrap().join("\n");
-        assert!(!heard.contains(env!("CARGO_PKG_VERSION")));
-        app.click("Settings");
-        let setup = folder.join("HomeVault-Setup-99.1.0-x64.exe");
-        assert_eq!(setup.exists(), fine);
-        if !fine {
-            app.click("See it");
-            assert_eq!(*app.computer.updated.borrow(), None);
-            continue;
+    let _ = std::fs::remove_dir_all(&folder);
+    let (source, asked) = releases(&Arc::new(Mutex::new(GitHub::OnlyApi)));
+    let mut app = App::new();
+    app.register();
+    app.computer.updates.replace(Some(folder.clone()));
+    app.computer.releases.replace(source);
+    wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+    let heard = asked.lock().unwrap().join("\n");
+    assert!(!heard.contains(env!("CARGO_PKG_VERSION")));
+    app.click("Settings");
+    app.shot("newer-ready");
+    // Someone changes it before the person says yes.
+    let setup = folder.join("HomeVault-Setup-99.1.0-x64.exe");
+    std::fs::write(&setup, "another thing").unwrap();
+    app.click("Update");
+    assert_eq!(*app.computer.updated.borrow(), None);
+    let why = app.state().get_newer().why;
+    assert!(why.en.starts_with("The installer is gone"), "{why:?}");
+    app.click("Try again");
+    wait(&mut app, |app| app.state().get_newer().ready);
+    app.click("Update");
+    assert_eq!(app.computer.updated.borrow().as_ref(), Some(&setup));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn an_update_that_fails_says_why_and_can_be_tried_again() {
+    let folder = std::env::temp_dir().join(format!("home-vault-again-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let way = Arc::new(Mutex::new(GitHub::Missing));
+    let (source, asked) = releases(&way);
+    let mut app = App::new();
+    app.register();
+    app.computer.updates.replace(Some(folder.clone()));
+    app.computer.releases.replace(source);
+    for (next, told) in [
+        (GitHub::Missing, "GitHub does not have"),
+        (GitHub::Damaged, "The file arrived damaged"),
+        (GitHub::Breaks, "It could not be fetched"),
+    ] {
+        *way.lock().unwrap() = next;
+        if next == GitHub::Missing {
+            wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+            app.click("Settings");
+            app.shot("newer-failed");
+            app.click("Get it by hand");
+            let page = app.computer.page.borrow().clone();
+            assert_eq!(page, vault_client::newer::page("99.1.0"));
+        } else {
+            app.click("Try again");
         }
-        app.shot("newer-ready");
-        // Someone changes it before the person says yes.
-        std::fs::write(&setup, "another thing").unwrap();
-        app.click("Update");
-        assert_eq!(*app.computer.updated.borrow(), None);
-        std::fs::write(&setup, "the installer").unwrap();
-        app.click("Update");
-        assert_eq!(app.computer.updated.borrow().as_ref(), Some(&setup));
+        wait(&mut app, |app| !app.state().get_newer().busy);
+        let newer = app.state().get_newer();
+        assert!(newer.why.en.starts_with(told) && !newer.ready, "{newer:?}");
+        assert!(!folder.exists());
+    }
+    let heard = asked.lock().unwrap().clone();
+    let tries = heard.iter().filter(|one| one.contains("-x64.exe")).count();
+    assert_eq!(tries, 9);
+
+    *way.lock().unwrap() = GitHub::Fine;
+    app.click("Try again");
+    wait(&mut app, |app| app.state().get_newer().ready);
+    app.click("Update");
+    assert!(app.computer.updated.borrow().is_some());
+    let log = std::fs::read_to_string(app.home.path("update.log")).unwrap();
+    for told in ["http 404", "not the one", "network", "is here", "starts"] {
+        assert!(log.contains(told), "{told}: {log}");
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
 fn a_new_version_is_only_told() {
-    let (service, asked) = releases("");
+    let (source, asked) = releases(&Arc::new(Mutex::new(GitHub::Fine)));
     let mut app = App::new();
     app.register();
-    app.computer.releases.replace(service);
+    app.computer.releases.replace(source);
     wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
     app.shot("newer-town");
     app.click("Settings");
@@ -2366,7 +2440,8 @@ fn a_new_version_is_only_told() {
         app.settle();
     }
     let heard = asked.lock().unwrap().clone();
-    assert_eq!(heard.len(), 1, "{heard:?}");
+    // The versions, and the sums of the newest one.
+    assert_eq!(heard.len(), 2, "{heard:?}");
     assert!(heard[0].contains("HomeVault") && !heard[0].contains(env!("CARGO_PKG_VERSION")));
     app.click("Say when there is a new version");
     assert_eq!(app.state().get_newer().version, "");

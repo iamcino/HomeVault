@@ -209,9 +209,11 @@ export component Settings {
                 title: "Home Vault " + State.newer.current;
                 subtitle: State.newer.version != "" ? Lang.t("Đã có bản " + State.newer.version + ".", "Version " + State.newer.version + " is out.")
                         + (State.newer.ready ? Lang.t(" App đóng lại một lát rồi tự mở.", " The app closes for a moment and opens again.") : "")
+                        + (State.newer.busy ? Lang.t(" Đang tải lại.", " Fetching it again.") : State.newer.why.en != "" ? " " + Lang.t(State.newer.why.vi, State.newer.why.en) : "")
                     : State.newer.on ? Lang.t("Mỗi ngày hỏi GitHub một lần xem có bản mới không. Không gửi gì về bạn.", "Asks GitHub once a day for a new version. Nothing about you is sent.")
                     : Lang.t("Không tự báo khi có bản mới.", "Does not say when there is a new version.");
-                if State.newer.version != "": MaterialButton { text: State.newer.ready ? Lang.t("Cập nhật", "Update") : Lang.t("Xem bản mới", "See it"); clicked => { State.open-newer(); } }
+                if State.newer.why.en != "" && !State.newer.busy: MaterialButton { text: Lang.t("Thử lại", "Try again"); clicked => { State.fetch-newer(); } }
+                if State.newer.version != "": MaterialButton { text: State.newer.ready ? Lang.t("Cập nhật", "Update") : State.newer.why.en != "" ? Lang.t("Tải thủ công", "Get it by hand") : Lang.t("Xem bản mới", "See it"); clicked => { State.open-newer(); } }
                 Toggle { on: State.newer.on; label: Lang.t("Báo khi có bản mới", "Say when there is a new version"); toggled => { State.check-newer(!State.newer.on); } }
             }
         }

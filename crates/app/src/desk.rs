@@ -212,6 +212,8 @@ pub enum Cmd {
     CheckNewer(bool),
     /// Puts the newer version in place, or shows its page.
     OpenNewer,
+    /// Tries again to fetch it.
+    FetchNewer,
     /// Where people make the PIN that Windows Hello needs.
     PinSettings,
     /// Whether Windows offers this app as a place for passkeys.
@@ -733,9 +735,9 @@ pub trait Computer {
     fn offered(&self) -> Offered {
         Offered::Cannot
     }
-    /// Who knows about newer versions. Empty for nobody.
-    fn releases(&self) -> String {
-        vault_client::newer::SERVICE.into()
+    /// Who knows about newer versions.
+    fn releases(&self) -> Option<vault_client::newer::Source> {
+        Some(vault_client::newer::Source::github())
     }
     /// Where the installer of the next version waits. None when no installer
     /// put this app here.
@@ -1177,6 +1179,7 @@ impl Desk {
             }
             Cmd::FetchLogos(on) => self.fetch_logos(on)?,
             Cmd::CheckNewer(on) => self.check_newer(on)?,
+            Cmd::FetchNewer => self.fetch_newer(),
             Cmd::OpenNewer => {
                 if self.open_newer()? {
                     return Ok(vec![Update::Leave]);

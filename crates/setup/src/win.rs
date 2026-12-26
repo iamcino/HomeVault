@@ -4,7 +4,8 @@
 use crate::package::{self, File};
 use std::{
     ffi::{OsStr, OsString},
-    fs, io,
+    fs,
+    io::{self, Write},
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::Command,
@@ -24,7 +25,7 @@ use windows::{
                 CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
                 TH32CS_SNAPPROCESS,
             },
-            SystemInformation::GetLocalTime,
+            SystemInformation::{GetLocalTime, GetSystemTime},
             Threading::{
                 OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
                 PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
@@ -71,7 +72,8 @@ pub enum Failure {
 }
 
 impl From<io::Error> for Failure {
-    fn from(_: io::Error) -> Self {
+    fn from(error: io::Error) -> Self {
+        note(&format!("files: {error}"));
         Self::Files
     }
 }
@@ -101,12 +103,33 @@ pub fn installed() -> Option<String> {
     folder().ok()?.join(APP).is_file().then_some(version.ok()?)
 }
 
+/// Where the app keeps its settings.
+fn home() -> Option<PathBuf> {
+    match std::env::var_os("HOME_VAULT_HOME") {
+        Some(home) => Some(home.into()),
+        None => Some(dirs::config_dir()?.join("home-vault")),
+    }
+}
+
 fn material_path() -> Option<PathBuf> {
-    let home = match std::env::var_os("HOME_VAULT_HOME") {
-        Some(home) => home.into(),
-        None => dirs::config_dir()?.join("home-vault"),
+    Some(home()?.join("material"))
+}
+
+/// A line in the log of the app's updates, which stays on this computer. The
+/// app keeps it short.
+pub fn note(what: &str) {
+    // Someone without the app's folder never opened the app.
+    let Some(home) = home().filter(|home| home.is_dir()) else {
+        return;
     };
-    Some(home.join("material"))
+    // SAFETY: it only returns numbers.
+    let now = unsafe { GetSystemTime() };
+    let day = format!("{}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay);
+    let time = format!("{:02}:{:02}:{:02}Z", now.wHour, now.wMinute, now.wSecond);
+    let line = format!("{day} {time} setup {}: {what}\n", env!("CARGO_PKG_VERSION"));
+    let mut log = fs::OpenOptions::new();
+    let log = log.create(true).append(true).open(home.join("update.log"));
+    let _ = log.and_then(|mut log| log.write_all(line.as_bytes()));
 }
 
 pub fn material(season: i32) -> (i32, i32) {
@@ -155,6 +178,7 @@ pub fn install(choices: Choices, mut progress: impl FnMut(f32)) -> Result<(), Fa
         let _ = path.parent().map(fs::create_dir_all);
         let _ = fs::write(path, package::material_file(chosen, before));
     }
+    note("installed");
     progress(1.0);
     Ok(())
 }
@@ -202,10 +226,16 @@ pub fn remove() -> Result<(), Failure> {
     Ok(())
 }
 
-pub fn start() {
-    if let Ok(folder) = folder() {
-        let _ = Command::new(folder.join(APP)).current_dir(&folder).spawn();
+/// Opens the app. False when Windows does not start it.
+pub fn start() -> bool {
+    let started = folder().and_then(|folder| {
+        let app = Command::new(folder.join(APP)).current_dir(&folder).spawn();
+        app.map(drop)
+    });
+    if let Err(error) = &started {
+        note(&format!("the app does not start: {error}"));
     }
+    started.is_ok()
 }
 
 fn is_same(a: &Path, b: &Path) -> bool {
@@ -234,7 +264,10 @@ fn replace(folder: &Path, files: &[File]) -> io::Result<()> {
             patiently(|| fs::rename(&place, old(&file.name)))?;
         }
         moved.push(&file.name);
-        patiently(|| fs::rename(new(&file.name), &place))
+        patiently(|| fs::rename(new(&file.name), &place))?;
+        // Antivirus software may take away what it does not know.
+        let here = fs::metadata(&place)?.len() == file.bytes.len() as u64;
+        here.then_some(()).ok_or(io::ErrorKind::InvalidData.into())
     });
     if result.is_err() {
         for name in moved {

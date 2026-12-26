@@ -123,7 +123,7 @@ With a server, whoever runs it uses `vault-server backup FILE`. That copies the 
 
 ### New versions
 
-On Windows the installed app fetches a new version from GitHub and checks that the file is whole. Then a line appears next to the town. Press "Update": the app closes for a moment, the installer adds a storey to your house, and the app opens again. Your vault and settings stay. Elsewhere the line opens the page to download it. To hear nothing of new versions, turn that off in Settings. After an update, start the AIs that use Home Vault again.
+On Windows the installed app fetches a new version from GitHub and checks that the file is whole. Then a line appears next to the town. Press "Update": the app closes for a moment, the installer adds a storey to your house, and the app opens again. Your vault and settings stay. If something goes wrong, Settings says why, with "Try again" and "Get it by hand", and the app also tries again by itself. What happened is in `%APPDATA%\home-vault\update.log`, which is sent to nobody. Elsewhere the line opens the page to download it. To hear nothing of new versions, turn that off in Settings. After an update, start the AIs that use Home Vault again.
 
 ### Sync without a server
 

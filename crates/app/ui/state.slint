@@ -56,7 +56,7 @@ export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed:
 export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 // A later version of this app. Empty when there is none.
 export enum GateState { unused, closed, looking, missing, off, allow, open, busy, failed }
-export struct NewerRow { on: bool, version: string, ready: bool, current: string }
+export struct NewerRow { on: bool, version: string, ready: bool, why: Words, busy: bool, current: string }
 export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
 // The houses and trees on one slope of a hill.
 export struct TownRow { y: length, hill: int, houses: [HouseRow], trees: [TreeRow] }
@@ -322,6 +322,7 @@ export global State {
     callback fetch-logos(on: bool);
     callback check-newer(on: bool);
     callback open-newer();
+    callback fetch-newer();
     callback pin-settings();
     callback offer-passkeys(on: bool);
     callback passkey-settings();
