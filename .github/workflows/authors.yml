@@ -1,0 +1,31 @@
+name: Authors
+
+# Everything on main is by Cino. See tools/assert_main_authors.py.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  authors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # All commits, without their files.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: tree:0
+      - run: python3 tools/test_assert_main_authors.py
+      - env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A new branch has nothing before it: then all of it counts.
+          range="$BEFORE..$AFTER"
+          case "$BEFORE" in *[!0]*) ;; *) range=$AFTER ;; esac
+          python3 tools/assert_main_authors.py --strict-identity "$range"
