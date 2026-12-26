@@ -9,7 +9,7 @@ use data_encoding::HEXLOWER;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vault_api::{Blob, ForPhone};
-use vault_client::{AgentLogin, Plan, Session, LOCAL};
+use vault_client::{parcel::PARCEL, AgentLogin, Plan, Session, LOCAL};
 use vault_core::code::{Code, Purpose};
 
 use crate::{here, Result};
@@ -126,6 +126,9 @@ impl Home {
         let plain = ticket.open(Purpose::AgentTicket, b"login", &sealed)?;
         let mut login: AgentLogin = serde_json::from_slice(&plain)?;
         self.point_here(&mut login.server)?;
+        if login.has_parcel() {
+            login.server = format!("{PARCEL}{}", self.parcel_file(login.account).display());
+        }
         Ok(login)
     }
 
@@ -134,6 +137,16 @@ impl Home {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
             _ => Ok(()),
         }
+    }
+
+    /// The newest file that the owner of this agent sent.
+    fn parcel_file(&self, agent: Uuid) -> PathBuf {
+        self.path("parcels").join(agent.to_string())
+    }
+
+    pub fn save_parcel(&self, agent: Uuid, text: &str) -> Result<()> {
+        create_private_dir(&self.path("parcels"))?;
+        write_private(&self.parcel_file(agent), text.trim().as_bytes())
     }
 
     fn agent_file(&self, ticket: &Code) -> PathBuf {

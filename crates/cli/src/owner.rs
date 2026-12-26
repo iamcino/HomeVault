@@ -3,7 +3,8 @@
 
 use std::{
     collections::HashMap,
-    path::Path,
+    fs,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -176,10 +177,13 @@ pub enum AgentCommand {
         #[arg(long)]
         elsewhere: bool,
     },
-    /// Set up this machine with a code from `hv agent add --elsewhere`
+    /// Set up this machine with a code from the owner
     Join {
         #[arg(long)]
-        server: String,
+        server: Option<String>,
+        /// Without a server: the file that the owner's app put into their folder
+        #[arg(long, conflicts_with = "server", required_unless_present = "server")]
+        file: Option<PathBuf>,
     },
     /// List agents and what they may use
     List,
@@ -193,6 +197,13 @@ fn show_recovery(code: &Code) {
     println!("Write this recovery code down. It is shown only now, and it is the only");
     println!("way back in if you forget the master password:\n");
     println!("  {}", *code.to_text());
+}
+
+fn show_ticket(name: &str, ticket: &str) {
+    println!("{} is set up on this machine.", plain(name));
+    println!("Set this variable for the agent, and for nothing else:\n");
+    println!("  {TICKET}={ticket}");
+    println!("\nSo that agents know how to use it, run once: hv guide --install");
 }
 
 impl Owner {
@@ -511,10 +522,16 @@ impl Owner {
                 let code = vault.move_agent(find_agent(&vault, &name)?.account)?;
                 self.set_up(&session.server, &code, elsewhere)
             }
-            AgentCommand::Join { server } => {
+            AgentCommand::Join { server, file } => {
                 let code = self.prompt.secret("Setup code")?;
                 let code = Code::parse(&code).map_err(|_| "this is not a setup code")?;
-                self.set_up(&server, &code, false)
+                if let Some(file) = file {
+                    let text = fs::read_to_string(&file)?;
+                    let (name, ticket) = approve::set_up_from_file(&self.home, &text, &code)?;
+                    show_ticket(&name, &ticket);
+                    return Ok(());
+                }
+                self.set_up(&server.unwrap_or_default(), &code, false)
             }
             AgentCommand::List => self.list_agents(),
             AgentCommand::Remove { name } => {
@@ -541,10 +558,7 @@ impl Owner {
             return Ok(());
         }
         let (name, ticket) = approve::set_up_agent(&self.home, server, code)?;
-        println!("{} is set up on this machine.", plain(&name));
-        println!("Set this variable for the agent, and for nothing else:\n");
-        println!("  {TICKET}={}", *ticket);
-        println!("\nSo that agents know how to use it, run once: hv guide --install");
+        show_ticket(&name, &ticket);
         Ok(())
     }
 

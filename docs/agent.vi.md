@@ -13,6 +13,7 @@ Nếu owner chưa nói với bạn về Home Vault, hãy hỏi họ trước khi
 | Các tool `find`, `call_api`, `totp`, `plan`, `status` của `home-vault` | [Tool](#dùng-tool-mcp) | Đi kèm với tool |
 | Shell trên máy của owner, có biến `HV_AGENT` | Lệnh [`hv`](#dùng-hv) | [Skill home-vault](../skills/home-vault/SKILL.md), hoặc `hv guide` |
 | Máy riêng, và mã cài do owner đưa | [Cài `hv`](#trên-máy-của-chính-bạn) trên máy đó | Trang này |
+| Máy riêng, và một tệp trong Google Drive của owner | [Cài `hv`](#từ-một-tệp-trong-google-drive) trên máy đó rồi tải tệp về | Trang này |
 | Shell riêng ở nơi khác, có `HOME_VAULT_GATEWAY` | Script [`hv.py`](#từ-cloud) | [Skill gateway](../skills/home-vault-gateway/SKILL.md) |
 
 Nếu không có gì ở trên thì owner chưa kết nối bạn. Hãy chỉ họ tới [phần 4 trong hướng dẫn cho owner](owner.vi.md#4-kết-nối-ai).
@@ -75,7 +76,7 @@ Phần này dành cho agent có máy Linux riêng và shell, như Muse, với ow
 **1. Cài `hv`.** Chỉ là một chương trình, khoảng 8 MB. `v` là bản mới nhất trên [trang releases](https://github.com/iamcino/HomeVault/releases).
 
 ```sh
-v=0.2.0
+v=0.2.1
 case $(uname -m) in aarch64) cpu=arm64 ;; *) cpu=x64 ;; esac
 name=home-vault-$v-linux-$cpu.tar.gz
 from=https://github.com/iamcino/HomeVault/releases/download/v$v
@@ -124,6 +125,28 @@ Từ đó, xin một plan rồi đăng nhập:
 ```
 
 Script tự gõ tên, mật khẩu và mã 2FA. Khi có `logged_in`, làm tiếp trong chính trình duyệt đó, ở địa chỉ có trong câu trả lời. [Skill gateway](../skills/home-vault-gateway/SKILL.md) có đủ chi tiết, cả passkey. Nếu máy của bạn bị thay, chạy lại cổng. Phần còn lại vẫn nằm trong thư mục home.
+
+## Từ một tệp trong Google Drive
+
+Ở đây owner không có máy chủ. App của họ giữ cho bạn một tệp trong thư mục bạn tới được, thường là `Home Vault/TÊN BẠN.txt` trong Google Drive của họ. Bạn cần một máy Linux riêng, quyền vào thư mục đó và mã cài. Máy của owner có thể đang tắt.
+
+1. Cài `hv` như [bước 1 ở trên](#trên-máy-của-chính-bạn). Cần bản 0.2.1 trở lên.
+2. Tải tệp về máy của bạn dưới dạng tệp. Đừng chép nội dung qua khung chat: sai một chữ là hỏng, và `hv` sẽ báo tệp không về nguyên vẹn.
+3. Kết nối, rồi nhập mã khi được hỏi. Mã dùng được trong 24 giờ, và chỉ cần cho lần này:
+
+```sh
+~/hv/hv agent join --file Muse.txt
+```
+
+Lệnh in ra `HV_AGENT=…`, từ nay là danh tính của bạn. Phần còn lại giống [trên máy của chính bạn](#trên-máy-của-chính-bạn) từ bước 3, kể cả đăng nhập trang web.
+
+**Khi bắt đầu một việc, và ít nhất mỗi ngày một lần,** hãy tải lại tệp rồi nạp vào. Thay đổi của owner tới bạn bằng cách đó. Quá 24 giờ, `hv` không đưa ra gì nữa cho tới khi bạn làm bước này.
+
+```sh
+~/hv/hv receive Muse.txt
+```
+
+Tệp chỉ có những mục bạn được dùng mà không cần hỏi, nên không cần xin kế hoạch. Yêu cầu làm thay đổi dữ liệu cần owner đồng ý, và cách này không chuyển được câu hỏi: hãy nói với họ việc bạn định làm.
 
 ## Từ cloud
 

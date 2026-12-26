@@ -1711,3 +1711,74 @@ fn an_owner_answers_from_another_machine() {
         assert!(started.elapsed() < Duration::from_secs(20), "still there");
     }
 }
+
+#[test]
+fn an_agent_without_a_server_takes_its_items_from_a_file() {
+    let world = World::new();
+    let session = Session::login(&world.server, "cino", PASSWORD, "App").unwrap();
+    let vault_client::second::LoginStep::Done(session) = session else {
+        panic!("there is no second step");
+    };
+    let vault = session.unlock(PASSWORD).unwrap();
+    vault.add_agent("muse").unwrap();
+    let agent = vault.agents().unwrap().remove(0);
+    let entries = vault.items().unwrap();
+    let github = entries.iter().find(|entry| entry.item.name == "GitHub");
+    vault
+        .share(github.unwrap(), &agent, Use::Auto, false, None)
+        .unwrap();
+    let drive = world.folder.join("drive");
+    fs::create_dir(&drive).unwrap();
+    let mut parcels = vault_agents::parcels::Parcels::to(&drive);
+    let code = parcels.add(&vault, &agent).unwrap();
+    let mut deliver = || {
+        let shares = vault.shares().unwrap();
+        let agents = std::slice::from_ref(&agent);
+        parcels.deliver(&vault, agents, &entries, &shares).unwrap();
+    };
+    deliver();
+    let file = drive.join("Home Vault").join("Muse.txt");
+    let file = file.to_str().unwrap();
+
+    // Another machine, which cannot reach the server.
+    let far = World {
+        folder: world.folder.join("far"),
+        server: String::new(),
+        app: None,
+        recovery: String::new(),
+        runtime: None,
+    };
+    let mut join = far.hv(&["--password-stdin", "agent", "join", "--file", file]);
+    let mut join = join
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = join.stdin.take().unwrap();
+    writeln!(input, "{}", *code).unwrap();
+    drop(input);
+    let token = ticket(&stdout(&join.wait_with_output().unwrap()));
+    assert!(stdout(&far.run_as(&token, &["find"])).contains("GitHub"));
+    let print = print_x("hv://GitHub/password");
+    let out = far.run_as(&token, &args(&print));
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(!stdout(&out).contains(SECRET), "it is hidden in the output");
+
+    vault
+        .share(github.unwrap(), &agent, Use::Ask, false, None)
+        .unwrap();
+    deliver();
+    let out = far.run_as(&token, &["receive", file]);
+    assert!(stderr(&out).contains("0 items"), "{}", stderr(&out));
+
+    // After a day it has to fetch the file again.
+    let kept = files(&far.folder.join("parcels")).remove(0);
+    let old = std::time::SystemTime::now() - Duration::from_secs(25 * 3600);
+    let kept = fs::File::options().append(true).open(kept).unwrap();
+    kept.set_modified(old).unwrap();
+    let _ = far.hv(&["broker", "--stop"]).output();
+    let out = far.run_as(&token, &["find"]);
+    assert!(stderr(&out).contains("hv receive"), "{}", stderr(&out));
+    assert!(far.run_as(&token, &["receive", file]).status.success());
+    assert!(far.run_as(&token, &["find"]).status.success());
+}

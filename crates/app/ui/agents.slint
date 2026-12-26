@@ -260,9 +260,15 @@ export component Agents {
                     }
                 }
             }
-            if State.gate != GateState.unused: Card {
+            if State.gate != GateState.unused || State.post-folder != "": Card {
                 title: Lang.t("Agent ở nơi khác", "Agents elsewhere");
-                Row {
+                if State.post-folder != "": Row {
+                    title: State.post-why.en == "" ? Lang.t("Gửi mục Tự động qua thư mục", "Sends Auto items through a folder") : Lang.t("Chưa ghi được vào thư mục", "The folder could not be written");
+                    subtitle: State.post-why.en == "" ? State.post-folder : Lang.t(State.post-why.vi, State.post-why.en);
+                    MaterialButton { text: Lang.t("Dừng", "Stop"); clicked => { State.stop-post(); } }
+                }
+                if State.post-folder != "" && State.gate != GateState.unused: Rule { }
+                if State.gate != GateState.unused: Row {
                     title: WayIn.open ? Lang.t("Đang mở qua Tailscale của bạn", "Open through your Tailscale") : Lang.t("Cổng cho agent trên cloud", "The way in for agents in the cloud");
                     subtitle: WayIn.about + (WayIn.open && !State.tray ? Lang.t(". Đóng cửa sổ là agent mất kết nối.", ". Closing the window cuts them off.") : "");
                     if WayIn.has-page: MaterialButton { text: WayIn.page; clicked => { State.gate-page(); } }

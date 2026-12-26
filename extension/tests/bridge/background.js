@@ -1,10 +1,10 @@
 // Only in the package for tests: does in the extension's own pages what people
 // would do there.
 const act = {
-  press(document, { words }) {
+  press(document, { words, exact }) {
     const buttons = [...document.querySelectorAll("button, summary")];
     const all = buttons.filter((one) => `${one.textContent} ${one.ariaLabel}`.includes(words) && !one.disabled);
-    const button = all.find((one) => [one.textContent, one.ariaLabel].includes(words)) ?? all[0];
+    const button = all.find((one) => [one.textContent, one.ariaLabel].includes(words)) ?? (exact ? undefined : all[0]);
     button?.click();
     return !!button;
   },

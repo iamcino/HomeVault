@@ -10,6 +10,7 @@ mod logos;
 mod newer;
 mod passkeys;
 mod phones;
+mod post;
 mod second;
 mod stay;
 mod town;
@@ -66,6 +67,7 @@ pub use newer::NewerView;
 pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verified};
 #[cfg(any(windows, test))]
 pub use passkeys::{Refusal, Wish};
+pub use post::PostView;
 pub use second::{SecondRows, SecondView};
 pub use town::{Place as Where, Town};
 pub use twice::{Tidy, TwiceView};
@@ -291,9 +293,10 @@ pub enum Cmd {
     },
     AddAgent {
         name: String,
-        /// Not on this computer.
-        elsewhere: bool,
+        way: Way,
     },
+    /// Agents elsewhere get no more files, and those there are go.
+    StopPost,
     /// Lets agents elsewhere reach this vault.
     SetGate(bool),
     /// Opens what the person has to do for that.
@@ -336,6 +339,16 @@ pub enum Files {
     Passwords,
 }
 
+/// Where a new agent runs, and how it gets to the vault from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Here,
+    /// Through the server, or without one through Tailscale.
+    Elsewhere,
+    /// Through files in a folder of the person, such as in Google Drive.
+    Folder,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sharing {
     No,
@@ -361,11 +374,12 @@ pub enum Update {
         ticket: String,
     },
     /// The same for an agent elsewhere. It has a setup code for the server, or
-    /// without one its ticket.
+    /// without one its ticket. With a file, the code is for that.
     Letter {
         agent: String,
         server: String,
         code: String,
+        file: String,
     },
     /// The code for a new browser. Empty when it was used.
     Pairing(String),
@@ -467,6 +481,7 @@ pub struct View {
     pub waiting: Vec<WaitingRow>,
     pub plans: Vec<PlanRow>,
     pub gate: GateView,
+    pub post: PostView,
     pub browsers: Vec<BrowserRow>,
     pub can_hello: bool,
     /// Windows Hello would work after a PIN is made.
@@ -649,6 +664,8 @@ struct Settings {
     stay: bool,
     /// Agents elsewhere may reach this vault. None until one needs it.
     gate: Option<bool>,
+    /// The folder where agents elsewhere find their files.
+    parcels: Option<vault_agents::parcels::Parcels>,
     /// How passwords are made.
     making: Options,
 }
@@ -665,6 +682,7 @@ impl Default for Settings {
             cabinet: None,
             stay: false,
             gate: None,
+            parcels: None,
             making: Options::default(),
         }
     }
@@ -691,6 +709,7 @@ pub trait Computer {
     /// Asks where to save a file. None when the person changed their mind.
     fn file_to_save(&mut self, files: Files, name: &str) -> Option<PathBuf>;
     fn file_to_open(&mut self, files: Files) -> Option<PathBuf>;
+    fn folder_to_share(&mut self) -> Option<PathBuf>;
 
     /// Whether Windows Hello is set up here.
     fn can_hello(&self) -> bool {
@@ -775,6 +794,7 @@ pub trait Computer {
 pub struct Desk {
     newer: newer::Newer,
     gate: gate::Gate,
+    post: post::Post,
     home: Home,
     computer: Box<dyn Computer>,
     settings: Settings,
@@ -832,6 +852,7 @@ impl Desk {
         Self {
             newer: newer::Newer::load(&home),
             gate: gate::Gate::default(),
+            post: post::Post::default(),
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
@@ -878,6 +899,7 @@ impl Desk {
         };
         self.list_passkeys();
         if !quiet {
+            self.deliver();
             // First, so that what comes after finds the window up to date.
             updates.insert(0, self.view());
         }
@@ -1128,6 +1150,9 @@ impl Desk {
                 self.settings.check_leaks = false;
                 self.settings.stay = false;
                 self.forget_gate();
+                // The files go too, if they can.
+                let _ = self.stop_post();
+                self.settings.parcels = None;
                 self.forget_open()?;
                 self.settings.fetch_logos = false;
                 self.save_settings()?;
@@ -1444,11 +1469,16 @@ impl Desk {
                 let home = self.home.clone();
                 self.opened()?.share(&home, &agent, how, browser)?;
             }
-            Cmd::AddAgent { name, elsewhere } => {
+            Cmd::StopPost => self.stop_post()?,
+            Cmd::AddAgent { name, way } => {
                 let name = name.trim();
                 if name.is_empty() {
                     return Err("give the agent a name".into());
                 }
+                if way == Way::Folder {
+                    return Ok(self.add_by_post(name)?.into_iter().collect());
+                }
+                let elsewhere = way == Way::Elsewhere;
                 let home = self.home.clone();
                 let server = self.session.as_ref().map(|one| one.server.clone());
                 let open = self.opened()?;
@@ -1460,6 +1490,7 @@ impl Desk {
                         agent: called(name),
                         server,
                         code: code.to_text().to_string(),
+                        file: String::new(),
                     }]);
                 }
                 let (agent, ticket) = approve::set_up_agent(&home, &server, &code)?;
@@ -1470,6 +1501,7 @@ impl Desk {
                         agent: called(&agent),
                         server: String::new(),
                         code: ticket.to_string(),
+                        file: String::new(),
                     }]);
                 }
                 return Ok(vec![Update::Ticket {
@@ -1781,6 +1813,7 @@ impl Desk {
             open.phones.look(&open.vault, &open.agents);
         }
         if changed || news {
+            self.deliver();
             self.list_passkeys();
             return vec![self.view()];
         }
@@ -1848,6 +1881,7 @@ impl Desk {
             open.show(&self.home, &self.apps, &mut view);
             view.newer = self.newer_view();
             view.gate = self.gate_view();
+            view.post = self.post_view();
             view.leaks = open.leaks_view(self.settings.check_leaks);
             view.logos = open.logos_view(self.settings.fetch_logos);
             view.coming = open.coming_view();
@@ -2617,6 +2651,14 @@ fn explain(error: &(dyn std::error::Error + 'static)) -> Text {
         (
             "this file is encrypted",
             "Tệp này đã mã hóa. Hãy xuất lại dạng JSON không mã hóa",
+        ),
+        (
+            "the folder is not there",
+            "Không thấy thư mục đó. Mở Google Drive trên máy này, app sẽ tự thử lại",
+        ),
+        (
+            "the folder cannot be written",
+            "Không ghi được, app sẽ tự thử lại",
         ),
         ("the file is too large", "Tệp quá lớn"),
         ("the file cannot be read", "Không đọc được tệp"),

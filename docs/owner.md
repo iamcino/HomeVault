@@ -189,11 +189,24 @@ This works within 15 seconds. It cannot undo what the agent has already read. Wh
 
 ## 7. Agents elsewhere
 
-### Without a server: through the app
+### Without a server: through your Google Drive
+
+This works while your computer is off. The app puts one file for each agent into a folder of yours, and keeps it up to date. Only that agent can open its file. Google sees its name, its size and when it changed.
+
+1. Install [Google Drive for computers](https://www.google.com/drive/download/) and log in. You need no key or project from Google.
+2. On the Agents page press "Add agent", type a name, choose "Elsewhere" and then "Google Drive". Choose "My Drive", or a folder in it.
+3. Open each item that the agent may use, and set it to "Auto". Items set to "Ask" are not in the file, because nobody could answer while your computer is off.
+4. In the settings of the agent, connect it to your Google Drive. Then send it the message that the app wrote. The code in it works for 24 hours.
+
+The agent needs a machine of its own to run `hv`, as Muse has. One that can only chat cannot open the file. It only looks and logs in: requests that change something need your yes, and so another way.
+
+"Stop" under "Agents elsewhere" deletes the files. An agent stops using what it has after one day at most, but like anyone who saw a password it could have kept it. If you worry, change the password at the website. Any other folder that both of you can reach works too.
+
+### Without a server: through Tailscale
 
 Your vault stays on this computer, and so do the keys. The agent gets in only while the app runs, through your own [Tailscale](https://tailscale.com) network. Nothing is opened to the internet.
 
-1. On the Agents page press "Add agent", type a name and choose "Elsewhere".
+1. On the Agents page press "Add agent", type a name, choose "Elsewhere" and then "Tailscale".
 2. The app looks for Tailscale. If it is not there, press "Get Tailscale", install it and log in. If Tailscale has no HTTPS yet, press "Allow HTTPS", once. The app goes on by itself.
 3. In the settings of the agent, connect it to your Tailscale, and paste the token into its store for secrets as `HOME_VAULT_TOKEN`. Then send it the message that the app wrote.
 4. Open an item and choose how the agent may use it.

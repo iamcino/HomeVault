@@ -237,7 +237,7 @@ fn copy_context(phone: Uuid) -> String {
 impl AgentLogin {
     /// Whether there is a server where the owner can answer from elsewhere.
     pub fn has_elsewhere(&self) -> bool {
-        !self.server.starts_with(LOCAL)
+        !self.server.starts_with(LOCAL) && !self.has_parcel()
     }
 
     fn api(&self) -> Result<Api> {

@@ -309,9 +309,14 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         },
         browser,
     });
-    on!(on_add_agent, |name, elsewhere| Cmd::AddAgent {
+    on!(on_stop_post, || Cmd::StopPost);
+    on!(on_add_agent, |name, way| Cmd::AddAgent {
         name: name.into(),
-        elsewhere,
+        way: match way {
+            Way::Here => desk::Way::Here,
+            Way::Elsewhere => desk::Way::Elsewhere,
+            Way::Folder => desk::Way::Folder,
+        },
     });
     on!(on_set_gate, |on| Cmd::SetGate(on));
     on!(on_gate_page, || Cmd::GatePage);
@@ -408,7 +413,9 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
                 agent,
                 server,
                 code,
+                file,
             } => {
+                state.set_letter_file(file.into());
                 state.set_letter_agent(agent.into());
                 state.set_letter_server(server.into());
                 state.set_letter_code(code.into());
@@ -601,6 +608,8 @@ fn show(state: &State, town: &Town, view: View) {
         desk::GateState::Failed => GateState::Failed,
     });
     state.set_gate_address(view.gate.address.into());
+    state.set_post_folder(view.post.folder.into());
+    state.set_post_why(words(view.post.why));
     state.set_gate_why(view.gate.why.into());
     state.set_newer(NewerRow {
         on: view.newer.on,

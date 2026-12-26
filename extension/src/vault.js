@@ -177,7 +177,7 @@
   const menu = make("aside", { className: "streets", ariaLabel: text("streets") });
   const stage = make("section", { className: "stage" });
   const DRAG = "application/x-home-vault-item";
-  const town = globalThis.homeVaultTown({ enter: (id) => show(id), drop: DRAG });
+  const town = globalThis.homeVaultTown({ enter: (id) => open(id), drop: DRAG });
 
   /** How many forms were opened. What comes late must not replace a form that
       somebody has begun to fill in. */
@@ -400,7 +400,7 @@
       const face = item.picture ? make("img", { className: "sign", src: item.picture, alt: "" }) : letter(item.name);
       const agents = agentsOf(item).length;
       const lantern = agents ? make("span", { className: "lantern", role: "img", label: text("agentsHere", `${agents}`) }, icon("agent")) : null;
-      const row = make("button", { type: "button", className: "pick drawer", onclick: () => show(item.id) }, face, words, lantern);
+      const row = make("button", { type: "button", className: "pick drawer", onclick: () => open(item.id) }, face, words, lantern);
       row.classList.toggle("ajar", !!trouble);
       row.dataset.item = item.id;
       if (item.id === now.chosen) row.setAttribute("aria-current", "true");
@@ -415,14 +415,21 @@
   const LABELS = { code: "security" };
   const labelOf = (key) => text(LABELS[key] ?? key);
 
+  /** The item that is on the page, or on its way there. */
+  let drawn = null;
+
+  /** What is already open is not drawn again: that would take the next press. */
+  const open = (id) => (id === now.chosen && id === drawn ? undefined : show(id));
+
   async function show(id) {
-    now.chosen = id;
+    now.chosen = drawn = id;
     rows();
     const known = now.items.some((item) => item.id === id);
     main.classList.toggle("chosen", known);
     if (!known) return detail.replaceChildren();
     const mine = forms;
     const item = await manage({ call: "item", id });
+    if (!item) drawn = null;
     if (!item || now.chosen !== id || mine !== forms) return;
     // What is copied or looked at was used, which the town shows.
     const value = async (field) => (await manage({ call: "value", id, field, uses: true }))?.value;
@@ -604,33 +611,40 @@
     // For websites that do not take every password. A change makes a new one.
     const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64];
     const how = { length: 20, upper: true, digits: true, symbols: true, ...JSON.parse(localStorage.making ?? "{}") };
-    const recipe = make("div", { className: "recipe", hidden: true });
+    // Its buttons stay, so that quick presses all count.
+    const lengthAt = (by) => LENGTHS[LENGTHS.indexOf(how.length) + by];
+    const longer = (by) => {
+      const made = button("link", by > 0 ? "+" : "−", () => {
+        how.length = lengthAt(by) ?? how.length;
+        generate();
+      });
+      made.setAttribute("aria-label", text(by > 0 ? "longer" : "shorter"));
+      return made;
+    };
+    const part = (key, words, label) => {
+      const made = button("link part", words, () => {
+        how[key] = !how[key];
+        generate();
+      });
+      made.setAttribute("aria-label", text(label));
+      return [key, made];
+    };
+    const [less, more, size] = [longer(-1), longer(1), make("b")];
+    const parts = [part("upper", "ABC", "capitals"), part("digits", "123", "digits"), part("symbols", "#$&", "symbols")];
+    const recipe = make("div", { className: "recipe", hidden: true }, less, size, more, ...parts.map(([, made]) => made));
+    function tellRecipe() {
+      size.textContent = how.length;
+      less.disabled = !lengthAt(-1);
+      more.disabled = !lengthAt(1);
+      for (const [key, made] of parts) made.setAttribute("aria-pressed", how[key]);
+    }
     async function generate() {
       const made = await manage({ call: "generate", options: how });
       if (!made) return;
       inputs.password.value = made.password;
       inputs.password.type = "text";
       localStorage.making = JSON.stringify(how);
-      const at = LENGTHS.indexOf(how.length);
-      const longer = (by) => {
-        const made = button("link", by > 0 ? "+" : "−", () => {
-          how.length = LENGTHS[at + by];
-          generate();
-        });
-        made.disabled = !LENGTHS[at + by];
-        made.setAttribute("aria-label", text(by > 0 ? "longer" : "shorter"));
-        return made;
-      };
-      const part = (key, words, label) => {
-        const made = button("link part", words, () => {
-          how[key] = !how[key];
-          generate();
-        });
-        made.setAttribute("aria-label", text(label));
-        made.setAttribute("aria-pressed", how[key]);
-        return made;
-      };
-      recipe.replaceChildren(longer(-1), make("b", { textContent: how.length }), longer(1), part("upper", "ABC", "capitals"), part("digits", "123", "digits"), part("symbols", "#$&", "symbols"));
+      tellRecipe();
       recipe.hidden = false;
     }
     const addresses = make("div", { className: "fields addresses" });
@@ -701,6 +715,7 @@
       await items();
     });
     forms++;
+    drawn = null;
     detail.replaceChildren(form);
     inputs[first].focus();
   }

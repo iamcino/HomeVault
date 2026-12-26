@@ -138,8 +138,22 @@ pub fn stop(home: &Home, agent: Uuid, item: Option<Uuid>) -> Result<()> {
 
 /// Sets this machine up for an agent. The ticket is what the agent gets.
 pub fn set_up_agent(home: &Home, server: &str, code: &Code) -> Result<(String, Zeroizing<String>)> {
-    let login = AgentLogin::redeem(server, code, &device_name("hv"))?;
+    keep_agent(home, &AgentLogin::redeem(server, code, &device_name("hv"))?)
+}
+
+/// The same from a file in the owner's folder, without a server.
+pub fn set_up_from_file(
+    home: &Home,
+    text: &str,
+    code: &Code,
+) -> Result<(String, Zeroizing<String>)> {
+    let login = AgentLogin::from_parcel(text, code)?;
+    home.save_parcel(login.account, text)?;
+    keep_agent(home, &login)
+}
+
+fn keep_agent(home: &Home, login: &AgentLogin) -> Result<(String, Zeroizing<String>)> {
     let ticket = Code::generate()?;
-    home.save_agent(&ticket, &login)?;
+    home.save_agent(&ticket, login)?;
     Ok((login.name().into(), ticket.to_text()))
 }

@@ -9,6 +9,7 @@ mod http;
 pub mod leaks;
 pub mod manage;
 pub mod newer;
+pub mod parcel;
 mod person;
 pub mod second;
 pub mod site;

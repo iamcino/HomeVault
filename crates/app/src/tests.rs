@@ -205,6 +205,9 @@ impl Computer for Copied {
     fn file_to_open(&mut self, _: Files) -> Option<PathBuf> {
         self.0.file.borrow().clone()
     }
+    fn folder_to_share(&mut self) -> Option<PathBuf> {
+        self.0.file.borrow().clone()
+    }
     fn tell_browsers(&self, _: &Home) -> Result<()> {
         Ok(())
     }
@@ -712,6 +715,79 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
     assert_eq!(app.state().get_agents().row_count(), 0);
 }
 
+/// Without a server, and with this computer off: a file in the person's own
+/// Google Drive carries what the agent may use.
+#[test]
+fn an_agent_gets_its_items_from_a_folder() {
+    let mut app = App::new();
+    app.click("Use this computer");
+    app.write("Master password", PASSWORD);
+    app.write("Master password again", PASSWORD);
+    app.click("Create vault");
+    app.click("I wrote it down");
+    app.add("GitHub", "cino", "s3cret-of-github", "");
+    let drive = app.folder.join("My Drive");
+    std::fs::create_dir(&drive).unwrap();
+    app.click("Agent");
+    app.click("Add agent");
+    app.write("Agent name", "Muse");
+    app.click("Elsewhere, such as in the cloud");
+    app.shot("add-folder");
+    // Whoever chooses no folder has changed nothing.
+    app.computer.file.replace(None);
+    app.click("Add");
+    assert_eq!(app.state().get_agents().row_count(), 0);
+    app.computer.file.replace(Some(drive.clone()));
+    app.click("Add agent");
+    app.write("Agent name", "Muse");
+    app.click("Elsewhere, such as in the cloud");
+    app.click("Add");
+    app.shot("letter-file");
+    app.click("Copy the message");
+    let words = app.computer.copied.borrow().clone();
+    let code = app.state().get_letter_code().to_string();
+    assert!(words.contains("Home Vault/Muse.txt") && words.contains(&code));
+    app.click("Done");
+    app.shot("agents-folder");
+
+    // On the agent's own machine.
+    let file = drive.join("Home Vault").join("Muse.txt");
+    let read = || std::fs::read_to_string(&file).unwrap();
+    let there = Home::at(app.folder.join("there")).unwrap();
+    let code = Code::parse(&code).unwrap();
+    let (_, ticket) = approve::set_up_from_file(&there, &read(), &code).unwrap();
+    let login = there.agent(&Code::parse(&ticket).unwrap()).unwrap();
+    assert_eq!(login.check_parcel(&read()).unwrap(), 0);
+    let shared = |app: &mut App, how| {
+        let id = app.state().get_items().iter().next().unwrap().id;
+        app.state().invoke_select(id);
+        app.settle();
+        let agent = app.state().get_shares().iter().next().unwrap().agent;
+        app.state().invoke_share(agent, how, true);
+        app.settle();
+        login.check_parcel(&read()).unwrap()
+    };
+    assert_eq!(shared(&mut app, Sharing::Ask), 0);
+    assert_eq!(shared(&mut app, Sharing::Auto), 1);
+    assert_eq!(shared(&mut app, Sharing::No), 0);
+
+    // The folder goes away, and the person sees it.
+    let away = app.folder.join("away");
+    std::fs::rename(&drive, &away).unwrap();
+    app.state().invoke_share(
+        app.state().get_shares().iter().next().unwrap().agent,
+        Sharing::Auto,
+        true,
+    );
+    app.settle();
+    assert!(app.state().get_post_why().en.contains("is not there"));
+    app.shot("folder-gone");
+    std::fs::rename(&away, &drive).unwrap();
+    app.click("Stop");
+    assert!(!file.exists());
+    assert_eq!(app.state().get_post_folder(), "");
+}
+
 /// The agent runs on a server somewhere, and its owner sits here. Later the
 /// owner takes a phone along.
 /// Without a server the app itself lets them in, through Tailscale.
@@ -730,6 +806,7 @@ fn an_agent_in_the_cloud_reaches_a_vault_on_this_computer() {
     app.click("Add agent");
     app.write("Agent name", "Muse");
     app.click("Elsewhere, such as in the cloud");
+    app.click("My Tailscale");
     app.shot("add-elsewhere");
     app.click("Add");
     let state = |app: &App| app.state().get_gate();
@@ -2186,7 +2263,7 @@ fn the_same_login_twice_becomes_one() {
     // An agent that may use one copy may use what becomes of it.
     app.desk.handle(Cmd::AddAgent {
         name: "claude".into(),
-        elsewhere: false,
+        way: crate::desk::Way::Here,
     });
     let find = |app: &App, name: &str| {
         let items: Vec<_> = app.state().get_items().iter().collect();

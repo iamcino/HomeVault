@@ -55,6 +55,9 @@ export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed:
 // The logos of the websites, and how many have one.
 export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 // A later version of this app. Empty when there is none.
+// Where a new agent runs, and how it gets here from there.
+export enum Way { here, elsewhere, folder }
+
 export enum GateState { unused, closed, looking, missing, off, allow, open, busy, failed }
 export struct NewerRow { on: bool, version: string, ready: bool, current: string }
 export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
@@ -236,6 +239,9 @@ export global State {
     in property <GateState> gate;
     in property <string> gate-address;
     in property <string> gate-why;
+    // Where agents elsewhere find their files. Empty when none needs any.
+    in property <string> post-folder;
+    in property <Words> post-why;
     in property <[BrowserRow]> browsers;
 
     in property <bool> can-hello;
@@ -266,6 +272,8 @@ export global State {
     in-out property <string> letter-agent;
     in-out property <string> letter-server;
     in-out property <string> letter-code;
+    // The one that the agent gets, in a folder both can reach.
+    in-out property <string> letter-file;
     // The code for a new browser, until that browser used it.
     in-out property <string> pairing;
     in-out property <bool> form-open;
@@ -369,7 +377,8 @@ export global State {
     callback save(draft: Draft);
     callback delete();
     callback share(agent: string, how: Sharing, browser: bool);
-    callback add-agent(name: string, elsewhere: bool);
+    callback add-agent(name: string, way: Way);
+    callback stop-post();
     callback set-gate(on: bool);
     callback gate-page();
     callback remove-agent(id: string);
