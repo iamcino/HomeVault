@@ -1,0 +1,35 @@
+name: Author guard
+
+# Every commit that enters main is authored by Cino: tools/assert_main_authors.py.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  author-guard:
+    name: Author guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Tests of the guard
+        run: |
+          python3 tools/test_assert_main_authors.py
+          python3 tools/test_author_pre_push.py
+      - name: Check every commit of the range
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # After a forced push the old commit is on no branch.
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch -q origin "$BEFORE" || true
+          python3 tools/assert_main_authors.py "$BEFORE..$AFTER"
