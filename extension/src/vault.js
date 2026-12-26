@@ -850,12 +850,11 @@
     });
     main.className = "single";
     main.replaceChildren(
-      make("h1", { textContent: text("accountPage") }),
+      make("div", { className: "head" }, make("h1", { textContent: text("accountPage") }), appearance()),
       make(
         "div",
         { className: "sheets" },
         sheet("accountPage", "user", now.account.name, row(now.account.name, now.account.server), mail),
-        sheet("appearance", "look", "", appearance()),
         sheet("securitySheet", "lock", text(settings.stay ? "staysOpen" : settings.checkLeaks ? "looksForLeaks" : ""), master, here ? "" : stay, leaks),
         sheet("devices", "screen", `${devices.length}`, ...devices),
         sheet("phones", "phone", paired.length ? `${paired.length}` : "", ...paired, pair),

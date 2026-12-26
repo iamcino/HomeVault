@@ -24,7 +24,7 @@ The first time, the app asks "Where is your vault?".
 
 The [README](../README.md#chạy-máy-chủ) (in Vietnamese) says how to run the server. In short: `vault-server` prints an invite code the first time, listens on 127.0.0.1:8770 only, and needs a reverse proxy with HTTPS in front, with `HOME_VAULT_BEHIND_PROXY=1`.
 
-In the browser the vault is opened on your device too, and it locks when you reload the page. Closing the tab logs you out, so the next login asks for the second step again. On a computer of your own, turn on "Remember this browser" when you log in: then only the master password is asked. Light or dark and the language are behind the button at the top right of the login page, and on the page "Account" > "Appearance". But the page comes from the server: whoever takes over the server could change it and learn your master password as you type it. The extension and the app do not have this risk. `HOME_VAULT_WEB=0` turns the page off.
+In the browser the vault is opened on your device too, and it locks when you reload the page. Closing the tab logs you out, so the next login asks for the second step again. On a computer of your own, turn on "Remember this browser" when you log in: then only the master password is asked. EN and VI, and the button with the materials and light or dark, are at the top right of the login page and of the page "Account". But the page comes from the server: whoever takes over the server could change it and learn your master password as you type it. The extension and the app do not have this risk. `HOME_VAULT_WEB=0` turns the page off.
 
 ### Two things to keep
 

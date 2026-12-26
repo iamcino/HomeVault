@@ -65,41 +65,47 @@ globalThis.homeVault = (() => {
     return make("div", { className: "materials", role: "radiogroup", label: text("material") }, ...choices);
   }
 
-  /** A row of a few choices next to each other. */
+  /** A few choices next to each other: value, words, drawing, full name. */
   function tones(label, choices, chosen, choose) {
-    const all = choices.map(([value, words, glyph]) => {
-      const input = make("input", { type: "radio", name: label, value, checked: value === chosen });
+    const all = choices.map(([value, words, glyph, name]) => {
+      const input = make("input", { type: "radio", name: label, value, checked: value === chosen, ariaLabel: name ?? words });
       input.addEventListener("change", () => choose(value));
       return make("label", { className: "tone" }, input, glyph ? icon(glyph) : null, make("span", { textContent: words }));
     });
     return make("div", { className: "tones", role: "radiogroup", label }, ...all);
   }
 
-  /** Everything about how it looks. An extension speaks the language of the
-      browser and has no choice there. */
+  /** The language, and everything about the look behind one button. An extension
+      speaks the language of the browser and has no choice there. */
   function appearance() {
     const look = globalThis.homeVaultLook;
     const glyphs = { light: "sun", dark: "moon", system: "screen" };
     const speak = globalThis.homeVaultSpeak;
-    return make(
-      "div",
-      { className: "appearance" },
-      materials(),
-      tones(text("tone"), look.TONES.map((name) => [name, text(`tone_${name}`), glyphs[name]]), look.tone(), look.chooseTone),
-      speak ? tones(text("language"), [["vi", "Tiếng Việt"], ["en", "English"]], chrome.i18n.getUILanguage(), speak) : null,
-    );
+    const languages = [["en", "EN", null, "English"], ["vi", "VI", null, "Tiếng Việt"]];
+    const tone = tones(text("tone"), look.TONES.map((name) => [name, text(`tone_${name}`), glyphs[name]]), look.tone(), look.chooseTone);
+    const menu = make("div", { className: "group", hidden: true }, materials(), tone);
+    const open = make("button", { type: "button", className: "icon", label: text("appearance") }, icon("look"));
+    const show = (on) => {
+      menu.hidden = !on;
+      open.ariaExpanded = `${on}`;
+    };
+    show(false);
+    open.onclick = () => show(menu.hidden);
+    const all = make("div", { className: "looks", tabIndex: -1 }, speak ? tones(text("language"), languages, chrome.i18n.getUILanguage(), speak) : null, open, menu);
+    all.addEventListener("focusout", ({ relatedTarget }) => all.contains(relatedTarget) || show(false));
+    all.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || menu.hidden) return;
+      event.stopPropagation();
+      show(false);
+      open.focus();
+    });
+    return all;
   }
 
-  /** The same behind one button, for where there are no settings yet. */
+  /** The same for pages without a place for it. */
   function corner() {
     document.querySelector(".corner")?.remove();
-    const panel = make("div", { className: "group", hidden: true }, appearance());
-    const open = make("button", { type: "button", className: "icon", label: text("appearance"), ariaExpanded: "false" }, icon("look"));
-    open.onclick = () => {
-      panel.hidden = !panel.hidden;
-      open.ariaExpanded = `${!panel.hidden}`;
-    };
-    document.body.append(make("div", { className: "corner" }, open, panel));
+    document.body.append(make("div", { className: "corner" }, appearance()));
   }
 
   /** Says what went wrong, or "" when nothing did. */

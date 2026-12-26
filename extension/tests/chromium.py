@@ -663,7 +663,7 @@ class Test:
     def materials(self):
         page = self.own("vault.html")
         page.get_by_role("button", name="Account", exact=True).click()
-        page.get_by_text("Appearance").click()
+        page.get_by_role("button", name="Appearance").click()
         self.looks(page, "settings")
         page.get_by_role("radio", name="Paper").check(force=True)
         worn = page.locator("html")

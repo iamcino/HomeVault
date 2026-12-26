@@ -237,13 +237,20 @@ footer { display: flex; justify-content: space-between; gap: 10px; }
 .material:has(:checked) > span:last-child { border-color: currentColor; }
 .material:has(:focus-visible) .tile { outline: 2px solid var(--words); outline-offset: 4px; border-radius: var(--r-key); }
 
-/* Light or dark, and the language. */
-.tones { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 6px 0; border-top: 1px solid var(--line); margin-top: 8px; }
-.tone { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: var(--r-small); color: var(--ink2); white-space: nowrap; cursor: pointer; }
+/* The language, and light or dark under the materials. */
+.looks { position: relative; display: flex; align-items: center; gap: 8px; outline: none; }
+.looks > .group { position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 5; width: min(380px, 100vw - 32px); padding: 10px; }
+.tones { display: flex; gap: 2px; }
+.group > .tones { gap: 4px; padding: 10px 6px 0; border-top: 1px solid var(--line); margin-top: 8px; }
+.tone { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 36px; min-height: 32px; border-radius: var(--r-small); color: var(--ink2); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.group .tone { flex: 1; min-height: 40px; font-size: 14px; }
 .tone input { position: absolute; opacity: 0; }
 .tone:hover { color: var(--ink); }
-.tone:has(:checked) { color: var(--on-fill); background: var(--fill); font-weight: 500; }
+.tone:has(:checked) { color: var(--on-fill); background: var(--fill); }
 .tone:has(:focus-visible) { outline: 2px solid var(--words); outline-offset: 2px; }
+.corner { position: fixed; inset: 16px 16px auto auto; z-index: 5; }
+body.vault:not(.alone) .corner { display: none; }
+main.single > .head { display: flex; align-items: center; justify-content: space-between; }
 .told { padding: 16px 18px; }
 .told p { margin: 0 0 14px !important; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .corner { position: fixed; inset: 16px 16px auto auto; z-index: 5; display: grid; justify-items: end; gap: 10px; }
@@ -446,7 +453,6 @@ div.field .code-now { font-size: 28px; font-weight: 500; line-height: 1.2; lette
 .sheet:last-child[open] { padding-bottom: 14px; }
 .sheet > :not(summary) { margin-inline: 4px !important; }
 .sheet > p { padding: 0 14px 8px; }
-.sheet .appearance { max-width: 440px; }
 summary { display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 18px; list-style: none; cursor: pointer; color: var(--ink2); }
 summary::-webkit-details-marker { display: none; }
 summary b { flex: 1; font-weight: 600; color: var(--ink); }

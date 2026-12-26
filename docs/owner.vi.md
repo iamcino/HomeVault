@@ -24,7 +24,7 @@ Lần đầu mở, app hỏi "Kho của bạn nằm ở đâu?".
 
 Cách chạy máy chủ, và rủi ro khi mở kho trên web, nằm ở [README](../README.md#chạy-máy-chủ).
 
-Trên web, tải lại trang là khóa kho. Đóng tab là đăng xuất, nên lần đăng nhập sau hỏi lại bước thứ hai. Trên máy của riêng bạn, bật "Ghi nhớ trình duyệt này" khi đăng nhập: từ đó chỉ hỏi mật khẩu chính. Sáng tối và ngôn ngữ nằm sau nút ở góc trên bên phải trang đăng nhập, và trong trang "Tài khoản" > "Giao diện".
+Trên web, tải lại trang là khóa kho. Đóng tab là đăng xuất, nên lần đăng nhập sau hỏi lại bước thứ hai. Trên máy của riêng bạn, bật "Ghi nhớ trình duyệt này" khi đăng nhập: từ đó chỉ hỏi mật khẩu chính. Nút EN/VI và nút chọn chất liệu, sáng tối nằm ở góc trên bên phải trang đăng nhập và trang "Tài khoản".
 
 ### Hai thứ phải giữ
 

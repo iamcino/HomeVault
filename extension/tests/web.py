@@ -105,20 +105,21 @@ def main(folder, pictures):
             picture(page, "account")
 
             # Dark and Vietnamese, without a lock in between.
-            page.locator("summary").filter(has_text="Appearance").click()
+            page.get_by_role("button", name="Appearance").click()
             ground = "getComputedStyle(document.body).getPropertyValue('--ink')"
             light = page.evaluate(ground)
             page.get_by_role("radio", name="Dark").check()
             assert page.evaluate(ground) != light
             picture(page, "dark")
             page.get_by_role("radio", name="Tiếng Việt").check()
-            expect(page.get_by_role("radio", name="Tối")).to_be_checked()
+            expect(page.get_by_role("heading", name="Tài khoản")).to_be_visible()
             assert page.locator(".top").count() < 2
             picture(page, "vietnamese")
+            page.get_by_role("button", name="Giao diện").click()
             page.get_by_role("radio", name="Theo máy").check()
             assert page.evaluate(ground) == light
             page.get_by_role("radio", name="English").check()
-            expect(page.get_by_role("radio", name="System")).to_be_checked()
+            expect(page.get_by_role("heading", name="Account")).to_be_visible()
 
             # An agent, and the message that tells it how to connect.
             page.get_by_role("button", name="Agents", exact=True).click()
