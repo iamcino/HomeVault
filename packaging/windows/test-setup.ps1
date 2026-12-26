@@ -50,6 +50,22 @@ Check "the old broker ended" $running.WaitForExit(1000)
 Check "nothing old is left" (!(Get-ChildItem $folder -Filter "*old-home-vault*"))
 Check "hv is in the list once" (@((Path).Split(";") -eq $folder).Count -eq 1)
 
+# An update while something else reads the old program, so it cannot be deleted.
+$held = [IO.File]::Open("$folder\hv.exe", "Open", "Read", "ReadWrite, Delete")
+Check "it updates past a file in use" ((Run $setup "--silent") -eq 0)
+$held.Close()
+Check "the next one cleans up" ((Run $setup "--silent") -eq 0)
+Check "nothing old is left again" (!(Get-ChildItem $folder -Filter "*old-home-vault*"))
+
+# When a file cannot be replaced, everything stays as it was and the log says why.
+$sum = (Get-FileHash "$folder\home-vault.exe").Hash
+$held = [IO.File]::Open("$folder\hv.exe", "Open", "Read", "Read")
+Check "a locked file stops it" ((Run $setup "--silent") -eq 5)
+$held.Close()
+Check "the app is as before" ((Get-FileHash "$folder\home-vault.exe").Hash -eq $sum)
+Check "the log says why" ((Get-Content "$vault\update.log" -Raw) -match "files: ")
+Check "it updates after that" ((Run $setup "--silent") -eq 0)
+
 # As the app does it: a window that starts by itself and opens the app again.
 function Apps { @(Get-Process home-vault -ErrorAction Ignore | Where-Object Path -eq "$folder\home-vault.exe") }
 $running = Start-Process "$folder\home-vault.exe" "--hidden" -PassThru

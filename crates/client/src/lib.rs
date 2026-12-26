@@ -8,6 +8,7 @@ pub mod exchange;
 mod http;
 pub mod leaks;
 pub mod manage;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod newer;
 pub mod parcel;
 mod person;

@@ -123,7 +123,7 @@ Nếu dùng máy chủ, người giữ máy chủ chạy `vault-server backup T�
 
 ### Bản mới
 
-Trên Windows, app đã cài sẽ tự tải bản mới từ GitHub và kiểm tra tệp còn nguyên vẹn, rồi hiện một dòng cạnh khu phố. Bấm "Cập nhật": app đóng lại một lát, bộ cài xây thêm một tầng cho ngôi nhà, rồi app tự mở lại. Kho và cài đặt giữ nguyên. Ở nơi khác, dòng đó mở trang tải. Không muốn nhận tin bản mới thì tắt trong Cài đặt. Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
+Trên Windows, app đã cài sẽ tự tải bản mới từ GitHub và kiểm tra tệp còn nguyên vẹn, rồi hiện một dòng cạnh khu phố. Bấm "Cập nhật": app đóng lại một lát, bộ cài xây thêm một tầng cho ngôi nhà, rồi app tự mở lại. Kho và cài đặt giữ nguyên. Nếu có lỗi, Cài đặt nói lý do, kèm nút "Thử lại" và "Tải thủ công", và app cũng tự thử lại. Mọi việc được ghi trong `%APPDATA%\home-vault\update.log`, không gửi cho ai. Ở nơi khác, dòng đó mở trang tải. Không muốn nhận tin bản mới thì tắt trong Cài đặt. Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
 
 ### Đồng bộ không cần máy chủ
 

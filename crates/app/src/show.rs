@@ -187,6 +187,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
     on!(on_check_newer, |on| Cmd::CheckNewer(on));
     on!(on_open_newer, || Cmd::OpenNewer);
+    on!(on_fetch_newer, || Cmd::FetchNewer);
     on!(on_pin_settings, || Cmd::PinSettings);
     on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
     on!(on_passkey_settings, || Cmd::PasskeySettings);
@@ -615,6 +616,8 @@ fn show(state: &State, town: &Town, view: View) {
         on: view.newer.on,
         version: view.newer.version.into(),
         ready: view.newer.ready,
+        why: words(view.newer.why),
+        busy: view.newer.busy,
         current: env!("CARGO_PKG_VERSION").into(),
     });
     state.set_leaks(LeaksRow {

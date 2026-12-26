@@ -1,12 +1,31 @@
 //! Asks GitHub whether there is a newer Home Vault. The question says nothing
 //! about the person or the vault, not even which version asks.
 
+use std::{fmt, thread::sleep, time::Duration};
+
 use http::Request;
 use serde::{Deserialize, Serialize};
 
 use crate::{transport, Error, Result};
 
-pub const SERVICE: &str = "https://api.github.com/repos/iamcino/HomeVault";
+/// Where versions come from.
+#[derive(Clone, Debug)]
+pub struct Source {
+    /// The pages that people see. GitHub does not count who asks there.
+    pub web: String,
+    /// Answers only 60 questions an hour for everyone behind one address, so
+    /// it is asked when the other way fails.
+    pub api: String,
+}
+
+impl Source {
+    pub fn github() -> Self {
+        Self {
+            web: "https://github.com/iamcino/HomeVault".into(),
+            api: "https://api.github.com/repos/iamcino/HomeVault".into(),
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct Release {
@@ -19,9 +38,7 @@ struct Release {
 
 #[derive(Deserialize)]
 struct Asset {
-    id: u64,
     name: String,
-    size: u64,
     /// GitHub counts it when the file arrives there.
     digest: Option<String>,
 }
@@ -37,29 +54,103 @@ pub struct Newest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
     pub name: String,
-    id: u64,
-    size: u64,
+    version: String,
     sha256: String,
+}
+
+/// Why an installer did not come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// No connection, or one that broke.
+    Network(String),
+    Status(u16),
+    /// Not the file that was published.
+    Damaged,
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Network(why) => write!(f, "network: {why}"),
+            Self::Status(status) => write!(f, "http {status}"),
+            Self::Damaged => f.write_str("the file is not the one that was published"),
+        }
+    }
 }
 
 /// No installer is as large.
 const MAX_SETUP: u64 = 200 * 1024 * 1024;
+const MAX_LIST: u64 = 4 * 1024 * 1024;
+const SUMS: &str = "SHA256SUMS";
+/// Before the second and the third try.
+const PAUSES: [Duration; 2] = [Duration::from_millis(500), Duration::from_secs(2)];
 
 type Version = (u32, u32, u32);
 
-/// The newest version after `current`.
-pub fn after(service: &str, current: &str) -> Result<Option<Newest>> {
-    let request = Request::get(format!("{service}/releases?per_page=20"))
-        .header("accept", "application/vnd.github+json")
-        .header("user-agent", "HomeVault")
-        .body(Vec::new())
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-    let (status, answer) = transport::run(request)?;
-    if status != 200 {
-        return Err(Error::Answer);
+/// The newest version after `current`, once its files can be fetched.
+pub fn after(source: &Source, current: &str) -> Result<Option<Newest>> {
+    from_tags(source, current).or_else(|_| from_api(source, current))
+}
+
+/// Publishing a version makes its tag, so a draft has none.
+fn from_tags(source: &Source, current: &str) -> Result<Option<Newest>> {
+    let refs = format!("{}.git/info/refs?service=git-upload-pack", source.web);
+    let refs = get(&refs, MAX_LIST).map_err(|_| Error::Answer)?;
+    let version = match newest_tag(&String::from_utf8_lossy(&refs)) {
+        Some(version) => version,
+        None => return Err(Error::Answer),
+    };
+    if !is_after(&version, current) {
+        return Ok(None);
     }
+    let sums = format!("{}/releases/download/v{version}/{SUMS}", source.web);
+    let sums = get(&sums, MAX_LIST).map_err(|_| Error::Answer)?;
+    let setup = Setup::of(&version, |name| {
+        let sums = String::from_utf8_lossy(&sums).into_owned();
+        let mut lines = sums.lines().filter_map(|line| line.split_once("  "));
+        lines
+            .find(|(_, file)| *file == name)
+            .map(|one| one.0.into())
+    });
+    Ok(Some(Newest { version, setup }))
+}
+
+fn newest_tag(refs: &str) -> Option<String> {
+    let tags = refs
+        .lines()
+        .filter_map(|line| line.split_once(" refs/tags/v"));
+    let (a, b, c) = tags.filter_map(|(_, tag)| parse(tag)).max()?;
+    Some(format!("{a}.{b}.{c}"))
+}
+
+fn from_api(source: &Source, current: &str) -> Result<Option<Newest>> {
+    let answer = get(&format!("{}/releases?per_page=20", source.api), MAX_LIST);
+    let answer = answer.map_err(|why| match why {
+        Trouble::Network(why) => Error::Network(why),
+        _ => Error::Answer,
+    })?;
     let releases: Vec<Release> = serde_json::from_slice(&answer).map_err(|_| Error::Answer)?;
     Ok(newest(&releases, current))
+}
+
+/// Gets a file, also when GitHub sends us to where it keeps its files.
+fn get(url: &str, most: u64) -> std::result::Result<Vec<u8>, Trouble> {
+    let ask = |url: &str| {
+        let request = Request::get(url).header("user-agent", "HomeVault");
+        let request = request.body(());
+        let request = request.map_err(|error| Trouble::Network(error.to_string()))?;
+        let answer = transport::download(request, most);
+        answer.map_err(|error| Trouble::Network(error.to_string()))
+    };
+    let mut answer = ask(url)?;
+    if answer.0 == 302 && is_store(&answer.1) {
+        answer = ask(&answer.1)?;
+    }
+    match answer {
+        (200, _, file) if file.len() as u64 <= most => Ok(file),
+        (200, ..) => Err(Trouble::Damaged),
+        (status, ..) => Err(Trouble::Status(status)),
+    }
 }
 
 /// Where people read about a version and get it.
@@ -81,51 +172,59 @@ fn newest(releases: &[Release], current: &str) -> Option<Newest> {
     let newest = versions.max_by_key(|(version, _)| *version);
     let ((a, b, c), release) = newest.filter(|(version, _)| *version > current)?;
     let version = format!("{a}.{b}.{c}");
-    let name = format!("HomeVault-Setup-{version}-x64.exe");
-    let setup = release.assets.iter().find(|one| one.name == name);
-    let setup = setup.filter(|one| one.size <= MAX_SETUP).and_then(|one| {
-        let sha256 = one.digest.as_deref()?.strip_prefix("sha256:")?;
-        Some(Setup {
-            name,
-            id: one.id,
-            size: one.size,
-            sha256: sha256.to_owned(),
-        })
+    let setup = Setup::of(&version, |name| {
+        let asset = release.assets.iter().find(|one| one.name == name)?;
+        Some(asset.digest.as_deref()?.strip_prefix("sha256:")?.into())
     });
     Some(Newest { version, setup })
 }
 
 impl Setup {
-    pub fn is(&self, file: &[u8]) -> bool {
-        use sha2::{Digest, Sha256};
-        file.len() as u64 == self.size
-            && data_encoding::HEXLOWER.encode(&Sha256::digest(file)) == self.sha256
+    fn of(version: &str, sum: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        let name = format!("HomeVault-Setup-{version}-x64.exe");
+        let sha256 = sum(&name)?;
+        Some(Self {
+            name,
+            version: version.into(),
+            sha256,
+        })
     }
 
-    /// Gets it. What comes back is what GitHub has under this version.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn fetch(&self, service: &str) -> Result<Vec<u8>> {
-        let get = |url: &str| {
-            let request = Request::get(url)
-                .header("accept", "application/octet-stream")
-                .header("user-agent", "HomeVault");
-            let request = request.body(());
-            let request = request.map_err(|error| Error::Invalid(error.to_string()))?;
-            transport::download(request, self.size)
-        };
-        let mut answer = get(&format!("{service}/releases/assets/{}", self.id))?;
-        if answer.0 == 302 && is_store(&answer.1) {
-            answer = get(&answer.1)?;
+    pub fn is(&self, file: &[u8]) -> bool {
+        use sha2::{Digest, Sha256};
+        data_encoding::HEXLOWER.encode(&Sha256::digest(file)) == self.sha256
+    }
+
+    /// Gets it. A connection that breaks or a damaged file has three tries.
+    pub fn fetch(&self, source: &Source) -> std::result::Result<Vec<u8>, Trouble> {
+        let mut pauses = PAUSES.iter();
+        loop {
+            let why = match self.fetch_once(source) {
+                Ok(file) => return Ok(file),
+                Err(why) => why,
+            };
+            match pauses.next() {
+                Some(pause) => sleep(*pause),
+                None => return Err(why),
+            }
         }
-        match answer {
-            (200, _, file) if self.is(&file) => Ok(file),
-            _ => Err(Error::Answer),
+    }
+
+    fn fetch_once(&self, source: &Source) -> std::result::Result<Vec<u8>, Trouble> {
+        let (web, version, name) = (&source.web, &self.version, &self.name);
+        let file = get(
+            &format!("{web}/releases/download/v{version}/{name}"),
+            MAX_SETUP,
+        )?;
+        if self.is(&file) {
+            Ok(file)
+        } else {
+            Err(Trouble::Damaged)
         }
     }
 }
 
 /// Where GitHub keeps the files.
-#[cfg(not(target_arch = "wasm32"))]
 fn is_store(url: &str) -> bool {
     let Ok(url) = url::Url::parse(url) else {
         return false;
@@ -177,11 +276,19 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_is_a_version_that_is_out() {
+        let refs = "001e# service=git-upload-pack\n0000015512ab HEAD\0multi_ack\n\
+            003e12ab refs/heads/v9.0.0\n003e12ab refs/tags/v0.9.0\n\
+            003f12ab refs/tags/v0.10.1\n004212ab refs/tags/v0.10.1^{}\n\
+            004312ab refs/tags/v2.0.0-beta\n003e12ab refs/tags/nightly\n0000";
+        assert_eq!(newest_tag(refs).as_deref(), Some("0.10.1"));
+        assert_eq!(newest_tag("0000"), None);
+    }
+
+    #[test]
     fn only_the_whole_installer_of_that_version_counts() {
         let asset = |name: &str, digest: Option<&str>| Asset {
-            id: 7,
             name: name.into(),
-            size: 3,
             digest: digest.map(str::to_owned),
         };
         let abc = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";

@@ -177,9 +177,14 @@ mod app {
             let start = start.clone();
             move || start()
         });
-        ui.on_open_app(|| {
-            win::start();
-            let _ = slint::quit_event_loop();
+        ui.on_open_app({
+            let ui = ui.as_weak();
+            move || match (win::start(), ui.upgrade()) {
+                (false, Some(ui)) => blocked(&ui),
+                _ => {
+                    let _ = slint::quit_event_loop();
+                }
+            }
         });
         ui.on_drag_window({
             let ui = ui.as_weak();
@@ -230,11 +235,26 @@ mod app {
                 start();
             }
             if waited == 16 && state == done {
-                win::start();
-                let _ = slint::quit_event_loop();
+                match win::start() {
+                    true => {
+                        let _ = slint::quit_event_loop();
+                    }
+                    false => blocked(&ui),
+                }
             }
         });
         timer
+    }
+
+    /// The files are in place, but nobody would know why no app comes.
+    fn blocked(ui: &SetupWindow) {
+        let (vi, en) = (
+            "Đã cài xong nhưng Windows không mở được Home Vault. Hãy xem phần mềm diệt virus có chặn không.",
+            "Installed, but Windows does not open Home Vault. Check whether your antivirus software blocks it.",
+        );
+        let english = ui.global::<Lang>().get_english();
+        ui.set_failure(if english { en } else { vi }.into());
+        ui.set_state(SetupState::Failed);
     }
 
     fn finish(ui: &SetupWindow, outcome: Result<(), Failure>, removes: bool) {
