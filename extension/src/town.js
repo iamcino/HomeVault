@@ -5,7 +5,6 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   const { text, make, icon } = globalThis.homeVault;
   const look = globalThis.homeVaultLook;
   const KINDS = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
-  const dark = matchMedia("(prefers-color-scheme: dark)");
   /** Room around each picture for its shadow. */
   const MARGIN = 18;
   const NEAR = 2.4;
@@ -34,7 +33,7 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   /** Puts a picture on a canvas, unless it is there already. What was there
       stays until the new one is ready. */
   async function show(canvas, method, large, ...args) {
-    const all = [method, KINDS.indexOf(look.chosen()), dark.matches, large, ...args];
+    const all = [method, KINDS.indexOf(look.chosen()), look.isDark(), large, ...args];
     const key = all.join();
     if (canvas.dataset.key === key) return;
     canvas.dataset.key = key;
@@ -301,8 +300,7 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   }, { passive: false });
 
   new ResizeObserver(place).observe(town);
-  dark.addEventListener("change", place);
-  new MutationObserver(place).observe(document.documentElement, { attributeFilter: ["data-material"] });
+  new MutationObserver(place).observe(document.documentElement, { attributeFilter: ["data-material", "data-tone"] });
 
   /** Nothing of the vault stays on the page. */
   function clear() {

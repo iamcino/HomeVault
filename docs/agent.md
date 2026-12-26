@@ -12,6 +12,7 @@ If your owner did not tell you about Home Vault, ask them before you use anythin
 | --- | --- | --- |
 | Tools named `find`, `call_api`, `totp`, `plan` and `status` from `home-vault` | The [tools](#with-tools-mcp) | Comes with the tools |
 | A shell on the owner's machine, and `HV_AGENT` is set | The command [`hv`](#with-hv) | [home-vault skill](../skills/home-vault/SKILL.md), or `hv guide` |
+| A machine of your own, and a setup code from the owner | [Install `hv`](#on-your-own-machine) there | This page |
 | A shell of your own elsewhere, with `HOME_VAULT_GATEWAY` | The script [`hv.py`](#from-the-cloud) | [gateway skill](../skills/home-vault-gateway/SKILL.md) |
 
 If you have none of these, the owner has not connected you yet. Send them to [part 4 of their guide](owner.md#4-connect-an-ai).
@@ -66,6 +67,63 @@ hv totp GitHub
 - The command must read the value from its environment.
 - `hv` waits up to 120 seconds for the owner. `--wait` changes that. Give your own time limit more room than this.
 - `hv` ends with the exit code of the command, or with 125 when `hv` itself failed.
+
+## On your own machine
+
+This is for an agent with a Linux machine of its own and a shell, such as Muse, whose owner has a Home Vault server. You need the address of the server and a setup code from the owner. Nothing has to run on the owner's computer.
+
+**1. Install `hv`.** It is one program, about 8 MB. `v` is the newest version on the [releases page](https://github.com/iamcino/HomeVault/releases).
+
+```sh
+v=0.2.0
+case $(uname -m) in aarch64) cpu=arm64 ;; *) cpu=x64 ;; esac
+name=home-vault-$v-linux-$cpu.tar.gz
+from=https://github.com/iamcino/HomeVault/releases/download/v$v
+mkdir -p ~/hv && cd ~/hv
+curl -fsSLO $from/$name && curl -fsSLO $from/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS && tar -xzf $name --strip-components=1 && rm $name
+```
+
+**2. Connect.** Run this with the address that the owner gave you, and type the code when it asks. If you have no terminal to type in, add `--password-stdin` and pass the code on standard input. The code works once, within one hour.
+
+```sh
+~/hv/hv agent join --server https://vault.example.com
+```
+
+It prints `HV_AGENT=…`. That is your identity from now on. Keep it in your platform's store for secrets, or in a file that only you can read.
+
+**3. Look.**
+
+```sh
+export HV_AGENT=…
+~/hv/hv find
+```
+
+An empty list means that the owner has not shared anything with you yet. Tell them. For commands and APIs you are done here: go on with [`hv`](#with-hv).
+
+**4. Only to log in to websites:** start the gateway on your own machine. It listens there only. It needs no password, and has to run without `HV_AGENT`, because it is not the agent itself.
+
+```sh
+nohup env -u HV_AGENT ~/hv/hv gateway > ~/hv/gateway.log 2>&1 &
+```
+
+Then get the login script from it, and a browser of about 500 MB. This is needed once.
+
+```sh
+export HOME_VAULT_GATEWAY=http://127.0.0.1:8771 HOME_VAULT_TOKEN=$HV_AGENT
+python3 -m venv ~/hv/py
+curl -fsS --noproxy 127.0.0.1 -H "Authorization: Bearer $HOME_VAULT_TOKEN" $HOME_VAULT_GATEWAY/hv.py -o ~/hv/hv.py
+~/hv/py/bin/pip install playwright && ~/hv/py/bin/playwright install --with-deps chromium
+```
+
+From then on, ask for one plan and log in:
+
+```sh
+~/hv/py/bin/python ~/hv/hv.py plan GitHub --hours 8 --purpose "read my notifications"
+~/hv/py/bin/python ~/hv/hv.py login GitHub https://github.com/login --purpose "read my notifications"
+```
+
+The script types the user name, password and 2FA code itself. After `logged_in`, go on in the same browser, at the address in the answer. The [gateway skill](../skills/home-vault-gateway/SKILL.md) has the details, also for passkeys. If your machine is replaced, start the gateway again. Your home folder has the rest.
 
 ## From the cloud
 

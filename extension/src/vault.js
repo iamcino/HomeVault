@@ -1,7 +1,7 @@
 // The page for the whole vault, for people who do not use the desktop app.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble, passkeys, materials } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble, passkeys, appearance, corner } = globalThis.homeVault;
   const view = document.getElementById("window");
   /** The pages of a server stay with it: they ask no other website, and lock
       when they are closed. */
@@ -17,7 +17,10 @@
     /** What is looked at: `street`, `agent` or `leaked`. Empty is everything. */
     place: {},
     chosen: null, query: "", account: null, sheet: "accountPage",
+    // From before the language was changed.
+    ...globalThis.homeVaultPlace,
   };
+  delete globalThis.homeVaultPlace;
   /** With more items the names in the town are hard to read. */
   const CROWDED = 120;
 
@@ -739,6 +742,7 @@
     main.replaceChildren(
       make("h1", { textContent: text("agents") }),
       make("p", { textContent: text("noAgentsHint") }),
+      make("p", {}, `${text("agentSteps")} `, make("a", { href: text("agentGuideLink"), target: "_blank", rel: "noreferrer", textContent: text("agentGuide") })),
       add,
       rows.length ? make("div", { className: "group" }, ...rows) : empty("agent", text("noAgents")),
     );
@@ -746,13 +750,18 @@
 
   function code(name, value) {
     const command = `hv agent join --server ${now.account.server}`;
+    const guide = make("a", { href: text("agentGuideLink"), target: "_blank", rel: "noreferrer", textContent: text("agentGuide") });
+    const letter = text("agentLetter", name, now.account.server, text("agentGuideLink"), command, value);
     const line = (words) => make("div", { className: "field" }, make("div", {}, make("code", { className: "value", textContent: words })), small("copy", text("copy"), () => copy(words)));
     main.className = "single";
     main.replaceChildren(
       make("h1", { textContent: text("agentCode", name) }),
+      make("p", { textContent: text("agentLetterHint") }),
+      make("div", { className: "group told" }, make("p", { textContent: letter }), button("wide main", text("copyLetter"), () => copy(letter))),
       make("p", { textContent: text("agentCodeHint") }),
       make("div", { className: "group" }, line(command), line(value)),
-      make("div", { className: "end" }, button("wide main", text("doneButton"), () => go("agents"))),
+      make("p", { textContent: text("agentNext") }),
+      make("div", { className: "end" }, guide, button("wide", text("doneButton"), () => go("agents"))),
     );
   }
 
@@ -811,7 +820,7 @@
         if (await tell({ type: "log-out-device", id })) await account();
       });
       out.setAttribute("aria-label", `${text("logout")} ${name}`);
-      return row(name, current ? text("thisDevice") : ago(last_seen), current ? null : out);
+      return row(name, current ? text("thisDevice") : ago(last_seen), current ? sure("wide", text("logout"), logOut) : out);
     });
     const paired = phones.phones.map(({ id, name, last_seen }) => {
       const out = sure("wide danger", text("delete"), async () => {
@@ -841,7 +850,7 @@
     });
     main.className = "single";
     main.replaceChildren(
-      make("h1", { textContent: text("accountPage") }),
+      make("div", { className: "head" }, make("h1", { textContent: text("accountPage") }), appearance()),
       make(
         "div",
         { className: "sheets" },
@@ -849,7 +858,7 @@
         sheet("securitySheet", "lock", text(settings.stay ? "staysOpen" : settings.checkLeaks ? "looksForLeaks" : ""), master, here ? "" : stay, leaks),
         sheet("devices", "screen", `${devices.length}`, ...devices),
         sheet("phones", "phone", paired.length ? `${paired.length}` : "", ...paired, pair),
-        sheet("twoStep", "shield", text(isOn ? "isOn" : "isOff"), make("p", { textContent: text("twoStepHint") }), ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
+        sheet("twoStep", "shield", text(isOn ? "isOn" : "isOff"), make("p", { textContent: text(here && !localStorage.remember ? "twoStepWeb" : "twoStepHint") }), ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
         sheet(
           "exchange",
           "backup",
@@ -858,7 +867,6 @@
           row(text("exportTitle"), text("exportHint"), press("exportTo", null, exportFile)),
         ),
         deleted.length ? sheet("trash", "delete", `${deleted.length}`, ...deleted) : "",
-        sheet("appearance", "look", "", materials()),
       ),
     );
   }
@@ -1100,12 +1108,17 @@
 
   // --- start ------------------------------------------------------------------------
 
+  async function logOut() {
+    await ask({ type: "logout" });
+    start();
+  }
+
   let state = "";
   let starts = 0;
   async function start() {
     const mine = ++starts;
     const found = await ask({ type: "status" });
-    if (mine !== starts) return;
+    if (mine !== starts || stopped) return;
     state = found.state;
     // Several things notice that it locked. What is typed by then stays.
     if (state === "locked" && view.querySelector(".unlock")) return;
@@ -1113,9 +1126,7 @@
       document.body.classList.add("alone");
       view.replaceChildren(...parts);
     };
-    if (state === "unpaired") return dispatchEvent(new Event("home-vault-setup", { cancelable: true })) && location.replace("setup.html");
-    if (found.by === "app") return alone(empty("house", text("useApp"), text("useAppHint"), button("wide", text("open"), () => ask({ type: "show" }))));
-    if (state === "locked") {
+    if (state !== "open") {
       // Nothing of the vault stays on the page.
       Object.assign(now, { page: "items", place: {}, chosen: null, items: [], streets: [], same: [], twice: [], agents: [], uses: {}, query: "" });
       town.clear();
@@ -1124,8 +1135,15 @@
       search.value = "";
       list.replaceChildren();
       detail.replaceChildren();
+      main.replaceChildren();
+      view.replaceChildren();
+    }
+    if (state === "unpaired") return dispatchEvent(new Event("home-vault-setup", { cancelable: true })) && location.replace("setup.html");
+    if (found.by === "app") return alone(empty("house", text("useApp"), text("useAppHint"), button("wide", text("open"), () => ask({ type: "show" }))));
+    if (state === "locked") {
       const form = globalThis.homeVaultUnlock(start, { passkey: true });
-      alone(make("div", { className: "unlock" }, logo(), make("h1", { textContent: text("locked") }), form));
+      alone(make("div", { className: "unlock" }, logo(), make("h1", { textContent: text("locked") }), form, make("footer", {}, button("link", text("logout"), logOut))));
+      corner();
       return form.querySelector("input").focus();
     }
     if (state !== "open") return alone(empty("close", "Home Vault", trouble(found), button("wide", text("back"), start)));
@@ -1138,12 +1156,23 @@
   }
 
   // It can lock while the page is open.
-  setInterval(async () => {
+  const looking = setInterval(async () => {
     if (state !== "open") return;
     const found = await ask({ type: "status" });
+    if (stopped) return;
     if (found.state !== "open") start();
     else if (!document.hidden) door.look();
   }, 5000);
   addEventListener("home-vault-open", start);
+  // Another one of these takes over, in another language.
+  let stopped = false;
+  addEventListener("home-vault-stop", () => {
+    stopped = true;
+    clearInterval(looking);
+    removeEventListener("home-vault-open", start);
+    globalThis.homeVaultPlace = state === "open" ? { page: now.page, sheet: now.sheet } : {};
+    door.clear();
+    view.replaceChildren();
+  }, { once: true });
   start();
 })();

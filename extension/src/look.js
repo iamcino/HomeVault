@@ -28,8 +28,25 @@ globalThis.homeVaultLook = (() => {
     );
   }
 
+  // Light or dark: as the computer has it, or as people want it here. The rules
+  // for the dark are all in one kind of block, which counts always or never.
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const TONES = ["light", "dark", "system"];
+  const blocks = [...document.styleSheets]
+    .flatMap((sheet) => [...sheet.cssRules])
+    .filter((rule) => rule.media?.mediaText.includes("prefers-color-scheme"));
+  const tone = () => (TONES.includes(localStorage.tone) ? localStorage.tone : "system");
+  const isDark = () => (tone() === "system" ? system.matches : tone() === "dark");
+
+  function chooseTone(name) {
+    localStorage.tone = name;
+    wear();
+  }
+
   function wear() {
     root.dataset.material = chosen();
+    root.dataset.tone = isDark() ? "dark" : "light";
+    for (const rule of blocks) rule.media.mediaText = isDark() ? "all" : "not all";
     for (const svg of document.querySelectorAll("svg[data-glyph]")) paint(svg);
   }
 
@@ -51,6 +68,7 @@ globalThis.homeVaultLook = (() => {
   chrome.storage.local.get("material").then(({ material }) => keep(material));
   chrome.storage.local.onChanged.addListener(({ material }) => keep(material?.newValue));
   addEventListener("storage", wear);
+  system.addEventListener("change", wear);
   // Colour and light start where the finger is. With a key, in the middle.
   addEventListener(
     "pointerdown",
@@ -63,5 +81,5 @@ globalThis.homeVaultLook = (() => {
     },
     true,
   );
-  return { offered, chosen, choose, paint };
+  return { offered, chosen, choose, paint, TONES, tone, isDark, chooseTone };
 })();

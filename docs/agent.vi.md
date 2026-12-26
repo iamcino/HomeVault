@@ -12,6 +12,7 @@ Nếu owner chưa nói với bạn về Home Vault, hãy hỏi họ trước khi
 | --- | --- | --- |
 | Các tool `find`, `call_api`, `totp`, `plan`, `status` của `home-vault` | [Tool](#dùng-tool-mcp) | Đi kèm với tool |
 | Shell trên máy của owner, có biến `HV_AGENT` | Lệnh [`hv`](#dùng-hv) | [Skill home-vault](../skills/home-vault/SKILL.md), hoặc `hv guide` |
+| Máy riêng, và mã cài do owner đưa | [Cài `hv`](#trên-máy-của-chính-bạn) trên máy đó | Trang này |
 | Shell riêng ở nơi khác, có `HOME_VAULT_GATEWAY` | Script [`hv.py`](#từ-cloud) | [Skill gateway](../skills/home-vault-gateway/SKILL.md) |
 
 Nếu không có gì ở trên thì owner chưa kết nối bạn. Hãy chỉ họ tới [phần 4 trong hướng dẫn cho owner](owner.vi.md#4-kết-nối-ai).
@@ -66,6 +67,63 @@ hv totp GitHub
 - Lệnh được chạy phải đọc giá trị từ biến môi trường.
 - `hv` chờ owner tối đa 120 giây, đổi bằng `--wait`. Hãy để giới hạn thời gian của bạn dài hơn mức đó.
 - `hv` kết thúc bằng mã thoát của lệnh, hoặc 125 khi chính `hv` gặp lỗi.
+
+## Trên máy của chính bạn
+
+Phần này dành cho agent có máy Linux riêng và shell, như Muse, với owner có máy chủ Home Vault. Bạn cần địa chỉ máy chủ và mã cài do owner đưa. Máy của owner không phải chạy gì cả.
+
+**1. Cài `hv`.** Chỉ là một chương trình, khoảng 8 MB. `v` là bản mới nhất trên [trang releases](https://github.com/iamcino/HomeVault/releases).
+
+```sh
+v=0.2.0
+case $(uname -m) in aarch64) cpu=arm64 ;; *) cpu=x64 ;; esac
+name=home-vault-$v-linux-$cpu.tar.gz
+from=https://github.com/iamcino/HomeVault/releases/download/v$v
+mkdir -p ~/hv && cd ~/hv
+curl -fsSLO $from/$name && curl -fsSLO $from/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS && tar -xzf $name --strip-components=1 && rm $name
+```
+
+**2. Kết nối.** Chạy lệnh này với địa chỉ owner đưa cho bạn, rồi gõ mã khi được hỏi. Nếu không có terminal để gõ, thêm `--password-stdin` và đưa mã qua standard input. Mã chỉ dùng một lần, trong một giờ.
+
+```sh
+~/hv/hv agent join --server https://vault.example.com
+```
+
+Lệnh in ra `HV_AGENT=…`. Từ đây đó là danh tính của bạn. Hãy giữ nó trong kho bí mật của nền tảng bạn chạy, hoặc trong một tệp chỉ bạn đọc được.
+
+**3. Xem thử.**
+
+```sh
+export HV_AGENT=…
+~/hv/hv find
+```
+
+Danh sách trống nghĩa là owner chưa chia sẻ gì cho bạn. Hãy nói với họ. Với lệnh và API thì tới đây là xong: xem tiếp phần [`hv`](#dùng-hv).
+
+**4. Chỉ khi cần đăng nhập trang web:** chạy cổng ngay trên máy của bạn. Cổng chỉ nghe ở máy đó. Nó không cần mật khẩu, và phải chạy không có `HV_AGENT`, vì nó không phải là agent.
+
+```sh
+nohup env -u HV_AGENT ~/hv/hv gateway > ~/hv/gateway.log 2>&1 &
+```
+
+Rồi lấy script đăng nhập từ cổng, cùng một trình duyệt khoảng 500 MB. Chỉ cần làm một lần.
+
+```sh
+export HOME_VAULT_GATEWAY=http://127.0.0.1:8771 HOME_VAULT_TOKEN=$HV_AGENT
+python3 -m venv ~/hv/py
+curl -fsS --noproxy 127.0.0.1 -H "Authorization: Bearer $HOME_VAULT_TOKEN" $HOME_VAULT_GATEWAY/hv.py -o ~/hv/hv.py
+~/hv/py/bin/pip install playwright && ~/hv/py/bin/playwright install --with-deps chromium
+```
+
+Từ đó, xin một plan rồi đăng nhập:
+
+```sh
+~/hv/py/bin/python ~/hv/hv.py plan GitHub --hours 8 --purpose "đọc thông báo của tôi"
+~/hv/py/bin/python ~/hv/hv.py login GitHub https://github.com/login --purpose "đọc thông báo của tôi"
+```
+
+Script tự gõ tên, mật khẩu và mã 2FA. Khi có `logged_in`, làm tiếp trong chính trình duyệt đó, ở địa chỉ có trong câu trả lời. [Skill gateway](../skills/home-vault-gateway/SKILL.md) có đủ chi tiết, cả passkey. Nếu máy của bạn bị thay, chạy lại cổng. Phần còn lại vẫn nằm trong thư mục home.
 
 ## Từ cloud
 

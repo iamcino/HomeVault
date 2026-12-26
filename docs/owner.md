@@ -24,7 +24,7 @@ The first time, the app asks "Where is your vault?".
 
 The [README](../README.md#chạy-máy-chủ) (in Vietnamese) says how to run the server. In short: `vault-server` prints an invite code the first time, listens on 127.0.0.1:8770 only, and needs a reverse proxy with HTTPS in front, with `HOME_VAULT_BEHIND_PROXY=1`.
 
-In the browser the vault is opened on your device too, and it locks when you close or reload the page. But the page comes from the server: whoever takes over the server could change it and learn your master password as you type it. The extension and the app do not have this risk. `HOME_VAULT_WEB=0` turns the page off.
+In the browser the vault is opened on your device too, and it locks when you reload the page. Closing the tab logs you out, so the next login asks for the second step again. On a computer of your own, turn on "Remember this browser" when you log in: then only the master password is asked. EN and VI, and the button with the materials and light or dark, are at the top right of the login page and of the page "Account". But the page comes from the server: whoever takes over the server could change it and learn your master password as you type it. The extension and the app do not have this risk. `HOME_VAULT_WEB=0` turns the page off.
 
 ### Two things to keep
 
@@ -189,7 +189,16 @@ This works within 15 seconds. It cannot undo what the agent has already read. Wh
 
 ## 7. Agents elsewhere
 
-This part uses `hv`, because the machine that runs the gateway often has no screen.
+### An agent with a machine of its own, such as Muse
+
+This needs a server that the agent can reach over HTTPS. Your computer can be off.
+
+1. In the browser, open your vault > "Agents", type a name and press "Add agent".
+2. Press "Copy the message" and send it to the agent. It says what Home Vault is, where the [guide](agent.md#on-your-own-machine) is and how to connect. Change the words as you like. The code in it works once, within one hour.
+3. Open an item, press "Add" and let the agent use it. If it has to log in to a website by itself, also turn on logging in on the agent's machine. The item needs the link of that website.
+4. The agent asks, and you answer in the browser or on your phone. Choose a longer time to be asked less often.
+
+The keys of the agent are on its machine then. So "Ask" is a rule that it follows, not a wall: share only what this agent may know. Take an item back, or delete the agent, and it gets nothing new.
 
 ### Another machine of yours, same server
 
@@ -199,7 +208,9 @@ Get a setup code on the vault page of the extension ("Add agent"), or with `hv a
 hv agent join --server https://vault.example.com
 ```
 
-### An agent in the cloud, such as Muse
+### An agent in the cloud, through a machine of yours
+
+Here the keys stay with you, and the agent only gets a token. The machine that runs the gateway has to be on. This uses `hv`, because that machine often has no screen.
 
 ```sh
 hv agent add muse           # prints the token of this one agent

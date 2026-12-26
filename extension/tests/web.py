@@ -40,7 +40,7 @@ def main(folder, pictures):
 
     def unlock(page):
         page.get_by_label("Master password").fill(common.MASTER)
-        page.get_by_role("button", name="Unlock").click()
+        page.get_by_role("button", name="Unlock", exact=True).click()
 
     try:
         with sync_playwright() as play:
@@ -79,13 +79,13 @@ def main(folder, pictures):
             expect(page.get_by_text("first-Pass-1")).to_be_visible()
 
             # Loaded again it is locked, and nothing that opens it was kept.
-            kept = page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}])")
-            assert "key" not in kept.lower(), kept
+            assert page.evaluate("Object.keys(localStorage).length + Object.keys(sessionStorage).length") == 1
+            assert page.evaluate("indexedDB.databases().then((all) => all.length)") == 0, "the vault is on the disk"
             page.reload()
             expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
             picture(page, "locked")
             page.get_by_label("Master password").fill("not the password")
-            page.get_by_role("button", name="Unlock").click()
+            page.get_by_role("button", name="Unlock", exact=True).click()
             expect(page.get_by_role("alert")).not_to_be_empty(timeout=60000)
             unlock(page)
             expect(page.locator(HERE_NOW)).to_have_count(1, timeout=60000)
@@ -100,9 +100,40 @@ def main(folder, pictures):
             # The account. What only an extension can do is not offered.
             page.get_by_role("button", name="Account").click()
             expect(page.locator(".sheets")).to_contain_text("cino")
-            page.locator("summary").nth(1).click()
+            page.locator("summary").filter(has_text="Security").click()
             assert page.get_by_text("Anyone who can use this browser").count() == 0
             picture(page, "account")
+
+            # Dark and Vietnamese, without a lock in between.
+            page.get_by_role("button", name="Appearance").click()
+            ground = "getComputedStyle(document.body).getPropertyValue('--ink')"
+            light = page.evaluate(ground)
+            page.get_by_role("radio", name="Dark").check()
+            assert page.evaluate(ground) != light
+            picture(page, "dark")
+            page.get_by_role("radio", name="Tiếng Việt").check()
+            expect(page.get_by_role("heading", name="Tài khoản")).to_be_visible()
+            assert page.locator(".top").count() < 2
+            picture(page, "vietnamese")
+            page.get_by_role("button", name="Giao diện").click()
+            page.get_by_role("radio", name="Theo máy").check()
+            assert page.evaluate(ground) == light
+            page.get_by_role("radio", name="English").check()
+            expect(page.get_by_role("heading", name="Account")).to_be_visible()
+
+            # An agent, and the message that tells it how to connect.
+            page.get_by_role("button", name="Agents", exact=True).click()
+            page.get_by_label("Agent name").fill("Muse")
+            page.get_by_role("button", name="Add agent").click()
+            letter = page.locator(".told p")
+            expect(letter).to_contain_text(f"hv agent join --server {url}\nSetup code: ", timeout=20000)
+            picture(page, "agent")
+            code = letter.inner_text().split("Setup code: ")[1].split()[0]
+            join = [common.HV, "--password-stdin", "agent", "join", "--server", url]
+            machine = {**os.environ, "HOME_VAULT_HOME": f"{folder}/muse"}
+            joined = subprocess.run(join, env=machine, input=f"{code}\n", check=True, capture_output=True, text=True)
+            assert "HV_AGENT=" in joined.stdout, joined
+            page.get_by_role("button", name="Account").click()
 
             # A phone, which is another device.
             phone = browser.new_context(**{**play.devices["Pixel 7"], "locale": "vi-VN"})
@@ -110,6 +141,10 @@ def main(folder, pictures):
             watch(small, troubles)
             small.goto(url)
             picture(small, "phone-login")
+            small.get_by_role("button", name="Giao diện").click()
+            picture(small, "phone-look")
+            assert small.evaluate("innerWidth") == small.viewport_size["width"]
+            small.get_by_role("button", name="Giao diện").click()
             small.get_by_label("Tên tài khoản").fill("cino")
             small.get_by_label("Mật khẩu chính").fill(common.MASTER)
             small.get_by_role("button", name="Đăng nhập", exact=True).click()
@@ -157,31 +192,51 @@ def main(folder, pictures):
             page.get_by_role("button", name="Unlock with a passkey").click()
             expect(page.locator(HERE_NOW)).to_have_count(1, timeout=20000)
 
-            def elsewhere(password=None):
+            def elsewhere(password=None, remember=False):
                 """A browser that was never here."""
                 new = browser.new_context(locale="en-US").new_page()
                 watch(new, troubles)
                 new.goto(url)
+                if remember:
+                    new.get_by_role("checkbox", name="Remember this browser").check()
                 if password:
                     new.get_by_label("Account name").fill("cino")
                     new.get_by_label("Master password").fill(password)
                     new.get_by_role("button", name="Log in", exact=True).click()
                 return new
 
-            # As if this browser was never here. With nothing but the passkey.
-            page.evaluate("indexedDB.databases().then((all) => all.forEach(({ name }) => indexedDB.deleteDatabase(name)))")
-            page.goto(url)
+            # In another tab, as after closing this one, there is no login. With
+            # nothing but the passkey.
+            tab = page.context.new_page()
+            tab.goto(url)
+            expect(tab.get_by_role("heading", name="Log in to Home Vault")).to_be_visible()
+            tab.close()
+            page.get_by_role("button", name="Account").click()
+            page.locator("summary").filter(has_text="Devices").click()
+            page.get_by_role("button", name="Log out", exact=True).click()
+            page.get_by_role("button", name="Press again to be sure").click()
+            expect(page.get_by_role("heading", name="Log in to Home Vault")).to_be_visible()
             picture(page, "login-passkey")
             page.get_by_role("button", name="Log in with a passkey").click()
             expect(page.locator(HERE_NOW)).to_have_count(1, timeout=20000)
 
             # With the password it takes the second step.
-            other = elsewhere(common.MASTER)
+            other = elsewhere(common.MASTER, remember=True)
             other.get_by_label("6-digit code").fill(common.totp(secret, 1))
             picture(other, "second")
             other.get_by_role("button", name="Log in", exact=True).click()
             expect(other.locator(HERE_NOW)).to_have_count(1, timeout=60000)
-            other.context.close()
+
+            # Asked to remember, it only wants the password the next time.
+            again = other.context.new_page()
+            again.goto(url)
+            other.close()
+            unlock(again)
+            expect(again.locator(HERE_NOW)).to_have_count(1, timeout=60000)
+            again.get_by_role("button", name="Lock").click()
+            again.get_by_role("button", name="Log out").click()
+            expect(again.get_by_role("heading", name="Log in to Home Vault")).to_be_visible()
+            again.context.close()
 
             # A forgotten password: the code from the mail and the recovery code.
             other = elsewhere()
