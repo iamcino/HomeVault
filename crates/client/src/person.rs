@@ -561,13 +561,8 @@ impl Vault {
 
     /// A new code for an agent that exists. Its old machine stops working.
     pub fn move_agent(&self, agent: Uuid) -> Result<Code> {
-        let members: Vec<Member> = self.api.get("/api/members")?;
-        let member = members
-            .iter()
-            .find(|member| member.account == agent)
-            .ok_or_else(|| Error::Invalid("there is no such agent".into()))?;
         let code = Code::generate()?;
-        let setup = self.agent_keys(member)?.setup(&code, agent)?;
+        let setup = self.keys_of(agent)?.setup(&code, agent)?;
         let path = format!("/api/agents/{agent}/setup");
         self.api.tell(Method::POST, &path, &setup)?;
         Ok(code)
@@ -638,6 +633,21 @@ impl Vault {
         serde_json::from_slice(&plain).map_err(|_| Error::Answer)
     }
 
+    pub(crate) fn account(&self) -> Uuid {
+        self.account
+    }
+
+    pub(crate) fn keys_of(&self, agent: Uuid) -> Result<AgentKeys> {
+        let members: Vec<Member> = self.api.get("/api/members")?;
+        let member = members.iter().find(|member| member.account == agent);
+        let member = member.ok_or_else(|| Error::Invalid("there is no such agent".into()))?;
+        self.agent_keys(member)
+    }
+
+    pub(crate) fn sealed_content(&self, entry: &Entry, place: Place) -> Result<Blob> {
+        Ok(Blob(entry.item.seal(&entry.key, place, &self.key)?))
+    }
+
     pub fn server(&self) -> &str {
         self.api.server()
     }
@@ -660,7 +670,7 @@ impl Vault {
         self.send(agent, &approval_context(request, agent.account), &plain)
     }
 
-    fn sealed_key(&self, entry: &Entry, agent: &Agent) -> Result<Blob> {
+    pub(crate) fn sealed_key(&self, entry: &Entry, agent: &Agent) -> Result<Blob> {
         let share = Share {
             from: self.account,
             to: agent.account,

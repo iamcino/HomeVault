@@ -5,11 +5,13 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     fs, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
 
 use clap::Args;
+
+use vault_core::code::Code;
 
 use vault_agents::{
     home::Home,
@@ -105,6 +107,20 @@ pub fn find(home: &Home, args: Find) -> Result<ExitCode> {
             found.damaged
         );
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn receive(home: &Home, file: &Path) -> Result<ExitCode> {
+    let login =
+        home.agent(&Code::parse(&ticket()?).map_err(|_| "HV_AGENT is not a valid ticket")?)?;
+    if !login.has_parcel() {
+        return Err("this agent has a server and needs no files".into());
+    }
+    let text = fs::read_to_string(file)
+        .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    let count = login.check_parcel(&text)?;
+    home.save_parcel(login.account, &text)?;
+    eprintln!("hv: {count} items. See them with: hv find");
     Ok(ExitCode::SUCCESS)
 }
 

@@ -582,6 +582,9 @@ impl Broker {
         wait: u64,
         mut on_asking: impl FnMut() -> Result<()>,
     ) -> Result<Decision> {
+        if agent.login.has_parcel() {
+            return Err(wire::CANNOT_ASK.into());
+        }
         let id = Uuid::new_v4();
         let sealed = agent.login.ask(id, request)?;
         let mut waiting = lock(&self.waiting);

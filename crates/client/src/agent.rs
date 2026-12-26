@@ -176,12 +176,26 @@ impl AgentLogin {
         })
     }
 
+    /// One without a server: the owner sends it files.
+    pub(crate) fn by_parcel(account: Uuid, owner: Uuid, keys: AgentKeys) -> Self {
+        Self {
+            server: crate::parcel::PARCEL.into(),
+            account,
+            owner,
+            token: String::new(),
+            keys,
+        }
+    }
+
     pub fn name(&self) -> &str {
         &self.keys.name
     }
 
     /// What the owner shares now, or `items: None` when nothing changed.
     pub fn shared(&self, after: Option<u64>) -> Result<SharedItems> {
+        if self.has_parcel() {
+            return self.shared_by_file(after);
+        }
         let api = Api::new(&self.server, Some(&self.token))?;
         match after {
             Some(after) => api.get(&format!("/api/shared?after={after}")),

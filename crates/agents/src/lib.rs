@@ -10,6 +10,7 @@ pub mod here;
 pub mod home;
 mod jobs;
 pub mod mask;
+pub mod parcels;
 pub mod reference;
 pub mod tailnet;
 pub mod text;

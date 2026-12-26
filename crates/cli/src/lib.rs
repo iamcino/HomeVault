@@ -35,6 +35,8 @@ enum Command {
     Run(agent::Run),
     /// Agent: print a one-time code
     Totp(agent::Totp),
+    /// Agent without a server: take in the newest file from the owner's folder
+    Receive { file: PathBuf },
     /// Agent: speak MCP on standard input and output. `hv agent connect` sets
     /// this up
     Mcp,
@@ -144,6 +146,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Find(find) => return agent::find(&home, find),
         Command::Run(run) => return agent::run(&home, run),
         Command::Totp(totp) => return agent::totp(&home, totp),
+        Command::Receive { file } => return agent::receive(&home, &file),
         Command::Mcp => {
             gateway::serve_here(home)?;
             return Ok(ExitCode::SUCCESS);
@@ -158,7 +161,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         other => other,
     };
     if std::env::var_os(TICKET).is_some() {
-        return Err("this command is for the owner. Agents use: hv find, hv run, hv totp".into());
+        return Err(
+            "this command is for the owner. Agents use: hv find, hv run, hv totp, hv receive"
+                .into(),
+        );
     }
     let mut owner = owner::Owner {
         home,
@@ -195,6 +201,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         | Command::Find(_)
         | Command::Run(_)
         | Command::Totp(_)
+        | Command::Receive { .. }
         | Command::Mcp
         | Command::Broker(_) => {
             unreachable!("handled above")

@@ -62,6 +62,8 @@ pub struct PasskeyUse {
 /// How a request fails when the owner says no, or says nothing.
 pub const NOT_WAITING: &str = "the agent is no longer waiting";
 pub const SAID_NO: &str = "the owner said no";
+/// An agent that gets files has no way to ask.
+pub const CANNOT_ASK: &str = "this needs a yes from the owner, and a file cannot carry the question. Ask them to do it or to connect you another way";
 pub const NO_ANSWER: &str = "the owner did not answer in time";
 
 #[derive(Serialize, Deserialize)]
