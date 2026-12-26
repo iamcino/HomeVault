@@ -281,6 +281,11 @@ impl Session {
         self.api()?.get("/api/devices")
     }
 
+    /// This device logs out by itself after a day without use.
+    pub fn make_brief(&self) -> Result<()> {
+        self.api()?.tell(Method::POST, "/api/devices/brief", &())
+    }
+
     pub fn remove_device(&self, device: Uuid) -> Result<()> {
         let path = format!("/api/devices/{device}");
         self.api()?.tell(Method::DELETE, &path, &())

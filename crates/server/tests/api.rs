@@ -710,6 +710,40 @@ async fn a_second_step_comes_after_the_password() {
 }
 
 #[tokio::test]
+async fn a_browser_that_is_not_remembered_logs_out_by_itself() {
+    let server = server();
+    let ann = register(&server, "ann").await;
+    let brief = login(&server, "ann", "correct horse").await.1.unwrap();
+    let _: () = server
+        .ok("POST", "/api/devices/brief", &brief.token, ())
+        .await;
+    let store = &server.app.store;
+    let hours = |hours: i64| now() + hours * 60 * 60;
+    // Each use counts.
+    store.caller(&brief.token, hours(20)).unwrap();
+    store.caller(&brief.token, hours(40)).unwrap();
+    assert!(store.caller(&brief.token, hours(65)).is_err());
+    let caller = store.caller(&ann.token, hours(65)).unwrap();
+    assert_eq!(store.devices(caller).unwrap().len(), 2);
+    // Nobody has to clean up.
+    let start = LoginStart { name: "ann".into() };
+    let kdf: KdfSettings = server.ok("POST", "/api/login/start", "", start).await;
+    let again = Login {
+        name: "ann".into(),
+        login_key: Blob(
+            keys::derive("correct horse", &kdf)
+                .unwrap()
+                .0
+                .as_bytes()
+                .to_vec(),
+        ),
+        device_name: "Web".into(),
+    };
+    store.login(&again, false, hours(65)).unwrap();
+    assert_eq!(store.devices(caller).unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn a_passkey_logs_in_by_itself() {
     let server = server();
     let ann = register(&server, "ann").await;
@@ -1078,7 +1112,7 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     copy.backup(&old).unwrap();
     let db = rusqlite::Connection::open(&old).unwrap();
     db.execute_batch(
-        "ALTER TABLE shares DROP COLUMN browser; DROP TABLE second; DROP TABLE passkeys;
+        "ALTER TABLE devices DROP COLUMN brief; ALTER TABLE shares DROP COLUMN browser; DROP TABLE second; DROP TABLE passkeys;
          DROP TABLE backup_codes; DROP TABLE logins; DROP TABLE ask_phones;
          DROP TABLE asks; DROP TABLE phone_agents; DROP TABLE phones; DROP TABLE challenges;
          PRAGMA user_version = 1;",
@@ -1093,13 +1127,22 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     // And one of 0.1.0, from before a passkey could open a vault.
     let db = rusqlite::Connection::open(&old).unwrap();
     db.execute_batch(
-        "ALTER TABLE passkeys DROP COLUMN vault_key; DROP TABLE challenges;
+        "ALTER TABLE devices DROP COLUMN brief; ALTER TABLE passkeys DROP COLUMN vault_key; DROP TABLE challenges;
          PRAGMA user_version = 4;",
     )
     .unwrap();
     drop(db);
     let updated = Store::open(&old).unwrap();
     updated.start_passkey(0).unwrap();
+    drop(updated);
+
+    // And one of 0.2.0.
+    let db = rusqlite::Connection::open(&old).unwrap();
+    db.execute_batch("ALTER TABLE devices DROP COLUMN brief; PRAGMA user_version = 5;")
+        .unwrap();
+    drop(db);
+    let updated = Store::open(&old).unwrap();
+    updated.caller(&owner.token, 0).unwrap();
 
     // Windows does not delete files that are open.
     drop((copy, server, updated));

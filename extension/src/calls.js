@@ -104,6 +104,10 @@ export const calls = (deviceName) => ({
     await needOpen();
     return { file: await server.exported(password, table) };
   },
+  logout: async () => {
+    await server.logout();
+    return {};
+  },
   account: () => server.account(),
   settings: () => server.settings(),
   change: async ({ wanted }) => {

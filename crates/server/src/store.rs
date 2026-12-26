@@ -11,7 +11,7 @@ use vault_core::{keys::KdfSettings, share::PublicKey};
 
 use crate::{asks, second, Error, Result};
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) STRICT;
 CREATE TABLE accounts (
@@ -39,7 +39,9 @@ CREATE TABLE devices (
     name TEXT NOT NULL,
     token_hash BLOB NOT NULL UNIQUE,
     created INTEGER NOT NULL,
-    last_seen INTEGER NOT NULL
+    last_seen INTEGER NOT NULL,
+    -- A browser that was asked not to remember. It ends by itself.
+    brief INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX devices_account ON devices(account);
 CREATE TABLE invites (
@@ -101,6 +103,8 @@ const SETUP_SECS: i64 = 60 * 60;
 const LOG_SECS: i64 = 90 * 24 * 60 * 60;
 /// How exact `last_seen` is. Saves a write on most requests.
 const SEEN_SECS: i64 = 60 * 60;
+/// How long a browser that is not remembered stays logged in without use.
+const BRIEF_SECS: i64 = 24 * 60 * 60;
 const MAX_NAME: usize = 64;
 const MAX_LOG: u32 = 500;
 
@@ -179,12 +183,15 @@ impl Store {
                 }
                 if from < 3 {
                     tx.execute_batch(second::TABLES)?;
-                } else {
+                } else if from < 5 {
                     tx.execute_batch(second::PASSKEYS_OPEN)?;
                 }
                 if from < 4 {
                     tx.execute_batch(asks::TABLES)?;
                 }
+                tx.execute_batch(
+                    "ALTER TABLE devices ADD COLUMN brief INTEGER NOT NULL DEFAULT 0",
+                )?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -589,16 +596,20 @@ impl Store {
         let (caller, seen) = db
             .prepare_cached(
                 "SELECT d.account, d.id, a.owner IS NOT NULL, d.last_seen
-                 FROM devices d JOIN accounts a ON a.id = d.account WHERE d.token_hash = ?1",
+                 FROM devices d JOIN accounts a ON a.id = d.account
+                 WHERE d.token_hash = ?1 AND (d.brief = 0 OR d.last_seen > ?2)",
             )?
-            .query_row([hash(b"token", token.as_bytes())], |r| {
-                let caller = Caller {
-                    account: r.get(0)?,
-                    device: r.get(1)?,
-                    is_agent: r.get(2)?,
-                };
-                Ok((caller, r.get::<_, i64>(3)?))
-            })
+            .query_row(
+                params![hash(b"token", token.as_bytes()), now - BRIEF_SECS],
+                |r| {
+                    let caller = Caller {
+                        account: r.get(0)?,
+                        device: r.get(1)?,
+                        is_agent: r.get(2)?,
+                    };
+                    Ok((caller, r.get::<_, i64>(3)?))
+                },
+            )
             .optional()?
             .ok_or(Error::Unauthorized)?;
         if now - seen >= SEEN_SECS {
@@ -608,6 +619,15 @@ impl Store {
             )?;
         }
         Ok(caller)
+    }
+
+    /// The device logs out by itself after a day without use.
+    pub fn make_brief(&self, caller: Caller) -> Result<()> {
+        self.lock().execute(
+            "UPDATE devices SET brief = 1 WHERE id = ?1",
+            [caller.device],
+        )?;
+        Ok(())
     }
 
     pub fn devices(&self, caller: Caller) -> Result<Vec<Device>> {
@@ -1141,7 +1161,11 @@ pub(crate) fn add_device(tx: &Transaction, account: Uuid, name: &str, now: i64) 
     let token = secret_text()?;
     let name = short_text(name);
     tx.execute(
-        "INSERT INTO devices VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        "DELETE FROM devices WHERE brief = 1 AND last_seen <= ?1",
+        [now - BRIEF_SECS],
+    )?;
+    tx.execute(
+        "INSERT INTO devices VALUES (?1, ?2, ?3, ?4, ?5, ?5, 0)",
         params![
             Uuid::new_v4(),
             account,

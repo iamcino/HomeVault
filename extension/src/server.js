@@ -202,6 +202,7 @@ async function reopen() {
 
 async function opened() {
   await store.put("session", await run("session"));
+  if (globalThis.homeVaultStore?.()) await run("make_brief");
   await keep(await run("key"));
   await recallLeaks();
   fetched = 0;

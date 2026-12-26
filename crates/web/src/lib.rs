@@ -439,6 +439,12 @@ impl Keeper {
         session.change_password(old, new).map_err(trouble)
     }
 
+    /// For a browser that the person does not want to be remembered in.
+    pub fn make_brief(&self) -> std::result::Result<(), JsError> {
+        let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;
+        session.make_brief().map_err(trouble)
+    }
+
     /// Where the account is logged in.
     pub fn devices(&self) -> std::result::Result<String, JsError> {
         let session = self.session.as_ref().ok_or_else(locked).map_err(trouble)?;

@@ -65,6 +65,43 @@ globalThis.homeVault = (() => {
     return make("div", { className: "materials", role: "radiogroup", label: text("material") }, ...choices);
   }
 
+  /** A row of a few choices next to each other. */
+  function tones(label, choices, chosen, choose) {
+    const all = choices.map(([value, words, glyph]) => {
+      const input = make("input", { type: "radio", name: label, value, checked: value === chosen });
+      input.addEventListener("change", () => choose(value));
+      return make("label", { className: "tone" }, input, glyph ? icon(glyph) : null, make("span", { textContent: words }));
+    });
+    return make("div", { className: "tones", role: "radiogroup", label }, ...all);
+  }
+
+  /** Everything about how it looks. An extension speaks the language of the
+      browser and has no choice there. */
+  function appearance() {
+    const look = globalThis.homeVaultLook;
+    const glyphs = { light: "sun", dark: "moon", system: "screen" };
+    const speak = globalThis.homeVaultSpeak;
+    return make(
+      "div",
+      { className: "appearance" },
+      materials(),
+      tones(text("tone"), look.TONES.map((name) => [name, text(`tone_${name}`), glyphs[name]]), look.tone(), look.chooseTone),
+      speak ? tones(text("language"), [["vi", "Tiếng Việt"], ["en", "English"]], chrome.i18n.getUILanguage(), speak) : null,
+    );
+  }
+
+  /** The same behind one button, for where there are no settings yet. */
+  function corner() {
+    document.querySelector(".corner")?.remove();
+    const panel = make("div", { className: "group", hidden: true }, appearance());
+    const open = make("button", { type: "button", className: "icon", label: text("appearance"), ariaExpanded: "false" }, icon("look"));
+    open.onclick = () => {
+      panel.hidden = !panel.hidden;
+      open.ariaExpanded = `${!panel.hidden}`;
+    };
+    document.body.append(make("div", { className: "corner" }, open, panel));
+  }
+
   /** Says what went wrong, or "" when nothing did. */
   function trouble({ failed, kind, state }) {
     const known = { password: "wrongPassword", network: "offline", logged_out: "loggedOut", code: "wrongCode" }[kind];
@@ -178,5 +215,5 @@ globalThis.homeVault = (() => {
     },
   };
 
-  return { text, make, icon, logo, wear, ask, trouble, passkeys, materials };
+  return { text, make, icon, logo, wear, ask, trouble, passkeys, appearance, corner };
 })();

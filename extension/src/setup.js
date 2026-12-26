@@ -2,7 +2,7 @@
 // use the vault of the app on this computer.
 
 (() => {
-  const { text, make, icon, logo, ask, trouble, passkeys } = globalThis.homeVault;
+  const { text, make, icon, logo, ask, trouble, passkeys, corner } = globalThis.homeVault;
   const view = document.getElementById("window");
   document.documentElement.lang = chrome.i18n.getUILanguage();
   /** Stays when people go from one form to another. */
@@ -19,7 +19,7 @@
   const whole = (server) => (/^https?:\/\//.test(server.trim()) ? server.trim() : `https://${server.trim()}`);
 
   /** `fields` maps names to labels and what kind of field it is. */
-  function form({ title, hint, fields, action, check, submit, links, passkey, passkeyText = "useOne" }) {
+  function form({ title, hint, fields, action, check, submit, links, passkey, passkeyText = "useOne", more }) {
     const inputs = {};
     const why = make("p", { className: "trouble", role: "alert" });
     const go = make("button", { type: "submit", className: "wide main", textContent: action });
@@ -30,7 +30,7 @@
       inputs[name] = make(tag, { required: true, value: known[name] ?? "", spellcheck: false, ...rest });
       return make("label", { className: "field" }, label, inputs[name]);
     });
-    const made = make("form", { className: "fields" }, ...rows, why, make("div", { className: "end" }, use, action ? go : null));
+    const made = make("form", { className: "fields" }, ...rows, more, why, make("div", { className: "end" }, use, action ? go : null));
     made.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (go.disabled) return;
@@ -55,6 +55,13 @@
   const server = [text("server"), { type: "text", inputMode: "url", autocomplete: "url", placeholder: "https://vault.example.com" }];
   const name = [text("account"), { type: "text", autocomplete: "username" }];
 
+  /** Only for the pages of a server, see web/browser.js. */
+  function remember() {
+    const on = make("input", { type: "checkbox", id: "remember", checked: !!localStorage.remember });
+    on.addEventListener("change", () => (on.checked ? (localStorage.remember = "1") : localStorage.removeItem("remember")));
+    return make("div", { className: "field turns" }, make("div", {}, make("label", { htmlFor: "remember", textContent: text("remember") }), make("p", { textContent: text("rememberHint") })), on);
+  }
+
   const login = () =>
     form({
       title: text("setupTitle"),
@@ -68,6 +75,7 @@
       // A server that is only a number cannot have passkeys.
       passkey: (!here || passkeys.site(here)) && byPasskey,
       passkeyText: "loginPasskey",
+      more: here ? remember() : null,
       links: [link(text("forgot"), forgot), link(text("newAccount"), register), ...(here ? [] : [link(text("noServer"), pair)])],
     });
 
@@ -250,5 +258,6 @@
     Object.assign(known, await ask({ type: "account" }));
     forgot();
   }
+  corner();
   start();
 })();

@@ -404,7 +404,45 @@
     }
   },
   "agentCodeHint": {
-    "message": "Run this command on the machine of the agent, then paste the code. The code works once and is shown only now."
+    "message": "Or do it by hand: run this on the machine of the agent, then paste the code."
+  },
+  "agentSteps": {
+    "message": "Add it here, send it the message that appears, then open an item and let it use that item."
+  },
+  "agentGuide": {
+    "message": "Guide for agents"
+  },
+  "agentGuideLink": {
+    "message": "https://github.com/iamcino/HomeVault/blob/main/docs/agent.md#on-your-own-machine"
+  },
+  "agentLetterHint": {
+    "message": "An agent with a computer of its own, such as Muse, can install and connect by itself. Send it this message. The code in it works once, within one hour, and is shown only now."
+  },
+  "agentLetter": {
+    "message": "Hi! I keep my logins in Home Vault, a password manager on my own server at $SERVER$. I made an account there for you, named $NAME$, so that you can use the few items I share without me sending you passwords.\n\nPlease read this guide first: $GUIDE$\nThe source is public in the same place. If something in it worries you, tell me before you install anything.\n\nIf it is fine with you, install hv on your machine as the guide says and connect it:\n$COMMAND$\nSetup code: $CODE$\n\nThen run hv find and tell me which items you see.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      },
+      "guide": {
+        "content": "$3"
+      },
+      "command": {
+        "content": "$4"
+      },
+      "code": {
+        "content": "$5"
+      }
+    }
+  },
+  "copyLetter": {
+    "message": "Copy the message"
+  },
+  "agentNext": {
+    "message": "Then open an item and choose how the agent may use it. For websites it logs in to by itself, also turn on logging in on its machine."
   },
   "doneButton": {
     "message": "Done"
@@ -669,6 +707,30 @@
   },
   "appearance": {
     "message": "Appearance"
+  },
+  "tone": {
+    "message": "Light or dark"
+  },
+  "tone_light": {
+    "message": "Light"
+  },
+  "tone_dark": {
+    "message": "Dark"
+  },
+  "tone_system": {
+    "message": "System"
+  },
+  "language": {
+    "message": "Language"
+  },
+  "remember": {
+    "message": "Remember this browser"
+  },
+  "rememberHint": {
+    "message": "Next time only the master password is asked for."
+  },
+  "twoStepWeb": {
+    "message": "Every login needs one more step after the master password. Closing the tab logs you out."
   },
   "material_porcelain": {
     "message": "Porcelain"

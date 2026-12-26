@@ -237,6 +237,25 @@ footer { display: flex; justify-content: space-between; gap: 10px; }
 .material:has(:checked) > span:last-child { border-color: currentColor; }
 .material:has(:focus-visible) .tile { outline: 2px solid var(--words); outline-offset: 4px; border-radius: var(--r-key); }
 
+/* Light or dark, and the language. */
+.tones { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 6px 0; border-top: 1px solid var(--line); margin-top: 8px; }
+.tone { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: var(--r-small); color: var(--ink2); white-space: nowrap; cursor: pointer; }
+.tone input { position: absolute; opacity: 0; }
+.tone:hover { color: var(--ink); }
+.tone:has(:checked) { color: var(--on-fill); background: var(--fill); font-weight: 500; }
+.tone:has(:focus-visible) { outline: 2px solid var(--words); outline-offset: 2px; }
+.told { padding: 16px 18px; }
+.told p { margin: 0 0 14px !important; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.corner { position: fixed; inset: 16px 16px auto auto; z-index: 5; display: grid; justify-items: end; gap: 10px; }
+.corner .group { width: min(380px, 100vw - 32px); padding: 10px; }
+body.vault:not(.alone) .corner { display: none; }
+.fields .turns { padding: 0; border: 0; }
+.turns { display: flex; align-items: center; gap: 12px; }
+.turns > div { flex: 1; }
+.turns input[type="checkbox"] { width: 44px; min-width: 0; }
+.turns p { font-weight: 400; font-size: 12px; }
+.unlock footer { justify-content: center; margin-top: 14px; }
+
 /* The window under the button in the toolbar. */
 body.popup { width: 360px; }
 #window { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
@@ -427,7 +446,7 @@ div.field .code-now { font-size: 28px; font-weight: 500; line-height: 1.2; lette
 .sheet:last-child[open] { padding-bottom: 14px; }
 .sheet > :not(summary) { margin-inline: 4px !important; }
 .sheet > p { padding: 0 14px 8px; }
-.sheet .materials { max-width: 440px; }
+.sheet .appearance { max-width: 440px; }
 summary { display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 18px; list-style: none; cursor: pointer; color: var(--ink2); }
 summary::-webkit-details-marker { display: none; }
 summary b { flex: 1; font-weight: 600; color: var(--ink); }

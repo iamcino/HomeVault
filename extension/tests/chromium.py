@@ -310,7 +310,7 @@ class Test:
         self.picture(page, "vault-no-agents")
         page.get_by_label("Agent name").fill("Claude")
         page.get_by_role("button", name="Add agent").click()
-        expect(page.get_by_text("hv agent join --server")).to_be_visible()
+        expect(page.locator(".field").get_by_text("hv agent join --server")).to_be_visible()
         self.picture(page, "vault-agent-code")
         page.get_by_role("button", name="Done").click()
 

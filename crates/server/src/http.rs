@@ -79,6 +79,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/email/confirm", post(confirm_email))
         .route("/api/invites", post(invite))
         .route("/api/devices", get(devices))
+        .route("/api/devices/brief", post(make_brief))
         .route("/api/devices/{id}", delete(remove_device))
         .route("/api/members", get(members))
         .route("/api/agents", post(add_agent))
@@ -512,6 +513,11 @@ async fn invite(
 
 async fn devices(State(app): Shared, Auth(caller): Auth) -> Answer<Vec<Device>> {
     run(&app, move |s| s.devices(caller)).await.map(Json)
+}
+
+async fn make_brief(State(app): Shared, Auth(caller): Auth) -> Result<StatusCode> {
+    run(&app, move |s| s.make_brief(caller)).await?;
+    Ok(DONE)
 }
 
 async fn remove_device(

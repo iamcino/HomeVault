@@ -404,7 +404,45 @@
     }
   },
   "agentCodeHint": {
-    "message": "Chạy lệnh này trên máy chạy agent, rồi dán mã. Mã chỉ dùng được một lần và chỉ hiện lúc này."
+    "message": "Hoặc tự làm: chạy lệnh này trên máy của agent rồi dán mã."
+  },
+  "agentSteps": {
+    "message": "Thêm agent ở đây, gửi cho nó lời nhắn hiện ra, rồi mở một mục và cho nó dùng mục đó."
+  },
+  "agentGuide": {
+    "message": "Hướng dẫn cho agent"
+  },
+  "agentGuideLink": {
+    "message": "https://github.com/iamcino/HomeVault/blob/main/docs/agent.vi.md#trên-máy-của-chính-bạn"
+  },
+  "agentLetterHint": {
+    "message": "Agent có máy riêng, như Muse, tự cài và kết nối được. Gửi cho nó lời nhắn này. Mã bên trong chỉ dùng một lần, trong một giờ, và chỉ hiện lúc này."
+  },
+  "agentLetter": {
+    "message": "Chào bạn! Mình giữ các tài khoản trong Home Vault, trình quản lý mật khẩu chạy trên máy chủ của chính mình ở $SERVER$. Mình đã tạo ở đó một tài khoản riêng cho bạn, tên $NAME$, để bạn dùng được vài mục mình chia sẻ mà mình không phải gửi mật khẩu.\n\nBạn đọc giúp mình hướng dẫn này trước nhé: $GUIDE$\nMã nguồn công khai ở cùng chỗ. Nếu có gì khiến bạn lo, cứ nói với mình trước khi cài.\n\nNếu bạn thấy ổn, cài hv trên máy của bạn theo hướng dẫn rồi kết nối:\n$COMMAND$\nMã cài: $CODE$\n\nXong thì chạy hv find và cho mình biết bạn thấy những mục nào.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      },
+      "guide": {
+        "content": "$3"
+      },
+      "command": {
+        "content": "$4"
+      },
+      "code": {
+        "content": "$5"
+      }
+    }
+  },
+  "copyLetter": {
+    "message": "Chép lời nhắn"
+  },
+  "agentNext": {
+    "message": "Sau đó mở một mục và chọn agent được dùng thế nào. Với trang web mà agent tự đăng nhập, bật thêm phần đăng nhập trên máy của agent."
   },
   "doneButton": {
     "message": "Xong"
@@ -669,6 +707,30 @@
   },
   "appearance": {
     "message": "Giao diện"
+  },
+  "tone": {
+    "message": "Sáng hay tối"
+  },
+  "tone_light": {
+    "message": "Sáng"
+  },
+  "tone_dark": {
+    "message": "Tối"
+  },
+  "tone_system": {
+    "message": "Theo máy"
+  },
+  "language": {
+    "message": "Ngôn ngữ"
+  },
+  "remember": {
+    "message": "Ghi nhớ trình duyệt này"
+  },
+  "rememberHint": {
+    "message": "Lần sau chỉ hỏi mật khẩu chính."
+  },
+  "twoStepWeb": {
+    "message": "Mỗi lần đăng nhập cần thêm một bước sau mật khẩu chính. Đóng tab là đăng xuất."
   },
   "material_porcelain": {
     "message": "Sứ"
