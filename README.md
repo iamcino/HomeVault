@@ -338,7 +338,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ (extension cũng vậy), và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. Trên Windows, app đã cài tải sẵn bản mới từ GitHub và chỉ cài khi bạn bấm "Cập nhật". Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ (extension cũng vậy), và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. Trên Windows, app đã cài tải sẵn bản mới từ GitHub và chỉ cài khi bạn bấm "Cập nhật". Tắt trong Cài đặt > "Tài khoản". Riêng cổng cho agent ở nơi khác (`hv gateway`, hoặc trong app khi bạn thêm agent như vậy) còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

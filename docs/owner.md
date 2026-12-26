@@ -136,7 +136,7 @@ Settings > "Sync between computers" > "Connect". On the new computer, choose Goo
 3. Start that AI again.
 4. Open an item in the vault and choose how the AI may use it.
 
-Each AI has a name, an account and keys of its own, and sees only what you share. For another agent on this computer, press "Add agent" and put the value that the app gives you into the variable `HV_AGENT` of that agent only. For an AI in the cloud or on another machine, see part 7.
+Each AI has a name, an account and keys of its own, and sees only what you share. For another agent on this computer, press "Add agent" and put the value that the app gives you into the variable `HV_AGENT` of that agent only. For an AI in the cloud or on another machine, choose "Elsewhere". Part 7 has the details.
 
 ### Choose a level for each item
 
@@ -189,11 +189,22 @@ This works within 15 seconds. It cannot undo what the agent has already read. Wh
 
 ## 7. Agents elsewhere
 
-### An agent with a machine of its own, such as Muse
+### Without a server: through the app
+
+Your vault stays on this computer, and so do the keys. The agent gets in only while the app runs, through your own [Tailscale](https://tailscale.com) network. Nothing is opened to the internet.
+
+1. On the Agents page press "Add agent", type a name and choose "Elsewhere".
+2. The app looks for Tailscale. If it is not there, press "Get Tailscale", install it and log in. If Tailscale has no HTTPS yet, press "Allow HTTPS", once. The app goes on by itself.
+3. In the settings of the agent, connect it to your Tailscale, and paste the token into its store for secrets as `HOME_VAULT_TOKEN`. Then send it the message that the app wrote.
+4. Open an item and choose how the agent may use it.
+
+"Agents elsewhere" on the Agents page shows whether the way in is open, and turns it off. Press "Keep running" there, so that the agent can work while the window is closed. When the computer is off or asleep, the agent has to wait.
+
+### With a server: an agent with a machine of its own, such as Muse
 
 This needs a server that the agent can reach over HTTPS. Your computer can be off.
 
-1. In the browser, open your vault > "Agents", type a name and press "Add agent".
+1. In the browser, open your vault > "Agents", type a name and press "Add agent". In the app, also choose "Elsewhere".
 2. Press "Copy the message" and send it to the agent. It says what Home Vault is, where the [guide](agent.md#on-your-own-machine) is and how to connect. Change the words as you like. The code in it works once, within one hour.
 3. Open an item, press "Add" and let the agent use it. If it has to log in to a website by itself, also turn on logging in on the agent's machine. The item needs the link of that website.
 4. The agent asks, and you answer in the browser or on your phone. Choose a longer time to be asked less often.
@@ -208,7 +219,7 @@ Get a setup code on the vault page of the extension ("Add agent"), or with `hv a
 hv agent join --server https://vault.example.com
 ```
 
-### An agent in the cloud, through a machine of yours
+### The same as in the app, from the command line
 
 Here the keys stay with you, and the agent only gets a token. The machine that runs the gateway has to be on. This uses `hv`, because that machine often has no screen.
 

@@ -16,6 +16,7 @@ import { Side } from "side.slint";
 import { Paints, Recipe } from "words.slint";
 import { Look } from "look.slint";
 import { Agents } from "agents.slint";
+import { Letter } from "far.slint";
 import { Import, Export } from "exchange.slint";
 import { Twice } from "twice.slint";
 import { Tray } from "tray.slint";
@@ -151,10 +152,11 @@ component Form inherits Veil {
 component AddAgent inherits Veil {
     callback closed();
     property <string> name;
+    property <int> place;
     init => { field.focus-input(); }
     function add() {
         State.busy = true;
-        State.add-agent(root.name);
+        State.add-agent(root.name, root.place == 1);
         root.closed();
     }
     Sheet {
@@ -166,6 +168,19 @@ component AddAgent inherits Veil {
         Labelled {
             label: Lang.t("Tên", "Name");
             field := Field { label: Lang.t("Tên agent", "Agent name"); placeholder: "Claude"; text <=> root.name; accepted => { root.add(); } }
+        }
+        Labelled {
+            label: Lang.t("Agent chạy ở đâu", "Where it runs");
+            Choose {
+                label: Lang.t("Agent chạy ở đâu", "Where it runs");
+                key-width: 150px;
+                choices: [
+                    { key: Lang.t("Trên máy này", "Here"), name: Lang.t("Trên máy này", "On this computer") },
+                    { key: Lang.t("Nơi khác, cloud", "Elsewhere"), name: Lang.t("Nơi khác, như trên cloud", "Elsewhere, such as in the cloud") },
+                ];
+                at: root.place;
+                selected(at) => { root.place = at; }
+            }
         }
         DialogFooter {
             MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { root.closed(); } }
@@ -526,7 +541,7 @@ export component AppWindow inherits Window {
     property <length> bar: 80px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
-        && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.pairing == "" && !State.has-phone-code;
+        && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.letter-code == "" && State.pairing == "" && !State.has-phone-code;
     function go(page: int) {
         if (root.page != page) { State.error = ""; }
         if (page != 0) { root.leave(); }
@@ -813,11 +828,12 @@ export component AppWindow inherits Window {
     }
     if State.ticket != "": Once {
         title: Lang.t(State.ticket-agent + " đã sẵn sàng", State.ticket-agent + " is ready");
-        body: Lang.t("Đặt biến này cho riêng agent đó. Với agent ở máy khác, phần sau dấu = là token. Mã chỉ hiện lần này.", "Set this variable for that agent only. For an agent elsewhere, the part after = is its token. It is shown only now.");
+        body: Lang.t("Đặt biến này cho riêng agent đó. Mã chỉ hiện lần này.", "Set this variable for that agent only. It is shown only now.");
         value: "HV_AGENT=" + State.ticket;
         close: Lang.t("Xong", "Done");
         closed => { State.ticket = ""; }
     }
+    if State.letter-code != "": Letter { closed => { State.letter-code = ""; State.error = ""; } }
     if root.leaving.id != "": Dialog {
         heading: root.leaving-app != "" ? Lang.t("Ngắt kết nối " + root.leaving-title + "?", "Disconnect " + root.leaving-title + "?")
             : Lang.t("Xóa agent " + root.leaving.name + "?", "Remove agent " + root.leaving.name + "?");

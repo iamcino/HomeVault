@@ -23,6 +23,7 @@ use vault_agents::{
     approve, broker,
     connect::Folders,
     home::Home,
+    tailnet::Tailscale,
     wire::{self, Answer, Ask, What},
     Result,
 };
@@ -78,6 +79,8 @@ struct Fake {
     /// Who knows about stolen passwords.
     leaks: RefCell<String>,
     starts: Cell<bool>,
+    /// Stands for the program of that name.
+    tailscale: RefCell<Option<PathBuf>>,
     person: Cell<u8>,
     /// Who knows about newer versions.
     releases: RefCell<String>,
@@ -148,6 +151,12 @@ impl Computer for Copied {
     fn service(&self, provider: Provider) -> Option<Service> {
         let service = self.0.cloud.borrow().clone();
         service.filter(|service| service.provider == provider)
+    }
+    fn tailscale(&self) -> Option<Tailscale> {
+        self.0.tailscale.borrow().as_deref().map(Tailscale::at)
+    }
+    fn gate(&self) -> SocketAddr {
+        ([127, 0, 0, 1], 0).into()
     }
     fn releases(&self) -> String {
         self.0.releases.borrow().clone()
@@ -705,6 +714,88 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
 
 /// The agent runs on a server somewhere, and its owner sits here. Later the
 /// owner takes a phone along.
+/// Without a server the app itself lets them in, through Tailscale.
+#[test]
+#[cfg(unix)]
+fn an_agent_in_the_cloud_reaches_a_vault_on_this_computer() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut app = App::new();
+    app.click("Use this computer");
+    app.write("Master password", PASSWORD);
+    app.write("Master password again", PASSWORD);
+    app.click("Create vault");
+    app.click("I wrote it down");
+    app.add("GitHub", "cino", "s3cret-of-github", "");
+    app.click("Agent");
+    app.click("Add agent");
+    app.write("Agent name", "Muse");
+    app.click("Elsewhere, such as in the cloud");
+    app.shot("add-elsewhere");
+    app.click("Add");
+    let state = |app: &App| app.state().get_gate();
+    assert!(state(&app) == GateState::Missing);
+    app.shot("letter-missing");
+    app.click("Get Tailscale");
+    assert_eq!(
+        *app.computer.page.borrow(),
+        "https://tailscale.com/download"
+    );
+
+    // The person installs it, and allows HTTPS there.
+    let (tailscale, page) = (
+        app.folder.join("tailscale"),
+        "https://login.tailscale.com/f/1",
+    );
+    let write = |serve: &str| {
+        let status = r#"{"BackendState":"Running","Self":{"DNSName":"pc.cat.ts.net."}}"#;
+        let script = format!(
+            "#!/bin/sh\ncase \"$1 $2\" in\n'status --json') echo '{status}';;\n\
+             'serve status') echo '{{}}';;\n*) {serve};;\nesac\n"
+        );
+        let new = tailscale.with_extension("new");
+        std::fs::write(&new, script).unwrap();
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::rename(new, &tailscale).unwrap();
+    };
+    write(&format!("echo {page}; sleep 60"));
+    app.computer.tailscale.replace(Some(tailscale.clone()));
+    app.until("the page", |app| state(app) == GateState::Allow);
+    app.click("Allow HTTPS");
+    assert_eq!(*app.computer.page.borrow(), page);
+    write("true");
+    app.until("the address", |app| state(app) == GateState::Open);
+    assert_eq!(app.state().get_gate_address(), "https://pc.cat.ts.net");
+    app.shot("letter-here");
+    app.click("Copy the message");
+    let words = app.computer.copied.borrow().clone();
+    let token = app.state().get_letter_code().to_string();
+    assert!(words.contains("https://pc.cat.ts.net") && !words.contains(&token));
+    app.click("Copy the token");
+    assert_eq!(*app.computer.copied.borrow(), token);
+    app.click("Done");
+    assert_eq!(app.state().get_letter_code(), "");
+    app.shot("agents-elsewhere");
+
+    // The agent gets in with its token, and nobody else does.
+    let at = app.desk.gate_at().unwrap();
+    let find = |token: &str| {
+        let request = vault_client::connections().post(format!("http://{at}/tool/find"));
+        let request = request.header("authorization", format!("Bearer {token}"));
+        let mut answer = request.send("{}").ok()?;
+        let said = answer.body_mut().read_to_string().unwrap();
+        Some((answer.status().as_u16(), said))
+    };
+    let (status, said) = find(&token).unwrap();
+    assert!(status == 200 && said.contains("items"), "{said}");
+    assert_eq!(find(&Code::generate().unwrap().to_text()).unwrap().0, 401);
+
+    app.click("Turn off");
+    assert!(state(&app) == GateState::Closed);
+    app.until("the end", |_| find(&token).is_none());
+    app.click("Turn on");
+    app.until("the address", |app| state(app) == GateState::Open);
+}
+
 #[test]
 fn a_person_answers_agents_elsewhere_and_pairs_a_phone() {
     let mut app = App::new();
@@ -778,6 +869,21 @@ fn a_person_answers_agents_elsewhere_and_pairs_a_phone() {
     app.shot("phones");
     app.click("Remove Pixel");
     assert_eq!(app.state().get_phones().row_count(), 0);
+
+    // An agent with a machine of its own needs no gateway.
+    app.click("Agent");
+    app.click("Add agent");
+    app.write("Agent name", "Muse");
+    app.click("Elsewhere, such as in the cloud");
+    app.click("Add");
+    app.shot("letter-server");
+    app.click("Copy the message");
+    let words = app.computer.copied.borrow().clone();
+    let code = words.split("Setup code: ").nth(1).unwrap();
+    let code = Code::parse(code.lines().next().unwrap()).unwrap();
+    let (name, _) = approve::set_up_agent(&home, &app.server, &code).unwrap();
+    assert_eq!(name, "Muse");
+    assert!(app.state().get_gate() == GateState::Unused);
 }
 
 #[test]
@@ -2077,7 +2183,10 @@ fn the_same_login_twice_becomes_one() {
     app.shot("twice-town");
 
     // An agent that may use one copy may use what becomes of it.
-    app.desk.handle(Cmd::AddAgent("claude".into()));
+    app.desk.handle(Cmd::AddAgent {
+        name: "claude".into(),
+        elsewhere: false,
+    });
     let find = |app: &App, name: &str| {
         let items: Vec<_> = app.state().get_items().iter().collect();
         let found = items.into_iter().find(|one| one.name == name);
