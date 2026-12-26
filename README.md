@@ -64,6 +64,8 @@ Máy chủ chạy bằng user 65532, không dùng root. Nếu bạn mount một 
 sudo chown -R 65532:65532 /srv/home-vault
 ```
 
+Trên NAS, giữ nguyên chủ thư mục thì tiện hơn. Xem số bằng `stat -c %u:%g THƯ_MỤC`, rồi thêm vào compose, ví dụ `user: "1026:100"`.
+
 Từ mã nguồn:
 
 ```sh

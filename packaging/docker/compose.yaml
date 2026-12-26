@@ -14,6 +14,8 @@ services:
       HOME_VAULT_BEHIND_PROXY: "1"
     # For a folder of the host, write "/srv/home-vault:/data" and give it to the
     # user of the server first: sudo chown -R 65532:65532 /srv/home-vault
+    # Or let the server run as the owner of the folder, as on a NAS, with one
+    # more line here: user: "1026:100". stat -c %u:%g /srv/home-vault tells it.
     volumes: ["data:/data"]
 volumes:
   data:
