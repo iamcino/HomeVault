@@ -309,7 +309,12 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         },
         browser,
     });
-    on!(on_add_agent, |name| Cmd::AddAgent(name.into()));
+    on!(on_add_agent, |name, elsewhere| Cmd::AddAgent {
+        name: name.into(),
+        elsewhere,
+    });
+    on!(on_set_gate, |on| Cmd::SetGate(on));
+    on!(on_gate_page, || Cmd::GatePage);
     on!(on_remove_agent, |id| Cmd::RemoveAgent(id.into()));
     on!(on_connect_app, |id| Cmd::Connect(id.into()));
     on!(on_disconnect_app, |id| Cmd::Disconnect(id.into()));
@@ -398,6 +403,15 @@ pub fn update(ui: &AppWindow, updates: Vec<Update>) {
             Update::Ticket { agent, ticket } => {
                 state.set_ticket_agent(agent.into());
                 state.set_ticket(ticket.into());
+            }
+            Update::Letter {
+                agent,
+                server,
+                code,
+            } => {
+                state.set_letter_agent(agent.into());
+                state.set_letter_server(server.into());
+                state.set_letter_code(code.into());
             }
             Update::Pairing(code) => state.set_pairing(code.into()),
             Update::Totp { secret, qr } => {
@@ -575,6 +589,19 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_can_hide(view.hides.is_some());
     state.set_hides(view.hides.unwrap_or_default());
     state.set_lock_after(view.lock_after as i32);
+    state.set_gate(match view.gate.state {
+        desk::GateState::Unused => GateState::Unused,
+        desk::GateState::Closed => GateState::Closed,
+        desk::GateState::Looking => GateState::Looking,
+        desk::GateState::Missing => GateState::Missing,
+        desk::GateState::Off => GateState::Off,
+        desk::GateState::Allow => GateState::Allow,
+        desk::GateState::Open => GateState::Open,
+        desk::GateState::Busy => GateState::Busy,
+        desk::GateState::Failed => GateState::Failed,
+    });
+    state.set_gate_address(view.gate.address.into());
+    state.set_gate_why(view.gate.why.into());
     state.set_newer(NewerRow {
         on: view.newer.on,
         version: view.newer.version.into(),

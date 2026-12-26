@@ -5,7 +5,7 @@
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
-    net::SocketAddr,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Arc,
     time::Duration,
 };
@@ -88,7 +88,49 @@ struct Gateway {
     instructions: String,
 }
 
+/// Where Home Vault's own app and `hv` listen, unless told otherwise.
+pub const LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8771);
+
 pub fn run(home: Home, options: Options) -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (listener, router) = runtime.block_on(listen(home, options))?;
+    println!("Listening on http://{}/mcp", listener.local_addr()?);
+    runtime.block_on(async {
+        tokio::select! {
+            result = axum::serve(listener, router) => result?,
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        Ok(())
+    })
+}
+
+/// A gateway inside another program. It stops when this is dropped.
+pub struct Running {
+    pub at: SocketAddr,
+    runtime: Option<tokio::runtime::Runtime>,
+}
+
+pub fn start(home: Home, options: Options) -> Result<Running> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let (listener, router) = runtime.block_on(listen(home, options))?;
+    let at = listener.local_addr()?;
+    runtime.spawn(async move { axum::serve(listener, router).await });
+    Ok(Running {
+        at,
+        runtime: Some(runtime),
+    })
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // An agent may wait for its owner. Nobody else waits for that.
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+async fn listen(home: Home, options: Options) -> Result<(tokio::net::TcpListener, Router)> {
     if !options.listen.ip().is_loopback() {
         return Err(
             "the gateway only listens on this machine, such as 127.0.0.1:8771. \
@@ -108,15 +150,8 @@ pub fn run(home: Home, options: Options) -> Result<()> {
         .route("/hv.py", get(script))
         .layer(DefaultBodyLimit::max(MAX_REQUEST))
         .with_state(gateway);
-    tokio::runtime::Runtime::new()?.block_on(async {
-        let listener = tokio::net::TcpListener::bind(options.listen).await?;
-        println!("Listening on http://{}/mcp", listener.local_addr()?);
-        tokio::select! {
-            result = axum::serve(listener, router) => result?,
-            _ = tokio::signal::ctrl_c() => {}
-        }
-        Ok(())
-    })
+    let listener = tokio::net::TcpListener::bind(options.listen).await?;
+    Ok((listener, router))
 }
 
 /// The same for one agent on this machine, over standard input and output:

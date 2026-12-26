@@ -3,6 +3,7 @@
 
 mod cloud;
 mod exchange;
+mod gate;
 mod hello;
 mod leaks;
 mod logos;
@@ -16,6 +17,7 @@ mod twice;
 
 use std::{
     collections::HashMap,
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -26,9 +28,10 @@ use uuid::Uuid;
 use vault_agents::{
     approve::{self, Reply},
     connect::{self, App, Folders},
-    device_name, here,
+    device_name, gateway, here,
     home::{shown, Home},
     now,
+    tailnet::Tailscale,
     text::plain,
 };
 use vault_api::{Change, Device, GivenShare, MailSettings, Proof, SecondSettings, Use};
@@ -56,6 +59,7 @@ use second::Second;
 
 pub use cloud::CloudRow;
 pub use exchange::{ComingView, Step};
+pub use gate::{GateState, GateView};
 pub use leaks::LeaksView;
 pub use logos::{read as read_logo, LogosView, Png};
 pub use newer::NewerView;
@@ -285,7 +289,15 @@ pub enum Cmd {
         how: Sharing,
         browser: bool,
     },
-    AddAgent(String),
+    AddAgent {
+        name: String,
+        /// Not on this computer.
+        elsewhere: bool,
+    },
+    /// Lets agents elsewhere reach this vault.
+    SetGate(bool),
+    /// Opens what the person has to do for that.
+    GatePage,
     RemoveAgent(String),
     /// Takes everything back that an agent may use.
     TakeAllBack(String),
@@ -347,6 +359,13 @@ pub enum Update {
     Ticket {
         agent: String,
         ticket: String,
+    },
+    /// The same for an agent elsewhere. It has a setup code for the server, or
+    /// without one its ticket.
+    Letter {
+        agent: String,
+        server: String,
+        code: String,
     },
     /// The code for a new browser. Empty when it was used.
     Pairing(String),
@@ -447,6 +466,7 @@ pub struct View {
     pub agents: Vec<AgentRow>,
     pub waiting: Vec<WaitingRow>,
     pub plans: Vec<PlanRow>,
+    pub gate: GateView,
     pub browsers: Vec<BrowserRow>,
     pub can_hello: bool,
     /// Windows Hello would work after a PIN is made.
@@ -627,6 +647,8 @@ struct Settings {
     cabinet: Option<bool>,
     /// The vault stays open, whatever `lock_after` says.
     stay: bool,
+    /// Agents elsewhere may reach this vault. None until one needs it.
+    gate: Option<bool>,
     /// How passwords are made.
     making: Options,
 }
@@ -642,6 +664,7 @@ impl Default for Settings {
             hide_screen: false,
             cabinet: None,
             stay: false,
+            gate: None,
             making: Options::default(),
         }
     }
@@ -723,6 +746,13 @@ pub trait Computer {
     fn update(&mut self, _setup: &Path) -> Result<()> {
         Err("this app was not installed".into())
     }
+    fn tailscale(&self) -> Option<Tailscale> {
+        Tailscale::find()
+    }
+    /// Where the gateway for agents elsewhere listens.
+    fn gate(&self) -> SocketAddr {
+        gateway::LISTEN
+    }
     /// Who knows about stolen passwords.
     fn leaks(&self) -> String {
         vault_client::leaks::SERVICE.into()
@@ -744,6 +774,7 @@ pub trait Computer {
 
 pub struct Desk {
     newer: newer::Newer,
+    gate: gate::Gate,
     home: Home,
     computer: Box<dyn Computer>,
     settings: Settings,
@@ -800,6 +831,7 @@ impl Desk {
         let settings = settings.map(|file| serde_json::from_slice(&file).unwrap_or_default());
         Self {
             newer: newer::Newer::load(&home),
+            gate: gate::Gate::default(),
             session: home.session().ok(),
             home,
             can_hello: computer.can_hello(),
@@ -854,7 +886,10 @@ impl Desk {
 
     fn run(&mut self, cmd: Cmd) -> Result<Vec<Update>> {
         match cmd {
-            Cmd::Start => drop(self.open_by_itself()),
+            Cmd::Start => {
+                self.open_gate();
+                self.open_by_itself();
+            }
             Cmd::Touch | Cmd::Tick | Cmd::Browser(_) => {}
             Cmd::Login {
                 server,
@@ -1092,6 +1127,7 @@ impl Desk {
                 // The next person is asked again.
                 self.settings.check_leaks = false;
                 self.settings.stay = false;
+                self.forget_gate();
                 self.forget_open()?;
                 self.settings.fetch_logos = false;
                 self.save_settings()?;
@@ -1408,7 +1444,7 @@ impl Desk {
                 let home = self.home.clone();
                 self.opened()?.share(&home, &agent, how, browser)?;
             }
-            Cmd::AddAgent(name) => {
+            Cmd::AddAgent { name, elsewhere } => {
                 let name = name.trim();
                 if name.is_empty() {
                     return Err("give the agent a name".into());
@@ -1418,13 +1454,31 @@ impl Desk {
                 let open = self.opened()?;
                 let code = open.vault.add_agent(name)?;
                 let server = server.ok_or("this device is not logged in")?;
+                if elsewhere && !here::is_here(&server) {
+                    open.fetch()?;
+                    return Ok(vec![Update::Letter {
+                        agent: called(name),
+                        server,
+                        code: code.to_text().to_string(),
+                    }]);
+                }
                 let (agent, ticket) = approve::set_up_agent(&home, &server, &code)?;
                 open.fetch()?;
+                if elsewhere {
+                    self.set_gate(true)?;
+                    return Ok(vec![Update::Letter {
+                        agent: called(&agent),
+                        server: String::new(),
+                        code: ticket.to_string(),
+                    }]);
+                }
                 return Ok(vec![Update::Ticket {
                     agent: called(&agent),
                     ticket: ticket.to_string(),
                 }]);
             }
+            Cmd::SetGate(on) => self.set_gate(on)?,
+            Cmd::GatePage => self.gate_page()?,
             Cmd::TakeBack { agent, item } => {
                 let (home, item) = (self.home.clone(), item.parse()?);
                 self.opened()?.take_back(&home, &agent, Some(item))?;
@@ -1704,7 +1758,7 @@ impl Desk {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
         }
-        let news = self.tick_leaks() | self.tick_logos() | self.tick_newer();
+        let news = self.tick_leaks() | self.tick_logos() | self.tick_newer() | self.tick_gate();
         let Some(open) = &mut self.open else {
             return match news {
                 true => vec![self.view()],
@@ -1793,6 +1847,7 @@ impl Desk {
             view.phones = open.phones.rows();
             open.show(&self.home, &self.apps, &mut view);
             view.newer = self.newer_view();
+            view.gate = self.gate_view();
             view.leaks = open.leaks_view(self.settings.check_leaks);
             view.logos = open.logos_view(self.settings.fetch_logos);
             view.coming = open.coming_view();

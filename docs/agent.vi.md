@@ -127,7 +127,7 @@ Script tự gõ tên, mật khẩu và mã 2FA. Khi có `logged_in`, làm tiếp
 
 ## Từ cloud
 
-Owner chạy một cổng trên máy của họ. Bạn tới cổng qua mạng bằng token của riêng bạn.
+Owner chạy một cổng trên máy của họ, thường là ngay trong app Home Vault. Cổng chỉ trả lời khi máy đó đang bật. Bạn tới cổng qua mạng bằng token của riêng bạn.
 
 ```sh
 python hv.py find github

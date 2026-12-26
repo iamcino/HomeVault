@@ -2,10 +2,11 @@ import {
     Theme, Lang, Page, PageHeader, Row, TextField,
     Material, MaterialSurface, MaterialButton, MaterialSheet, NoticeStrip, NoticeKind,
 } from "@cino-ui";
-import { Town, HouseRow, State, WaitingRow, AgentRow } from "state.slint";
+import { Town, HouseRow, State, WaitingRow, AgentRow, GateState } from "state.slint";
 import { SecretField, Labelled, Card, Rule, Empty } from "parts.slint";
 import { Glyphs } from "glyphs.slint";
 import { Glyph, Pick } from "touch.slint";
+import { WayIn } from "far.slint";
 import { Lantern } from "town.slint";
 import { Paints, LogoTile } from "words.slint";
 
@@ -257,6 +258,17 @@ export component Agents {
                             clicked => { State.busy = true; State.error = ""; State.connect-app(app.id); }
                         }
                     }
+                }
+            }
+            if State.gate != GateState.unused: Card {
+                title: Lang.t("Agent ở nơi khác", "Agents elsewhere");
+                Row {
+                    title: WayIn.open ? Lang.t("Đang mở qua Tailscale của bạn", "Open through your Tailscale") : Lang.t("Cổng cho agent trên cloud", "The way in for agents in the cloud");
+                    subtitle: WayIn.about + (WayIn.open && !State.tray ? Lang.t(". Đóng cửa sổ là agent mất kết nối.", ". Closing the window cuts them off.") : "");
+                    if WayIn.has-page: MaterialButton { text: WayIn.page; clicked => { State.gate-page(); } }
+                    if WayIn.open && !State.tray: MaterialButton { text: Lang.t("Chạy ngầm", "Keep running"); clicked => { State.set-tray(true); } }
+                    if State.gate == GateState.closed: MaterialButton { text: Lang.t("Bật", "Turn on"); clicked => { State.set-gate(true); } }
+                    if State.gate != GateState.closed: MaterialButton { text: Lang.t("Tắt", "Turn off"); clicked => { State.set-gate(false); } }
                 }
             }
             if State.agents.length > 0: Card {

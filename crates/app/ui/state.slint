@@ -55,6 +55,7 @@ export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed:
 // The logos of the websites, and how many have one.
 export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 // A later version of this app. Empty when there is none.
+export enum GateState { unused, closed, looking, missing, off, allow, open, busy, failed }
 export struct NewerRow { on: bool, version: string, ready: bool, current: string }
 export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
 // The houses and trees on one slope of a hill.
@@ -231,6 +232,10 @@ export global State {
     in property <[AgentRow]> agents;
     in property <[WaitingRow]> waiting;
     in property <[PlanRow]> plans;
+    // How agents elsewhere reach this vault.
+    in property <GateState> gate;
+    in property <string> gate-address;
+    in property <string> gate-why;
     in property <[BrowserRow]> browsers;
 
     in property <bool> can-hello;
@@ -257,6 +262,10 @@ export global State {
     in-out property <string> recovery;
     in-out property <string> ticket;
     in-out property <string> ticket-agent;
+    // What an agent elsewhere needs. Without a server it is its token.
+    in-out property <string> letter-agent;
+    in-out property <string> letter-server;
+    in-out property <string> letter-code;
     // The code for a new browser, until that browser used it.
     in-out property <string> pairing;
     in-out property <bool> form-open;
@@ -360,7 +369,9 @@ export global State {
     callback save(draft: Draft);
     callback delete();
     callback share(agent: string, how: Sharing, browser: bool);
-    callback add-agent(name: string);
+    callback add-agent(name: string, elsewhere: bool);
+    callback set-gate(on: bool);
+    callback gate-page();
     callback remove-agent(id: string);
     callback connect-app(id: string);
     callback disconnect-app(id: string);

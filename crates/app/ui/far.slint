@@ -1,0 +1,84 @@
+// Agents that run elsewhere: how they reach this vault, and what to tell them.
+
+import { Theme, Lang, MaterialButton, MaterialSurface, MaterialPart, Material, DialogHeader, DialogFooter, NoticeStrip, NoticeKind } from "@cino-ui";
+import { State, GateState } from "state.slint";
+import { Veil, Sheet, OnlySeen } from "parts.slint";
+
+export global WayIn {
+    out property <bool> open: State.gate == GateState.open;
+    out property <bool> has-page: State.gate == GateState.missing || State.gate == GateState.allow;
+    out property <string> page: State.gate == GateState.missing ? Lang.t("Tải Tailscale", "Get Tailscale") : Lang.t("Bật HTTPS", "Allow HTTPS");
+    out property <string> about: State.gate == GateState.open ? State.gate-address
+        : State.gate == GateState.closed ? Lang.t("Đang tắt. Agent ở nơi khác không vào được.", "Off. Agents elsewhere cannot get in.")
+        : State.gate == GateState.missing ? Lang.t("Cần Tailscale, mạng riêng miễn phí giữa các máy của bạn. Cài xong và đăng nhập, app tự nối tiếp.", "Needs Tailscale, a free private network between your computers. Install it and log in, and the app goes on by itself.")
+        : State.gate == GateState.off ? Lang.t("Mở Tailscale trên máy này và đăng nhập. App tự nối tiếp.", "Open Tailscale on this computer and log in. The app goes on by itself.")
+        : State.gate == GateState.allow ? Lang.t("Tailscale cần bạn bật HTTPS cho mạng của mình, một lần.", "Tailscale needs you to allow HTTPS for your network, once.")
+        : State.gate == GateState.busy ? Lang.t("Một chương trình khác đang dùng cổng 8771. Tắt nó đi, app tự thử lại.", "Another program uses port 8771. Close it, and the app tries again.")
+        : State.gate == GateState.failed ? Lang.t("Tailscale chưa nối được: ", "Tailscale did not connect: ") + State.gate-why
+        : Lang.t("Đang nối với Tailscale", "Connecting to Tailscale");
+}
+
+component Step {
+    in property <string> number;
+    in property <string> text;
+    HorizontalLayout {
+        spacing: Theme.sp-2;
+        Text { width: 16px; text: root.number; font-size: Theme.fs-body; font-weight: 600; color: Material.words; }
+        Text { horizontal-stretch: 1; text: root.text; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink; }
+    }
+}
+
+// Shown once, right after the agent was added.
+export component Letter inherits Veil {
+    callback closed();
+    property <bool> has-server: State.letter-server != "";
+    property <bool> ready: root.has-server || WayIn.open;
+    property <string> guide: "https://github.com/iamcino/HomeVault/blob/main/docs/";
+    property <string> words: root.has-server ? Lang.t(
+        "Chào bạn! Mình giữ các tài khoản trong Home Vault, trình quản lý mật khẩu chạy trên máy chủ của chính mình ở " + State.letter-server + ". Mình đã tạo ở đó một tài khoản riêng cho bạn, tên " + State.letter-agent + ", để bạn dùng được vài mục mình chia sẻ mà mình không phải gửi mật khẩu.\n\nBạn đọc giúp mình hướng dẫn này trước nhé: " + root.guide + "agent.vi.md#trên-máy-của-chính-bạn\nMã nguồn công khai ở cùng chỗ. Nếu có gì khiến bạn lo, cứ nói với mình trước khi cài.\n\nNếu bạn thấy ổn, cài hv trên máy của bạn theo hướng dẫn rồi kết nối:\nhv agent join --server " + State.letter-server + "\nMã cài: " + State.letter-code + "\n\nXong thì chạy hv find và cho mình biết bạn thấy những mục nào.",
+        "Hi! I keep my logins in Home Vault, a password manager on my own server at " + State.letter-server + ". I made an account there for you, named " + State.letter-agent + ", so that you can use the few items I share without me sending you passwords.\n\nPlease read this guide first: " + root.guide + "agent.md#on-your-own-machine\nThe source is public in the same place. If something in it worries you, tell me before you install anything.\n\nIf it is fine with you, install hv on your machine as the guide says and connect it:\nhv agent join --server " + State.letter-server + "\nSetup code: " + State.letter-code + "\n\nThen run hv find and tell me which items you see.")
+        : Lang.t(
+        "Chào bạn! Mình giữ các tài khoản trong Home Vault, trình quản lý mật khẩu trên máy tính của mình. Mình đã tạo một tài khoản riêng cho bạn, tên " + State.letter-agent + ", để bạn dùng được vài mục mình chia sẻ mà mình không phải gửi mật khẩu.\n\nBạn đọc giúp mình hướng dẫn này trước nhé: " + root.guide + "agent.vi.md#từ-cloud\nMã nguồn công khai ở cùng chỗ. Nếu có gì khiến bạn lo, cứ nói với mình trước khi cài.\n\nĐịa chỉ HOME_VAULT_GATEWAY là " + State.gate-address + ", trong mạng Tailscale của mình. HOME_VAULT_TOKEN là token của riêng bạn, mình để trong chỗ giữ bí mật của bạn chứ không gửi ở đây.\n\nNếu bạn thấy ổn, thử tìm và cho mình biết bạn thấy những mục nào.",
+        "Hi! I keep my logins in Home Vault, a password manager on my own computer. I made an account for you, named " + State.letter-agent + ", so that you can use the few items I share without me sending you passwords.\n\nPlease read this guide first: " + root.guide + "agent.md#from-the-cloud\nThe source is public in the same place. If something in it worries you, tell me before you install anything.\n\nHOME_VAULT_GATEWAY is " + State.gate-address + ", inside my Tailscale network. HOME_VAULT_TOKEN is your own token. I put it into your store for secrets and do not send it here.\n\nIf it is fine with you, try to find something and tell me which items you see.");
+    Sheet {
+        content-width: min(560px, root.width - 32px);
+        DialogHeader {
+            title: root.ready ? Lang.t(State.letter-agent + " đã sẵn sàng", State.letter-agent + " is ready") : Lang.t("Còn một bước cho " + State.letter-agent, "One more step for " + State.letter-agent);
+            subtitle: root.has-server ? Lang.t("Gửi lời nhắn này cho agent. Mã bên trong chỉ dùng một lần, trong một giờ, và chỉ hiện lúc này.", "Send this message to the agent. The code in it works once, within one hour, and is shown only now.")
+                : Lang.t("Khóa ở lại trên máy này. Agent vào được khi app đang chạy, qua mạng Tailscale của riêng bạn.", "The keys stay on this computer. The agent gets in while the app runs, through your own Tailscale network.");
+        }
+        if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+        if !root.ready: VerticalLayout {
+            spacing: Theme.sp-3;
+            Text { text: WayIn.about; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink; }
+            if WayIn.has-page: HorizontalLayout {
+                alignment: start;
+                MaterialButton { text: WayIn.page; primary: true; clicked => { State.gate-page(); } }
+            }
+        }
+        if root.ready && !root.has-server: VerticalLayout {
+            spacing: Theme.sp-2;
+            Step { number: "1"; text: Lang.t("Trong cài đặt của agent, nối nó với Tailscale của bạn. Muse có sẵn connector.", "In the settings of the agent, connect it to your Tailscale. Muse has a connector for it."); }
+            Step { number: "2"; text: Lang.t("Dán token vào chỗ giữ bí mật của agent, với tên HOME_VAULT_TOKEN. Token chỉ hiện lúc này, đừng gửi vào trò chuyện.", "Paste the token into the agent's store for secrets, as HOME_VAULT_TOKEN. It is there only now. Do not send it in the chat."); }
+            Step { number: "3"; text: Lang.t("Gửi lời nhắn này cho agent.", "Send this message to the agent."); }
+        }
+        if root.ready: MaterialSurface {
+            height: words.preferred-height + 2 * Theme.sp-3;
+            words := OnlySeen {
+                x: Theme.sp-4;
+                y: Theme.sp-3;
+                width: parent.width - 2 * Theme.sp-4;
+                text: root.words;
+                wrap: word-wrap;
+                font-size: Theme.fs-sub;
+                color: Material.ink;
+                label: Lang.t("Lời nhắn cho agent", "The message to the agent");
+            }
+        }
+        DialogFooter {
+            if !root.has-server: MaterialButton { text: Lang.t("Chép token", "Copy the token"); clicked => { State.copy-text(State.letter-code); } }
+            if root.ready: MaterialButton { text: Lang.t("Chép lời nhắn", "Copy the message"); primary: true; clicked => { State.copy-text(root.words); } }
+            MaterialButton { text: Lang.t("Xong", "Done"); clicked => { root.closed(); } }
+        }
+    }
+}

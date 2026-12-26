@@ -8,6 +8,8 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   /** Room around each picture for its shadow. */
   const MARGIN = 18;
   const NEAR = 2.4;
+  /** One piece of the air of a season. */
+  const AIR = [640, 420];
 
   // --- the painter ----------------------------------------------------------------
 
@@ -31,17 +33,19 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   }
 
   /** Puts a picture on a canvas, unless it is there already. What was there
-      stays until the new one is ready. */
+      stays until the new one is ready. `across` and `down` repeat it. */
   async function show(canvas, method, large, ...args) {
+    const { across = 1, down = 1 } = canvas.repeats ?? {};
     const all = [method, KINDS.indexOf(look.chosen()), look.isDark(), large, ...args];
-    const key = all.join();
+    const key = [...all, across, down].join();
     if (canvas.dataset.key === key) return;
     canvas.dataset.key = key;
     const picture = await paint(...all).catch(() => null);
     if (picture && canvas.dataset.key === key) {
-      canvas.width = picture.width;
-      canvas.height = picture.height;
-      canvas.getContext("2d").drawImage(picture, 0, 0);
+      canvas.width = picture.width * across;
+      canvas.height = picture.height * down;
+      const pen = canvas.getContext("2d");
+      for (let at = 0; at < across * down; at++) pen.drawImage(picture, (at % across) * picture.width, Math.floor(at / across) * picture.height);
     }
     picture?.close();
   }
@@ -55,7 +59,18 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   threads.setAttribute("aria-hidden", "true");
   threads.append(document.createElementNS("http://www.w3.org/2000/svg", "path"));
   const signs = make("div", { className: "signs", ariaHidden: "true" });
-  const town = make("section", { className: "town", role: "group", label: text("town") }, world);
+  /** The sky of a season, behind the town. */
+  const [air, flight] = [make("canvas"), make("canvas")];
+  const sky = make("div", { className: "sky", ariaHidden: "true", hidden: true }, air, flight);
+  const svg = (tag, attributes, ...inside) => {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    element.append(...inside);
+    return element;
+  };
+  /** A string of lights, or of lanterns at Tết. */
+  const string = svg("svg", { class: "string", "aria-hidden": "true" });
+  const town = make("section", { className: "town", role: "group", label: text("town") }, sky, world, string);
   town.removeAttribute("title");
   world.append(lights, threads, signs);
 
@@ -181,7 +196,11 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   function place() {
     if (!plan || !town.clientWidth) return;
     const [width, height] = [town.clientWidth, town.clientHeight];
-    const whole = clamp(Math.min(width / plan.width, (height - 24) / (plan.height - 30)), width < 700 ? 0.55 : 0.5, 1.7);
+    const drawn = !matchMedia("(forced-colors: active)").matches;
+    // Christmas or Tết. Its lights hang over the town.
+    const season = drawn && ["wool", "lacquer"].includes(look.chosen());
+    const head = season ? 44 : 0;
+    const whole = clamp(Math.min(width / plan.width, (height - 24 - head) / (plan.height - 10)), width < 700 ? 0.55 : 0.5, 1.7);
     const { view } = plan;
     const near = view ? clamp(Math.min((width * 0.94) / view[2], (height - 60) / view[3]), whole, NEAR) : whole;
     const all = plan.width * near;
@@ -205,7 +224,6 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
     world.style.setProperty("--whole", whole);
     const sharp = (large) => clamp(Math.ceil(near * large * devicePixelRatio * 2) / 2, 1, 3);
 
-    const drawn = !matchMedia("(forced-colors: active)").matches;
     lights.hidden = !drawn;
     const used = new Set();
     const piece = (key, layer, box, method, large, ...args) => {
@@ -230,8 +248,7 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
       });
       // It would stand behind what is told of the house.
       if (!state.chosen) piece("disc", 0, [plan.width * 0.74 - 18, -6, 108, 108], "disc", sharp(1));
-      // Christmas or Tết.
-      const feast = ["wool", "lacquer"].includes(look.chosen()) && state.items.length > 0;
+      const feast = season && state.items.length > 0;
       if (feast) piece("decor", 1, [plan.square - 83, plan.rows[0] - 208, 166, 226], "decor", sharp(1), 1);
       plan.trees.forEach(({ kind, x, y, size, row, roomy }, number) => {
         if (feast && row < 2 && Math.abs(x - plan.square) < 62) return;
@@ -242,6 +259,11 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
         piece(`gift ${number}`, row * 3 - 2, [x + 26 - MARGIN * big, y + 4 - (h - MARGIN) * big, w * big, h * big], "decor", sharp(1), man ? 2 : 3);
       });
     }
+    sky.hidden = !season;
+    string.toggleAttribute("hidden", !season);
+    // Beside the streets it begins where they end.
+    if (season) hang(width - string.getBoundingClientRect().left + town.getBoundingClientRect().left);
+    if (season) dress(width, height, left + (plan.square - 50) * near, top, near, view);
     for (const [key, canvas] of land) {
       if (used.has(key)) continue;
       canvas.remove();
@@ -263,6 +285,63 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
       const now = Date.now() / 1000;
       show(canvas, "house", item.away ? 1 : sharp(large), spot.style, seed(item.id), spot.grown, item.last + LATELY > now, item.weak || !!item.leaked);
     }
+  }
+
+  /** Hangs up the lights of the season, in bows of about 210 px. */
+  function hang(width) {
+    const key = `${look.chosen()} ${width}`;
+    if (string.dataset.key === key) return;
+    string.dataset.key = key;
+    const tet = look.chosen() === "lacquer";
+    const each = tet ? 3 : 6;
+    const bows = Math.max(1, Math.round(width / 210));
+    const bow = width / bows;
+    const line = Array.from({ length: bows }, (_, at) => `M${at * bow} 2q${bow / 2} 40 ${bow} 0`).join("");
+    const lamps = Array.from({ length: bows * each }, (_, at) => {
+      const part = ((at % each) + 0.5) / each;
+      const place = { class: `lamp tone${at % 3}`, transform: `translate(${(Math.floor(at / each) + part) * bow} ${1 + 80 * part * (1 - part)})` };
+      return tet
+        ? svg("g", place,
+            svg("ellipse", { class: "shine", cy: 9.5, rx: 16, ry: 14 }),
+            svg("path", { class: "gold", d: "M-4 0h8v2.5h-8zM-4 16.5h8v2.5h-8zM-3 19h1v6h-1zM-.5 19h1v6h-1zM2 19h1v6h-1z" }),
+            svg("rect", { class: "globe", x: -10, y: 2, width: 20, height: 15, rx: 7.5 }),
+            svg("rect", { class: "rib", x: -4.5, y: 2.5, width: 9, height: 14, rx: 4.5 }))
+        : svg("g", place,
+            svg("ellipse", { class: "shine", cy: 6, rx: 11, ry: 12 }),
+            svg("rect", { class: "cap", x: -1.5, y: -3, width: 3, height: 4 }),
+            svg("rect", { class: "globe", x: -4.5, width: 9, height: 12, rx: 4.5 }),
+            svg("rect", { class: "glint", x: -2.5, y: 2.5, width: 2.5, height: 3.5, rx: 1.2 }));
+    });
+    string.replaceChildren(svg("path", { class: "wire", d: line }), ...lamps);
+  }
+
+  /** The sky as the app has it: what falls, and what flies over the large tree
+      or, where there is no room, beside it. */
+  function dress(width, height, tree, top, near, view) {
+    const large = clamp(devicePixelRatio, 1, 2);
+    const high = Math.max(0, Math.min(height, top + 160 * near));
+    sky.style.height = `${high}px`;
+    sky.classList.toggle("near", !!view);
+    air.repeats = { across: Math.ceil(width / AIR[0]), down: high > AIR[1] ? 2 : 1 };
+    Object.assign(air.style, { width: `${air.repeats.across * AIR[0]}px`, height: `${air.repeats.down * AIR[1]}px` });
+    show(air, "air", large);
+
+    const [w, h] = [466, 164];
+    // On a phone the sky is high and narrow.
+    const over = Math.min(Math.max(width / 900, Math.min(width / 560, 0.8)), (top - 44) / h, 1.15);
+    const above = over >= 0.5;
+    const size = above ? over : Math.min((tree - 24) / w, (high - 90) / h, 1.15);
+    flight.hidden = size <= 0.42;
+    if (flight.hidden) return;
+    Object.assign(flight.style, {
+      width: `${w * size}px`,
+      height: `${h * size}px`,
+      left: `${above ? (width - w * size) * 0.4 : (tree - w * size) / 2}px`,
+      top: `${40 + ((above ? top : high - 50) - 40 - h * size) * 0.5}px`,
+    });
+    // Fireworks open where they are, the others fly in.
+    flight.className = look.chosen() === "lacquer" && look.isDark() ? "opens" : "flies";
+    show(flight, "decor", clamp(Math.ceil(large * size * 2) / 2, 1, 3), 0);
   }
 
   /** So that a house that has the focus can be seen. */

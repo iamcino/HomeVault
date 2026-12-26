@@ -11,6 +11,7 @@ pub mod home;
 mod jobs;
 pub mod mask;
 pub mod reference;
+pub mod tailnet;
 pub mod text;
 pub mod wire;
 

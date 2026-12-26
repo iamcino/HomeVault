@@ -136,7 +136,7 @@ Cài đặt > "Đồng bộ giữa các máy" > "Kết nối". Trên máy mới,
 3. Mở lại AI đó.
 4. Mở một mục trong kho và chọn AI được dùng mục đó thế nào.
 
-Mỗi AI có tên, tài khoản và khóa riêng. Nó chỉ thấy những mục bạn chia sẻ. Với agent khác trên máy này, bấm "Thêm agent", rồi đặt giá trị app đưa ra vào biến `HV_AGENT` của riêng agent đó. AI chạy trên cloud hoặc trên máy khác thì xem phần 7.
+Mỗi AI có tên, tài khoản và khóa riêng. Nó chỉ thấy những mục bạn chia sẻ. Với agent khác trên máy này, bấm "Thêm agent", rồi đặt giá trị app đưa ra vào biến `HV_AGENT` của riêng agent đó. AI chạy trên cloud hoặc trên máy khác thì chọn "Nơi khác, cloud". Phần 7 có chi tiết.
 
 ### Chọn mức cho từng mục
 
@@ -189,11 +189,22 @@ Thu hồi có hiệu lực trong 15 giây. Nó không lấy lại được thứ
 
 ## 7. Agent ở nơi khác
 
-### Agent có máy riêng, như Muse
+### Không có máy chủ: qua app
+
+Kho và khóa ở lại trên máy này. Agent chỉ vào được khi app đang chạy, qua mạng [Tailscale](https://tailscale.com) của riêng bạn. Không có gì mở ra internet.
+
+1. Ở trang Agent, bấm "Thêm agent", gõ tên và chọn "Nơi khác, cloud".
+2. App tự tìm Tailscale. Nếu chưa có, bấm "Tải Tailscale", cài rồi đăng nhập. Nếu Tailscale chưa bật HTTPS, bấm "Bật HTTPS", chỉ một lần. App tự nối tiếp.
+3. Trong cài đặt của agent, nối nó với Tailscale của bạn, và dán token vào chỗ giữ bí mật với tên `HOME_VAULT_TOKEN`. Rồi gửi cho nó lời nhắn app đã viết sẵn.
+4. Mở một mục và chọn agent được dùng thế nào.
+
+Phần "Agent ở nơi khác" trên trang Agent cho biết cổng có đang mở không, và tắt được ở đó. Bấm "Chạy ngầm" để agent vẫn làm việc khi bạn đóng cửa sổ. Khi máy tắt hoặc ngủ, agent phải chờ.
+
+### Có máy chủ: agent có máy riêng, như Muse
 
 Cần máy chủ mà agent tới được qua HTTPS. Máy tính của bạn tắt cũng được.
 
-1. Trong trình duyệt, mở kho > "Agent", gõ tên rồi bấm "Thêm agent".
+1. Trong trình duyệt, mở kho > "Agent", gõ tên rồi bấm "Thêm agent". Trong app, chọn thêm "Nơi khác, cloud".
 2. Bấm "Chép lời nhắn" và gửi cho agent. Lời nhắn nói Home Vault là gì, [hướng dẫn](agent.vi.md#trên-máy-của-chính-bạn) ở đâu và kết nối thế nào. Bạn sửa lời tùy ý. Mã bên trong chỉ dùng một lần, trong một giờ.
 3. Mở một mục, bấm "Thêm" và cho agent dùng. Nếu agent phải tự đăng nhập trang web, bật thêm phần đăng nhập trên máy của agent. Mục đó cần có link của trang web.
 4. Agent hỏi, bạn trả lời trong trình duyệt hoặc trên điện thoại. Chọn thời gian dài hơn để ít bị hỏi hơn.
@@ -208,7 +219,7 @@ Lấy mã cài trong trang kho của extension ("Thêm agent"), hoặc bằng `h
 hv agent join --server https://vault.example.com
 ```
 
-### Agent trên cloud, qua một máy của bạn
+### Giống cách của app, bằng dòng lệnh
 
 Cách này khóa ở lại với bạn, agent chỉ có một token. Máy chạy cổng phải luôn bật. Phần này dùng `hv`, vì máy đó thường không có màn hình.
 

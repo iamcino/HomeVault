@@ -127,7 +127,7 @@ The script types the user name, password and 2FA code itself. After `logged_in`,
 
 ## From the cloud
 
-The owner runs a gateway on their own machine. You reach it over the network with a token that belongs to you alone.
+The owner runs a gateway on their own machine, often inside the Home Vault app. It answers only while that machine is on. You reach it over the network with a token that belongs to you alone.
 
 ```sh
 python hv.py find github

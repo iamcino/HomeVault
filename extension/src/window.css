@@ -361,6 +361,37 @@ main.single p { margin: 0; }
   .streets, .detail { position: relative; z-index: 1; }
 }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .7s cubic-bezier(.3, 0, .15, 1); }
+.sky { position: absolute; inset: 0 0 auto; overflow: hidden; pointer-events: none; transition: opacity .25s; }
+.sky.near { opacity: 0; }
+.sky canvas { position: absolute; }
+.sky > :first-child { left: 0; top: 0; animation: fallen 5s ease-out; }
+.sky .flies { animation: flown 3.2s cubic-bezier(.2, .6, .2, 1); }
+.sky .opens { animation: opened 3.2s cubic-bezier(.2, .6, .2, 1); }
+.string { --wire: #2f6a55; --gold: #b97a1c; --flame: #c22a18; --shine: 0; position: absolute; inset: 0 0 auto; width: 100%; height: 52px; pointer-events: none; }
+.string .wire { fill: none; stroke: var(--wire); stroke-width: 1.6; }
+.string .cap { fill: var(--wire); }
+.string .glint { fill: rgb(255 255 255 / .65); }
+.string .gold { fill: var(--gold); }
+.string .rib { fill: none; stroke: var(--gold); opacity: .8; }
+.string .globe { fill: var(--flame); }
+.string .shine { fill: var(--flame); opacity: var(--shine); filter: blur(5px); }
+.string .tone0 { --flame: #d1332a; }
+.string .tone1 { --flame: #eaa21f; }
+.string .tone2 { --flame: #23875a; }
+[data-material="lacquer"] .string { --wire: #9a5a1e; }
+[data-material="lacquer"] .string .lamp { --flame: #d43d22; }
+@media (prefers-color-scheme: dark) {
+  .string { --wire: #4c7a68; --gold: #e9b04c; --shine: .5; }
+  .string .tone0 { --flame: #ff6a58; }
+  .string .tone1 { --flame: #ffd166; }
+  .string .tone2 { --flame: #6fe0a4; }
+  [data-material="lacquer"] .string { --wire: #a8772c; }
+  [data-material="lacquer"] .string .lamp { --flame: #f4683a; }
+}
+@media (min-width: 801px) { .string { left: 44px; width: calc(100% - 44px); } }
+@keyframes fallen { from { translate: 0 -90px; } }
+@keyframes flown { from { translate: -100vw 60px; } }
+@keyframes opened { from { scale: .35; opacity: 0; } 50% { opacity: 1; } }
 .world.pulled { transition: none; }
 .world canvas { position: absolute; pointer-events: none; }
 .house { position: absolute; transition: opacity .2s; }

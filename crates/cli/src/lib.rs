@@ -111,7 +111,7 @@ struct BrokerArgs {
 struct GatewayArgs {
     /// Where to listen. Only addresses of this machine are allowed. Put
     /// something with HTTPS in front, such as `tailscale serve`
-    #[arg(long, default_value = "127.0.0.1:8771")]
+    #[arg(long, default_value_t = gateway::LISTEN)]
     listen: SocketAddr,
     /// Seconds until an agent is told to ask again later. Must be less than
     /// its program waits, which is often 30 to 45 seconds
