@@ -711,6 +711,8 @@ impl Agent {
     fn refresh(&self, age: u64) -> Result<()> {
         let mut state = lock(&self.state);
         let time = now();
+        // A file is here already, and may be a new one.
+        let age = if self.login.has_parcel() { 0 } else { age };
         // A clock that was set back must not make old data look fresh.
         if time.abs_diff(state.asked) >= age {
             state.asked = time;

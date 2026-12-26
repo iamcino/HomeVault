@@ -82,6 +82,9 @@ impl Parcels {
         entries: &[Entry],
         shares: &[GivenShare],
     ) -> Result<bool> {
+        if !self.folder.is_dir() {
+            return Err("the folder is not there. Open Google Drive on this computer".into());
+        }
         let place = self.place();
         let gone = |id: &Uuid| agents.iter().all(|agent| agent.account != *id);
         let gone: Vec<_> = self.agents.keys().copied().filter(gone).collect();
@@ -106,9 +109,9 @@ impl Parcels {
             let text = vault.parcel(agent, entries, shares, setup)?;
             fs::create_dir_all(&place)
                 .and_then(|()| check_free(&path, agent.account))
-                .map_err(|error| format!("cannot write into {}: {error}", place.display()))?;
+                .map_err(|error| format!("the folder cannot be written: {error}"))?;
             write_private(&path, text.as_bytes())
-                .map_err(|error| format!("cannot write into {}: {error}", place.display()))?;
+                .map_err(|error| format!("the folder cannot be written: {error}"))?;
             self.written.insert(agent.account, what);
         }
         Ok(changed)
@@ -327,5 +330,13 @@ mod tests {
         assert!(deliver(&mut parcels, &entries).is_err());
         parcels.stop().unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "my own notes");
+    }
+
+    #[test]
+    fn a_file_has_the_name_of_its_agent() {
+        assert_eq!(file_name("muse", |_| false), "Muse.txt");
+        assert_eq!(file_name("muse", |name| name == "Muse.txt"), "Muse 2.txt");
+        assert_eq!(file_name("../../x:y", |_| false), "Xy.txt");
+        assert_eq!(file_name("//", |_| false), "Agent.txt");
     }
 }

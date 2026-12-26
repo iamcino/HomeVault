@@ -3,7 +3,7 @@ import {
     Dialog, Material, MaterialGround, MaterialSheet, MaterialButton, DialogHeader, DialogBody, DialogFooter, NoticeStrip, NoticeKind,
     Toast, LinkText, DropLayer,
 } from "@cino-ui";
-import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy } from "state.slint";
+import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy, Way } from "state.slint";
 import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil } from "parts.slint";
 import { Settings } from "settings.slint";
 import { Glyphs } from "glyphs.slint";
@@ -153,10 +153,13 @@ component AddAgent inherits Veil {
     callback closed();
     property <string> name;
     property <int> place;
+    property <int> road;
+    // With a server, that is the way.
+    property <bool> asks-road: root.place == 1 && State.server == "";
     init => { field.focus-input(); }
     function add() {
         State.busy = true;
-        State.add-agent(root.name, root.place == 1);
+        State.add-agent(root.name, root.place == 0 ? Way.here : root.asks-road && root.road == 0 ? Way.folder : Way.elsewhere);
         root.closed();
     }
     Sheet {
@@ -180,6 +183,30 @@ component AddAgent inherits Veil {
                 ];
                 at: root.place;
                 selected(at) => { root.place = at; }
+            }
+        }
+        if root.asks-road: Labelled {
+            label: Lang.t("Agent lấy mật khẩu qua đâu", "How it gets passwords");
+            VerticalLayout {
+                spacing: Theme.sp-2;
+                Choose {
+                    label: Lang.t("Agent lấy mật khẩu qua đâu", "How it gets passwords");
+                    key-width: 150px;
+                    choices: [
+                        { key: "Google Drive", name: Lang.t("Google Drive của tôi", "My Google Drive") },
+                        { key: "Tailscale", name: Lang.t("Tailscale của tôi", "My Tailscale") },
+                    ];
+                    at: root.road;
+                    selected(at) => { root.road = at; }
+                }
+                Text {
+                    text: root.road == 0
+                        ? Lang.t("Dùng được cả khi máy này tắt. Chỉ gồm mục bạn để Tự động, trong một tệp đã khóa riêng cho agent.", "Works while this computer is off. Only for items set to Auto, in a file locked for this agent.")
+                        : Lang.t("Dùng được mọi mục, bạn duyệt từng lần. Máy này phải bật.", "Works for every item, and you approve each use. This computer has to be on.");
+                    wrap: word-wrap;
+                    font-size: Theme.fs-sub;
+                    color: Material.ink2;
+                }
             }
         }
         DialogFooter {
@@ -833,7 +860,7 @@ export component AppWindow inherits Window {
         close: Lang.t("Xong", "Done");
         closed => { State.ticket = ""; }
     }
-    if State.letter-code != "": Letter { closed => { State.letter-code = ""; State.error = ""; } }
+    if State.letter-code != "": Letter { closed => { State.letter-code = ""; State.letter-file = ""; State.error = ""; } }
     if root.leaving.id != "": Dialog {
         heading: root.leaving-app != "" ? Lang.t("Ngắt kết nối " + root.leaving-title + "?", "Disconnect " + root.leaving-title + "?")
             : Lang.t("Xóa agent " + root.leaving.name + "?", "Remove agent " + root.leaving.name + "?");

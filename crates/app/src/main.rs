@@ -219,6 +219,10 @@ impl Computer for System {
         window.pick_file()
     }
 
+    fn folder_to_share(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new().pick_folder()
+    }
+
     fn tell_browsers(&self, home: &Home) -> Result<()> {
         host::register(home)
     }

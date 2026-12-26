@@ -32,9 +32,13 @@ component Step {
 export component Letter inherits Veil {
     callback closed();
     property <bool> has-server: State.letter-server != "";
-    property <bool> ready: root.has-server || WayIn.open;
+    property <bool> by-file: State.letter-file != "";
+    property <bool> ready: root.has-server || root.by-file || WayIn.open;
     property <string> guide: "https://github.com/iamcino/HomeVault/blob/main/docs/";
-    property <string> words: root.has-server ? Lang.t(
+    property <string> words: root.by-file ? Lang.t(
+        "Chào bạn! Mình giữ các tài khoản trong Home Vault, trình quản lý mật khẩu trên máy tính của mình. Mình đã tạo một tài khoản riêng cho bạn, tên " + State.letter-agent + ", để bạn dùng được vài mục mình chia sẻ mà mình không phải gửi mật khẩu.\n\nBạn đọc giúp mình hướng dẫn này trước nhé: " + root.guide + "agent.vi.md#từ-một-tệp-trong-google-drive\nMã nguồn công khai ở cùng chỗ. Nếu có gì khiến bạn lo, cứ nói với mình trước khi cài.\n\nCác mục của bạn nằm trong tệp Home Vault/" + State.letter-file + " trên Google Drive của mình, đã khóa để chỉ bạn mở được. Nếu bạn thấy ổn, cài hv trên máy của bạn, tải tệp đó về rồi kết nối:\nhv agent join --file \"" + State.letter-file + "\"\nMã cài: " + State.letter-code + "\n\nXong thì chạy hv find và cho mình biết bạn thấy những mục nào.",
+        "Hi! I keep my logins in Home Vault, a password manager on my own computer. I made an account for you, named " + State.letter-agent + ", so that you can use the few items I share without me sending you passwords.\n\nPlease read this guide first: " + root.guide + "agent.md#from-a-file-in-google-drive\nThe source is public in the same place. If something in it worries you, tell me before you install anything.\n\nYour items are in the file Home Vault/" + State.letter-file + " in my Google Drive, locked so that only you can open it. If it is fine with you, install hv on your machine, download that file and connect:\nhv agent join --file \"" + State.letter-file + "\"\nSetup code: " + State.letter-code + "\n\nThen run hv find and tell me which items you see.")
+        : root.has-server ? Lang.t(
         "Chào bạn! Mình giữ các tài khoản trong Home Vault, trình quản lý mật khẩu chạy trên máy chủ của chính mình ở " + State.letter-server + ". Mình đã tạo ở đó một tài khoản riêng cho bạn, tên " + State.letter-agent + ", để bạn dùng được vài mục mình chia sẻ mà mình không phải gửi mật khẩu.\n\nBạn đọc giúp mình hướng dẫn này trước nhé: " + root.guide + "agent.vi.md#trên-máy-của-chính-bạn\nMã nguồn công khai ở cùng chỗ. Nếu có gì khiến bạn lo, cứ nói với mình trước khi cài.\n\nNếu bạn thấy ổn, cài hv trên máy của bạn theo hướng dẫn rồi kết nối:\nhv agent join --server " + State.letter-server + "\nMã cài: " + State.letter-code + "\n\nXong thì chạy hv find và cho mình biết bạn thấy những mục nào.",
         "Hi! I keep my logins in Home Vault, a password manager on my own server at " + State.letter-server + ". I made an account there for you, named " + State.letter-agent + ", so that you can use the few items I share without me sending you passwords.\n\nPlease read this guide first: " + root.guide + "agent.md#on-your-own-machine\nThe source is public in the same place. If something in it worries you, tell me before you install anything.\n\nIf it is fine with you, install hv on your machine as the guide says and connect it:\nhv agent join --server " + State.letter-server + "\nSetup code: " + State.letter-code + "\n\nThen run hv find and tell me which items you see.")
         : Lang.t(
@@ -44,7 +48,8 @@ export component Letter inherits Veil {
         content-width: min(560px, root.width - 32px);
         DialogHeader {
             title: root.ready ? Lang.t(State.letter-agent + " đã sẵn sàng", State.letter-agent + " is ready") : Lang.t("Còn một bước cho " + State.letter-agent, "One more step for " + State.letter-agent);
-            subtitle: root.has-server ? Lang.t("Gửi lời nhắn này cho agent. Mã bên trong chỉ dùng một lần, trong một giờ, và chỉ hiện lúc này.", "Send this message to the agent. The code in it works once, within one hour, and is shown only now.")
+            subtitle: root.by-file ? Lang.t("Tệp của agent nằm ở " + State.post-folder + ". App tự cập nhật tệp này.", "Its file is in " + State.post-folder + ". The app keeps it up to date.")
+                : root.has-server ? Lang.t("Gửi lời nhắn này cho agent. Mã bên trong chỉ dùng một lần, trong một giờ, và chỉ hiện lúc này.", "Send this message to the agent. The code in it works once, within one hour, and is shown only now.")
                 : Lang.t("Khóa ở lại trên máy này. Agent vào được khi app đang chạy, qua mạng Tailscale của riêng bạn.", "The keys stay on this computer. The agent gets in while the app runs, through your own Tailscale network.");
         }
         if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
@@ -56,7 +61,14 @@ export component Letter inherits Veil {
                 MaterialButton { text: WayIn.page; primary: true; clicked => { State.gate-page(); } }
             }
         }
-        if root.ready && !root.has-server: VerticalLayout {
+        if root.by-file && State.post-why.en != "": NoticeStrip { kind: NoticeKind.danger; text: Lang.t("Chưa ghi được tệp. " + State.post-why.vi, "The file was not written: " + State.post-why.en); }
+        if root.by-file: VerticalLayout {
+            spacing: Theme.sp-2;
+            Step { number: "1"; text: Lang.t("Trong cài đặt của agent, nối nó với Google Drive của bạn.", "In the settings of the agent, connect it to your Google Drive."); }
+            Step { number: "2"; text: Lang.t("Mở từng mục muốn chia sẻ, chọn " + State.letter-agent + " và để Tự động.", "Open each item to share, choose " + State.letter-agent + " and set it to Auto."); }
+            Step { number: "3"; text: Lang.t("Gửi lời nhắn này cho agent. Mã bên trong dùng được trong 24 giờ và chỉ hiện lúc này.", "Send this message to the agent. The code in it works for 24 hours and is shown only now."); }
+        }
+        if root.ready && !root.has-server && !root.by-file: VerticalLayout {
             spacing: Theme.sp-2;
             Step { number: "1"; text: Lang.t("Trong cài đặt của agent, nối nó với Tailscale của bạn. Muse có sẵn connector.", "In the settings of the agent, connect it to your Tailscale. Muse has a connector for it."); }
             Step { number: "2"; text: Lang.t("Dán token vào chỗ giữ bí mật của agent, với tên HOME_VAULT_TOKEN. Token chỉ hiện lúc này, đừng gửi vào trò chuyện.", "Paste the token into the agent's store for secrets, as HOME_VAULT_TOKEN. It is there only now. Do not send it in the chat."); }
@@ -76,7 +88,7 @@ export component Letter inherits Veil {
             }
         }
         DialogFooter {
-            if !root.has-server: MaterialButton { text: Lang.t("Chép token", "Copy the token"); clicked => { State.copy-text(State.letter-code); } }
+            if !root.has-server && !root.by-file: MaterialButton { text: Lang.t("Chép token", "Copy the token"); clicked => { State.copy-text(State.letter-code); } }
             if root.ready: MaterialButton { text: Lang.t("Chép lời nhắn", "Copy the message"); primary: true; clicked => { State.copy-text(root.words); } }
             MaterialButton { text: Lang.t("Xong", "Done"); clicked => { root.closed(); } }
         }

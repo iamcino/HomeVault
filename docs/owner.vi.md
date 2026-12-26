@@ -189,11 +189,24 @@ Thu hồi có hiệu lực trong 15 giây. Nó không lấy lại được thứ
 
 ## 7. Agent ở nơi khác
 
-### Không có máy chủ: qua app
+### Không có máy chủ: qua Google Drive của bạn
+
+Cách này chạy cả khi máy bạn tắt. App đặt cho mỗi agent một tệp trong thư mục của bạn và tự cập nhật. Chỉ agent đó mở được tệp của nó. Google thấy tên, kích thước và lúc tệp thay đổi.
+
+1. Cài [Google Drive cho máy tính](https://www.google.com/drive/download/) và đăng nhập. Bạn không cần đăng ký mã hay dự án nào với Google.
+2. Ở trang Agent, bấm "Thêm agent", gõ tên, chọn "Nơi khác, cloud" rồi "Google Drive". Chọn "Drive của tôi", hoặc một thư mục trong đó.
+3. Mở từng mục agent được dùng và để "Tự động". Mục để "Hỏi trước" không có trong tệp, vì khi máy bạn tắt thì không ai trả lời được.
+4. Trong cài đặt của agent, nối nó với Google Drive của bạn. Rồi gửi cho nó lời nhắn app đã viết sẵn. Mã trong đó dùng được trong 24 giờ.
+
+Agent cần có máy riêng để chạy `hv`, như Muse. Agent chỉ có khung chat thì không mở được tệp. Nó chỉ xem và đăng nhập: yêu cầu làm thay đổi dữ liệu cần bạn duyệt, nên phải đi cách khác.
+
+Nút "Dừng" ở phần "Agent ở nơi khác" xóa các tệp đó. Agent ngừng dùng thứ nó đang có sau nhiều nhất một ngày, nhưng cũng như bất kỳ ai đã thấy mật khẩu, nó có thể đã giữ lại. Nếu lo, hãy đổi mật khẩu ở chính trang web. Thư mục nào cả hai bên cùng tới được cũng dùng được.
+
+### Không có máy chủ: qua Tailscale
 
 Kho và khóa ở lại trên máy này. Agent chỉ vào được khi app đang chạy, qua mạng [Tailscale](https://tailscale.com) của riêng bạn. Không có gì mở ra internet.
 
-1. Ở trang Agent, bấm "Thêm agent", gõ tên và chọn "Nơi khác, cloud".
+1. Ở trang Agent, bấm "Thêm agent", gõ tên, chọn "Nơi khác, cloud" rồi "Tailscale".
 2. App tự tìm Tailscale. Nếu chưa có, bấm "Tải Tailscale", cài rồi đăng nhập. Nếu Tailscale chưa bật HTTPS, bấm "Bật HTTPS", chỉ một lần. App tự nối tiếp.
 3. Trong cài đặt của agent, nối nó với Tailscale của bạn, và dán token vào chỗ giữ bí mật với tên `HOME_VAULT_TOKEN`. Rồi gửi cho nó lời nhắn app đã viết sẵn.
 4. Mở một mục và chọn agent được dùng thế nào.

@@ -13,6 +13,7 @@ If your owner did not tell you about Home Vault, ask them before you use anythin
 | Tools named `find`, `call_api`, `totp`, `plan` and `status` from `home-vault` | The [tools](#with-tools-mcp) | Comes with the tools |
 | A shell on the owner's machine, and `HV_AGENT` is set | The command [`hv`](#with-hv) | [home-vault skill](../skills/home-vault/SKILL.md), or `hv guide` |
 | A machine of your own, and a setup code from the owner | [Install `hv`](#on-your-own-machine) there | This page |
+| A machine of your own, and a file in the owner's Google Drive | [Install `hv`](#from-a-file-in-google-drive) there and fetch the file | This page |
 | A shell of your own elsewhere, with `HOME_VAULT_GATEWAY` | The script [`hv.py`](#from-the-cloud) | [gateway skill](../skills/home-vault-gateway/SKILL.md) |
 
 If you have none of these, the owner has not connected you yet. Send them to [part 4 of their guide](owner.md#4-connect-an-ai).
@@ -75,7 +76,7 @@ This is for an agent with a Linux machine of its own and a shell, such as Muse, 
 **1. Install `hv`.** It is one program, about 8 MB. `v` is the newest version on the [releases page](https://github.com/iamcino/HomeVault/releases).
 
 ```sh
-v=0.2.0
+v=0.2.1
 case $(uname -m) in aarch64) cpu=arm64 ;; *) cpu=x64 ;; esac
 name=home-vault-$v-linux-$cpu.tar.gz
 from=https://github.com/iamcino/HomeVault/releases/download/v$v
@@ -124,6 +125,28 @@ From then on, ask for one plan and log in:
 ```
 
 The script types the user name, password and 2FA code itself. After `logged_in`, go on in the same browser, at the address in the answer. The [gateway skill](../skills/home-vault-gateway/SKILL.md) has the details, also for passkeys. If your machine is replaced, start the gateway again. Your home folder has the rest.
+
+## From a file in Google Drive
+
+Here the owner has no server. Their app keeps one file for you in a folder that you can reach, usually `Home Vault/YOUR NAME.txt` in their Google Drive. You need a Linux machine of your own, access to that folder, and the setup code. The owner's computer can be off.
+
+1. Install `hv` as in [step 1 above](#on-your-own-machine). It has to be 0.2.1 or newer.
+2. Download the file to your machine as a file. Do not copy its text through a chat: one wrong letter makes it useless, and `hv` then says that it did not arrive whole.
+3. Connect, and type the code when it asks. The code works for 24 hours. The file is opened with it only this once:
+
+```sh
+~/hv/hv agent join --file Muse.txt
+```
+
+It prints `HV_AGENT=…`, your identity from now on. The rest is as [on your own machine](#on-your-own-machine), from step 3 on, also for logging in to websites.
+
+**When you start a piece of work, and at least once a day,** download the file again and take it in. That is how changes by the owner reach you. After 24 hours `hv` hands out nothing until you do.
+
+```sh
+~/hv/hv receive Muse.txt
+```
+
+The file holds only items that you may use without asking, so you need no plan. A request that changes something needs a yes from the owner, which cannot travel this way: tell them what you would do.
 
 ## From the cloud
 
