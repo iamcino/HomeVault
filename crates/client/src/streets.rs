@@ -13,8 +13,13 @@ use crate::{Entry, Result, Vault};
 /// The streets in the person's order. Two devices that each made the first one
 /// leave two lists, which are read as one.
 pub fn of(vault: &Vault, all: &Changes) -> Result<Vec<Street>> {
+    Ok(join(lists(vault, all)?))
+}
+
+pub(crate) fn join(mut lists: Vec<Entry>) -> Vec<Street> {
+    lists.sort_by_key(|entry| entry.id);
     let mut streets: Vec<Street> = Vec::new();
-    for entry in lists(vault, all)? {
+    for entry in lists {
         if let Kind::Streets(list) = entry.item.kind {
             for street in list {
                 if streets.iter().all(|one| one.id != street.id) {
@@ -23,7 +28,7 @@ pub fn of(vault: &Vault, all: &Changes) -> Result<Vec<Street>> {
             }
         }
     }
-    Ok(streets)
+    streets
 }
 
 pub fn save(vault: &Vault, streets: Vec<Street>) -> Result<()> {

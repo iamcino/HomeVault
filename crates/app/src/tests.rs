@@ -4,7 +4,7 @@
 use std::{
     cell::{Cell, RefCell},
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
     thread,
@@ -82,6 +82,9 @@ struct Fake {
     /// Who knows about newer versions.
     releases: RefCell<String>,
     page: RefCell<String>,
+    /// Where installers wait, and the one that was started.
+    updates: RefCell<Option<PathBuf>>,
+    updated: RefCell<Option<PathBuf>>,
     /// On the person's security key.
     passkey: Arc<Mutex<Option<Passkey>>>,
 }
@@ -148,6 +151,13 @@ impl Computer for Copied {
     }
     fn releases(&self) -> String {
         self.0.releases.borrow().clone()
+    }
+    fn updates(&self) -> Option<PathBuf> {
+        self.0.updates.borrow().clone()
+    }
+    fn update(&mut self, setup: &Path) -> Result<()> {
+        self.0.updated.replace(Some(setup.into()));
+        Ok(())
     }
     fn starts(&self) -> Option<bool> {
         Some(self.0.starts.get())
@@ -549,10 +559,12 @@ fn a_person_keeps_passwords_and_decides_what_agents_do() {
     app.click("Add");
     let ticket = app.state().get_ticket().to_string();
     assert!(!ticket.is_empty());
+    assert_eq!(app.state().get_ticket_agent(), "Claude");
     app.shot("ticket");
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Add to this house");
     app.click("Let an agent use it");
     app.click("Ask");
     assert!(app.state().get_shares().row_data(0).unwrap().how == Sharing::Ask);
@@ -659,6 +671,7 @@ fn an_ai_on_this_computer_is_connected_with_one_button() {
 
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Add to this house");
     app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
@@ -779,6 +792,7 @@ fn what_was_typed_for_one_request_does_not_count_for_the_next() {
     app.click("Done");
     app.click("Passwords");
     app.click("GitHub");
+    app.click("Add to this house");
     app.click("Let an agent use it");
     app.click("Ask");
     app.click("Agent");
@@ -1268,7 +1282,7 @@ fn a_new_device_needs_a_second_step() {
     app.shot("steps-off");
 
     // An authenticator app.
-    app.click("Turn on authenticator app");
+    app.click("Authenticator app");
     let secret = app.state().get_totp_secret();
     let totp = Totp::parse(&secret).unwrap();
     let code = |ahead: u64| totp.code(now() as u64 + ahead).0;
@@ -1353,7 +1367,7 @@ fn a_new_device_needs_a_second_step() {
     // Without the app, a passkey is what is left.
     app.click("Settings");
     app.sheet("Two-step login");
-    app.click("Turn off authenticator app");
+    app.click("Authenticator app");
     app.write("Master password", PASSWORD);
     app.click("Turn off");
     assert!(!app.state().get_has_totp());
@@ -1375,7 +1389,7 @@ fn a_new_device_needs_a_second_step() {
     app.write("Code from the mail", &mailed);
     app.click("Confirm");
     app.sheet("Two-step login");
-    app.click_below("Turn on codes by mail");
+    app.click_below("Codes by mail");
     app.write("Master password", PASSWORD);
     app.click("Turn on");
     app.click("I stored them");
@@ -1614,6 +1628,22 @@ fn a_person_builds_streets_and_looks_into_houses() {
     app.click("Work");
     app.shot("town-street");
     app.click("Passwords");
+    // A narrow window goes from one street to the next.
+    let narrow = |app: &App| {
+        cino_ui::render::render(app.ui.window(), 560, 640, 1.0, Duration::ZERO).unwrap();
+    };
+    let on = |app: &App| app.ui.global::<Town>().get_street_on();
+    assert!(app.all("Next street").is_empty());
+    for expected in [0, 1] {
+        narrow(&app);
+        app.click("Next street");
+        assert_eq!(on(&app), expected);
+    }
+    for _ in 0..2 {
+        narrow(&app);
+        app.click("Street before");
+    }
+    assert_eq!(on(&app), -1);
 
     // Who may use what.
     app.click("Agent");
@@ -1626,6 +1656,7 @@ fn a_person_builds_streets_and_looks_into_houses() {
     app.click("Passwords");
     for name in ["GitHub", "NAS", "Notion"] {
         app.click(name);
+        app.click("Add to this house");
         app.click("Let an agent use it");
         app.click("Auto");
         app.click("Back to town");
@@ -1653,6 +1684,12 @@ fn a_person_builds_streets_and_looks_into_houses() {
         "88de-02ab. Used {used}. Click to take the mark off"
     ));
     assert_eq!(app.state().get_codes_left(), 5);
+    app.click("Add to this house");
+    app.shot("house-add");
+    if app.all("Add a hidden field").is_empty() {
+        // The narrow picture made the house anew, with its menu closed.
+        app.click("Add to this house");
+    }
     app.click("Add a hidden field");
     app.write("Name of the hidden field", "PIN");
     app.write("What to hide", "2468");
@@ -1871,18 +1908,15 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     assert_eq!(app.state().get_leaks(), LeaksRow::default());
     app.click("Settings");
     app.sheet("Security");
-    let (on, off) = (
-        "Turn on look for stolen passwords",
-        "Turn off look for stolen passwords",
-    );
-    app.click(on);
+    let look = "Look for stolen passwords";
+    app.click(look);
     wait(&mut app, |app| app.state().get_leaks().failed);
     assert_eq!(app.state().get_leaks().checked, 0);
-    app.click(off);
+    app.click(look);
     app.computer.leaks.replace(service);
     assert!(asked.lock().unwrap().is_empty());
 
-    app.click(on);
+    app.click(look);
     let done = |app: &App| app.state().get_leaks().checked == 3 && !app.state().get_leaks().busy;
     wait(&mut app, done);
     app.shot("leaks-settings");
@@ -1905,7 +1939,7 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     app.shot("leaks-town");
     let town = |app: &App| {
         let town = app.ui.global::<Town>();
-        let rows = [town.get_far(), town.get_middle(), town.get_front()];
+        let rows: Vec<_> = town.get_rows().iter().map(|row| row.houses).collect();
         let all = rows
             .into_iter()
             .flat_map(|row| row.iter().collect::<Vec<_>>());
@@ -1947,7 +1981,7 @@ fn stolen_passwords_are_found_without_giving_one_away() {
     assert!(kept.exists());
     app.click("Settings");
     app.sheet("Security");
-    app.click(off);
+    app.click(look);
     assert!(!kept.exists());
 }
 
@@ -2135,21 +2169,30 @@ fn the_same_login_twice_becomes_one() {
     );
 }
 
-#[test]
-fn a_new_version_is_only_told() {
+/// Plays GitHub, which knows a version 99.1.0. Keeps what it was asked.
+fn releases(setup: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
+    use sha2::{Digest, Sha256};
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let service = format!("http://{}", listener.local_addr().unwrap());
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     let heard = asked.clone();
+    let digest = data_encoding::HEXLOWER.encode(&Sha256::digest("the installer"));
+    let list = format!(
+        r#"[{{"tag_name":"v99.1.0","draft":false,"prerelease":true,"assets":[{{"id":7,"size":13,
+        "name":"HomeVault-Setup-99.1.0-x64.exe","digest":"sha256:{digest}"}}]}}]"#
+    );
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let lines = BufReader::new(stream.try_clone().unwrap()).lines();
             let lines = lines.map_while(|line| line.ok());
             let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let answer = match head[0].contains("/releases/assets/7 ") {
+                true => setup,
+                false => &list,
+            };
             heard.lock().unwrap().push(head.join("\n"));
-            let answer = r#"[{"tag_name":"v99.1.0","draft":false,"prerelease":true}]"#;
             let long = answer.len();
             let _ = write!(
                 stream,
@@ -2157,6 +2200,45 @@ fn a_new_version_is_only_told() {
             );
         }
     });
+    (service, asked)
+}
+
+#[test]
+fn a_new_version_puts_itself_in_place() {
+    let folder = std::env::temp_dir().join(format!("home-vault-updates-{}", std::process::id()));
+    for (sent, fine) in [("the installer", true), ("another thing", false)] {
+        let _ = std::fs::remove_dir_all(&folder);
+        let (service, asked) = releases(sent);
+        let mut app = App::new();
+        app.register();
+        app.computer.updates.replace(Some(folder.clone()));
+        app.computer.releases.replace(service);
+        wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+        let heard = asked.lock().unwrap().join("\n");
+        assert!(!heard.contains(env!("CARGO_PKG_VERSION")));
+        app.click("Settings");
+        let setup = folder.join("HomeVault-Setup-99.1.0-x64.exe");
+        assert_eq!(setup.exists(), fine);
+        if !fine {
+            app.click("See it");
+            assert_eq!(*app.computer.updated.borrow(), None);
+            continue;
+        }
+        app.shot("newer-ready");
+        // Someone changes it before the person says yes.
+        std::fs::write(&setup, "another thing").unwrap();
+        app.click("Update");
+        assert_eq!(*app.computer.updated.borrow(), None);
+        std::fs::write(&setup, "the installer").unwrap();
+        app.click("Update");
+        assert_eq!(app.computer.updated.borrow().as_ref(), Some(&setup));
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_new_version_is_only_told() {
+    let (service, asked) = releases("");
     let mut app = App::new();
     app.register();
     app.computer.releases.replace(service);
@@ -2175,7 +2257,7 @@ fn a_new_version_is_only_told() {
     let heard = asked.lock().unwrap().clone();
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert!(heard[0].contains("HomeVault") && !heard[0].contains(env!("CARGO_PKG_VERSION")));
-    app.click("Stop update news");
+    app.click("Say when there is a new version");
     assert_eq!(app.state().get_newer().version, "");
     assert!(!app.home.path("newest.json").exists());
 }
@@ -2234,8 +2316,8 @@ fn houses_carry_the_logos_of_their_websites() {
 
     app.click("Settings");
     app.sheet("Security");
-    let off = "Turn off get the logos of websites";
-    app.click("Turn on get the logos of websites");
+    let off = "Get the logos of websites";
+    app.click("Get the logos of websites");
     let done = |app: &App| {
         let logos = app.state().get_logos();
         logos.on && !logos.busy
@@ -2257,7 +2339,7 @@ fn houses_carry_the_logos_of_their_websites() {
     app.sent.borrow_mut().push(Cmd::Tick);
     app.settle();
     let town = app.ui.global::<Town>();
-    let rows = [town.get_far(), town.get_middle(), town.get_front()];
+    let rows: Vec<_> = town.get_rows().iter().map(|row| row.houses).collect();
     let mut houses = rows.iter().flat_map(|row| row.iter());
     assert!(houses.all(|house| house.logo.size().width > 0));
     drop(town);
@@ -2266,7 +2348,8 @@ fn houses_carry_the_logos_of_their_websites() {
 
     // The person's own stays when the websites are not asked any more.
     app.click("GitHub");
-    app.click("Change Logo");
+    app.click("Add to this house");
+    app.click("Another logo");
     app.write("Logo", &format!("{site}/nothing"));
     app.click("Save");
     assert_eq!(
@@ -2361,15 +2444,15 @@ fn the_app_stays_and_starts_only_when_it_is_told_to() {
     assert_eq!(now(&app), (false, false, false));
     app.shot("app-settings");
     // Starting without a window needs the icon beside the clock.
-    app.click("Turn on start with the computer");
+    app.click("Start with the computer");
     assert_eq!(now(&app), (true, true, false));
     assert!(app.computer.starts.get());
-    app.click("Turn off stay when the window is closed");
+    app.click("Stay when the window is closed");
     assert_eq!(now(&app), (false, false, false));
     assert!(!app.computer.starts.get());
-    app.click("Turn on stay when the window is closed");
+    app.click("Stay when the window is closed");
     app.sheet("Security");
-    app.click("Turn on hide from screenshots");
+    app.click("Hide from screenshots");
     assert_eq!(now(&app), (true, false, true));
     // It is about this computer, not about who uses it.
     app.desk = Desk::new(app.home.clone(), Box::new(Copied(app.computer.clone())));
@@ -2397,7 +2480,7 @@ fn the_vault_stays_open_until_it_is_locked_by_hand() {
     app.write("Master password", PASSWORD);
     app.click("Unlock");
     settings(&mut app);
-    app.click("Turn on stay open on this computer");
+    app.click("Stay open on this computer");
     app.write("Master password", "not the password");
     app.click_below("Turn on");
     assert_eq!(app.state().get_error(), "The master password is wrong");
@@ -2426,7 +2509,7 @@ fn the_vault_stays_open_until_it_is_locked_by_hand() {
     app.write("Master password", PASSWORD);
     app.click("Unlock");
     settings(&mut app);
-    app.click("Turn off stay open on this computer");
+    app.click("Stay open on this computer");
     assert!(!kept.exists() && !restart(&mut app));
 }
 
@@ -2488,4 +2571,67 @@ fn many_items_stand_in_a_cabinet() {
     app.click("Back to the cabinet");
     app.click("Show the town");
     assert!(!app.state().get_cabinet());
+}
+
+#[test]
+fn what_was_deleted_or_changed_can_be_had_back() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "first-Pass1", "");
+
+    // A website takes no symbols, and nothing longer than 12.
+    app.click("GitHub");
+    app.click("Edit Password");
+    app.click("Make new");
+    assert_eq!(app.state().get_editing_text().len(), 20);
+    app.click("Symbols");
+    for _ in 0..4 {
+        app.click("Shorter");
+    }
+    let made = app.state().get_editing_text();
+    assert_eq!(made.len(), 12);
+    assert!(made.chars().all(|c| c.is_ascii_alphanumeric()), "{made}");
+    app.shot("house-make");
+    app.click("Save");
+    let old = app.state().get_old();
+    assert_eq!(old.row_count(), 1);
+    assert_eq!(old.row_data(0).unwrap().value, "");
+    app.click("Show old passwords");
+    let label = old.row_data(0).unwrap().label.en;
+    app.click(&format!("Show {label}"));
+    let seen = app.state().get_old().row_data(0).unwrap().value;
+    assert_eq!(seen, "first-Pass1");
+    app.click(&format!("Copy {label}"));
+    assert_eq!(*app.computer.copied.borrow(), "first-Pass1");
+    app.shot("house-old");
+
+    app.click("Delete item");
+    app.click("Delete");
+    assert_eq!(app.state().get_total(), 0);
+    app.click("Settings");
+    app.sheet("Trash");
+    app.shot("trash-settings");
+    app.click("Put back GitHub");
+    assert_eq!(app.state().get_total(), 1);
+    assert_eq!(app.state().get_trash().row_count(), 0);
+}
+
+#[test]
+fn a_bank_card_is_added_in_the_form() {
+    let mut app = App::new();
+    app.register();
+    app.click("Add item");
+    app.click("Bank card");
+    app.write("Name", "Visa");
+    app.write("Card number", "4111 1111 1111 1111");
+    app.write("Name on the card", "CINO");
+    app.write("Month it expires", "09");
+    app.write("Year it expires", "2030");
+    app.write("CVV", "123");
+    app.shot("form-card");
+    app.click("Save");
+    app.click("Visa");
+    assert_eq!(app.state().get_first().value, "CINO");
+    assert!(app.state().get_safe().filled);
+    app.shot("house-card");
 }

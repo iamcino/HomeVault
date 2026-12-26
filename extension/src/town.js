@@ -103,7 +103,6 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
     const street = state.street === undefined ? -1 : all.findIndex((one) => (one.street?.id ?? null) === state.street);
     const wanted = {
       streets: all.map(({ street, list }) => list.map(looks(street))),
-      undivided: !state.streets.length,
       pairs: pairs.filter(([a, b]) => !isAway.has(a) || !isAway.has(b)).map((pair) => pair.map((id) => where.get(id))),
       street: street < 0 ? null : street,
       houses: state.chosen || state.seeks || street < 0 ? looksAt : null,
@@ -112,7 +111,7 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
     if (mine !== turn) return;
     plan = made;
     plan.houses = plan.houses.map((spot) => ({ ...spot, item: all[spot.street].list[spot.house] }));
-    plan.signs = all.length > 1 ? all.map(({ street }, at) => [street?.name ?? text("noStreet"), plan.streets[at]]) : [];
+    plan.signs = all.length > 1 ? all.map(({ street }, at) => [street?.name ?? text("noStreet"), ...plan.signs[at]]) : [];
     build();
     place();
   }
@@ -134,15 +133,16 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
     // In the order of the plan, which is from the far ones to the near ones.
     for (const spot of plan.houses) {
       const { element } = homes.get(spot.item.id);
-      element.style.zIndex = 3 + spot.row * 3;
+      element.style.zIndex = spot.row * 3 + 2;
       if (element.parentNode !== world) world.append(element);
     }
     threads.firstChild.setAttribute("d", plan.threads);
     threads.setAttribute("viewBox", `0 0 ${plan.width} ${plan.height}`);
     signs.replaceChildren(
-      ...plan.signs.map(([name, x]) => {
+      ...plan.signs.map(([name, x, y]) => {
         const sign = make("span", { textContent: name });
         sign.style.left = `${(x / plan.width) * 100}%`;
+        sign.style.top = `${(y / plan.height) * 100}%`;
         return sign;
       }),
     );
@@ -182,7 +182,7 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
   function place() {
     if (!plan || !town.clientWidth) return;
     const [width, height] = [town.clientWidth, town.clientHeight];
-    const whole = clamp(Math.min(width / plan.width, (height - 24) / 600), width < 700 ? 0.62 : 0.5, 1.7);
+    const whole = clamp(Math.min(width / plan.width, (height - 24) / (plan.height - 30)), width < 700 ? 0.55 : 0.5, 1.7);
     const { view } = plan;
     const near = view ? clamp(Math.min((width * 0.94) / view[2], (height - 60) / view[3]), whole, NEAR) : whole;
     const all = plan.width * near;
@@ -224,21 +224,22 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
       // The hills go on where the town ends.
       const wide = Math.ceil(Math.max(plan.width, (width + 40) / whole) / 50) * 50;
       const large = clamp(Math.round((2200 / wide) * 8) / 8, 0.5, 1);
-      [110, 218, 380].forEach((y, number) => {
-        const box = [(plan.width - wide) / 2 - 58, y, wide + 116, [666, 558, 396][number]];
-        piece(`hill ${number}`, [0, 2, 5][number], box, "hill", large, number, wide);
+      plan.rows.forEach((y, row) => {
+        const hill = Math.min(row, 2);
+        const box = [(plan.width - wide) / 2 - 58, y - [122, 146, 142][hill], wide + 116, [666, 558, 396][hill]];
+        piece(`hill ${row}`, row * 3, box, "hill", large, hill, wide);
       });
-      piece("disc", 1, [plan.width * 0.74 - 18, -6, 108, 108], "disc", sharp(1));
+      piece("disc", 0, [plan.width * 0.74 - 18, -6, 108, 108], "disc", sharp(1));
       // Christmas or Tết.
       const feast = ["wool", "lacquer"].includes(look.chosen()) && state.items.length > 0;
-      if (feast) piece("decor", 1, [plan.width * 0.43 - 83, -18, 166, 226], "decor", sharp(1), 1);
-      plan.trees.forEach(({ kind, x, y, size, row }, number) => {
-        const layer = [2, 2, 5, 8][row];
-        piece(`tree ${number}`, layer, [x - 40 * size, y - 78 * size, 80 * size, 96 * size], "tree", sharp(1.15), kind);
-        if (!feast || row !== 3 || number % 2 === 0) return;
-        const man = number % 4 === 1;
+      if (feast) piece("decor", 1, [plan.square - 83, plan.rows[0] - 208, 166, 226], "decor", sharp(1), 1);
+      plan.trees.forEach(({ kind, x, y, size, row, roomy }, number) => {
+        if (feast && row < 2 && Math.abs(x - plan.square) < 62) return;
+        piece(`tree ${number}`, Math.max(row - 1, 0) * 3 + 1, [x - 40 * size, y - 78 * size, 80 * size, 96 * size], "tree", sharp(1.15), kind);
+        if (!feast || !roomy) return;
+        const man = number % 2 === 1;
         const [w, h, big] = man ? [80, 96, 1.05] : [90, 76, 0.8];
-        piece(`gift ${number}`, 8, [x + 26 - MARGIN * big, y + 4 - (h - MARGIN) * big, w * big, h * big], "decor", sharp(1), man ? 2 : 3);
+        piece(`gift ${number}`, row * 3 - 2, [x + 26 - MARGIN * big, y + 4 - (h - MARGIN) * big, w * big, h * big], "decor", sharp(1), man ? 2 : 3);
       });
     }
     for (const [key, canvas] of land) {
@@ -251,6 +252,7 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
       const { x, y, large, item } = spot;
       const [w, h] = [spot.width * large, spot.height * large];
       at(element, x - w / 2, y - h, w, h);
+      element.style.setProperty("--room", spot.room - 6);
       const edge = MARGIN * large;
       Object.assign(canvas.style, {
         left: `${-edge * whole}px`,

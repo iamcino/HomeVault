@@ -1,13 +1,16 @@
 //! The owner's side: an account opened with a master password.
 
+use std::cmp::Reverse;
+
 use http::Method;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vault_api::*;
 use vault_core::{
     code::{Code, Purpose},
-    item::{Item, Kind, Place},
+    item::{Item, Kind, Place, Secret},
     keys::{self, ItemKey, KdfSettings, VaultKey},
+    own::Street,
     passkey::Passkey,
     share::{Identity, PublicKey, Share},
 };
@@ -16,7 +19,7 @@ use zeroize::Zeroizing;
 use crate::{
     agent::{approval_context, request_context, AgentKeys},
     second::{HalfLogin, LoginStep},
-    Api, Decision, Error, Request, Result,
+    streets, Api, Decision, Error, Request, Result,
 };
 
 /// A device that is logged in. It holds the token, but the vault stays closed
@@ -46,6 +49,24 @@ pub struct Entry {
     pub item: Item,
     revision: u64,
     key: ItemKey,
+    /// The password that the vault has, to keep it when it is changed.
+    saved: Secret,
+}
+
+/// All that is in a vault.
+#[derive(Default)]
+pub struct Contents {
+    pub entries: Vec<Entry>,
+    /// What the person deleted, which can still be had back.
+    pub trash: Vec<Entry>,
+    pub streets: Vec<Street>,
+}
+
+fn password(item: &Item) -> Secret {
+    match &item.kind {
+        Kind::Login(login) => login.password.clone(),
+        _ => Secret::default(),
+    }
 }
 
 #[derive(Clone)]
@@ -79,6 +100,7 @@ impl Entry {
     pub(crate) fn new(item: Item, key: ItemKey) -> Self {
         Self {
             id: Uuid::new_v4(),
+            saved: password(&item),
             item,
             revision: 0,
             key,
@@ -318,9 +340,25 @@ impl Vault {
 
     /// The person's items, without what is only kept like one.
     pub fn read(&self, all: &Changes) -> Result<Vec<Entry>> {
-        let mut entries = self.read_all(all)?;
-        entries.retain(|entry| !matches!(entry.item.kind, Kind::Streets(_)));
-        Ok(entries)
+        Ok(self.contents(all)?.entries)
+    }
+
+    pub fn contents(&self, all: &Changes) -> Result<Contents> {
+        let mut found = Contents::default();
+        let mut lists = Vec::new();
+        for entry in self.read_all(all)? {
+            match (&entry.item.kind, entry.item.own.trashed) {
+                (Kind::Streets(_), _) => lists.push(entry),
+                (_, Some(_)) => found.trash.push(entry),
+                (_, None) => found.entries.push(entry),
+            }
+        }
+        found.streets = streets::join(lists);
+        // The last one that was deleted comes first.
+        found
+            .trash
+            .sort_by_key(|entry| Reverse(entry.item.own.trashed));
+        Ok(found)
     }
 
     /// For a copy of the vault, which must have everything.
@@ -335,9 +373,11 @@ impl Vault {
     fn open(&self, stored: &StoredItem) -> Result<Entry> {
         let key = ItemKey::unwrap(&stored.key.0, &self.key, self.account, stored.id)?;
         let place = self.place(stored.id, stored.revision);
+        let item = Item::open_own(&stored.content.0, &key, place, &self.key)?;
         Ok(Entry {
             id: stored.id,
-            item: Item::open_own(&stored.content.0, &key, place, &self.key)?,
+            saved: password(&item),
+            item,
             revision: stored.revision,
             key,
         })
@@ -346,6 +386,7 @@ impl Vault {
     pub fn add(&self, item: Item) -> Result<Entry> {
         let mut entry = Entry {
             id: Uuid::new_v4(),
+            saved: password(&item),
             item,
             revision: 0,
             key: ItemKey::generate()?,
@@ -366,6 +407,7 @@ impl Vault {
             (Some(item), stored) => {
                 let mut entry = Entry {
                     id,
+                    saved: password(&item),
                     item,
                     revision: stored.map_or(0, |stored| stored.revision),
                     key: ItemKey::generate()?,
@@ -377,11 +419,46 @@ impl Vault {
         }
     }
 
-    /// Saves a changed item. Fails when it was changed elsewhere meanwhile.
+    /// Saves a changed item, and keeps the password that it had. Fails when it
+    /// was changed elsewhere meanwhile.
     pub fn update(&self, entry: &mut Entry) -> Result<()> {
+        let new = password(&entry.item);
+        let own = &mut entry.item.own;
+        own.keep_old(&entry.saved, new.as_str(), crate::now());
         self.save(entry, None)
     }
 
+    /// Puts an item in the trash, and takes it back from every agent.
+    pub fn trash(&self, entry: &Entry) -> Result<()> {
+        let mut gone = Entry {
+            id: entry.id,
+            item: entry.item.clone(),
+            revision: entry.revision,
+            key: ItemKey::generate()?,
+            saved: Secret::default(),
+        };
+        gone.item.own.trashed = Some(crate::now());
+        self.save(&mut gone, Some(Vec::new()))
+    }
+
+    /// Takes an item out of the trash.
+    pub fn restore(&self, entry: &mut Entry) -> Result<()> {
+        let trashed = entry.item.own.trashed.take();
+        let done = self.save(entry, None);
+        if done.is_err() {
+            entry.item.own.trashed = trashed;
+        }
+        done
+    }
+
+    /// Deletes what was in the trash for long enough. What another device does
+    /// at the same moment is no trouble.
+    pub fn empty_trash(&self, trash: &mut Vec<Entry>) {
+        let now = crate::now();
+        trash.retain(|entry| !entry.item.own.is_over(now) || self.delete(entry).is_err());
+    }
+
+    /// For good. [`Self::trash`] is what a person expects first.
     pub fn delete(&self, entry: &Entry) -> Result<()> {
         let path = format!("/api/items/{}?base={}", entry.id, entry.revision);
         self.api.tell(Method::DELETE, &path, &())
@@ -398,6 +475,7 @@ impl Vault {
         let path = format!("/api/items/{}", entry.id);
         let saved: Saved = self.api.call(Method::PUT, &path, &put)?;
         entry.revision = saved.revision;
+        entry.saved = password(&entry.item);
         Ok(())
     }
 

@@ -16,7 +16,7 @@ mod twice;
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -33,14 +33,14 @@ use vault_agents::{
 };
 use vault_api::{Change, Device, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_client::{
-    about, second::LoginStep, site::Call, streets, Agent, Draft, Entry, Field, Lasts, Request,
-    Session, Vault,
+    about, second::LoginStep, site::Call, streets, Agent, Contents, Draft, Entry, Field, Lasts,
+    Request, Session, Vault,
 };
 use vault_core::{
     code::Code as VaultCode,
-    generator,
+    generator::{self, Options},
     item::{Item, Kind, Secret},
-    own::{Hidden, Street},
+    own::{Hidden, Street, TRASH_KEEPS},
     strength::Strength,
     totp::Totp,
 };
@@ -206,7 +206,7 @@ pub enum Cmd {
     FetchLogos(bool),
     /// Whether to look for a newer version of this app.
     CheckNewer(bool),
-    /// The page of the newer version.
+    /// Puts the newer version in place, or shows its page.
     OpenNewer,
     /// Where people make the PIN that Windows Hello needs.
     PinSettings,
@@ -270,11 +270,16 @@ pub enum Cmd {
     },
     /// Copies a recovery code and crosses it out, or takes that back.
     UseCode(usize),
-    Generate,
+    /// Makes a password. With options, they stay for the next one.
+    Generate(Option<Options>),
     /// Makes a password that can be pasted right away.
     NewPassword,
-    Save(Draft),
+    Save(Box<Draft>),
+    /// Puts the chosen item in the trash.
     Delete,
+    /// Takes one out of the trash.
+    Untrash(String),
+    DeleteForGood(String),
     Share {
         agent: String,
         how: Sharing,
@@ -358,6 +363,8 @@ pub enum Update {
     Mailed,
     /// Brings the window up.
     Front,
+    /// The app closes, for its installer.
+    Leave,
     /// Brings it up for a question about a passkey.
     Asked,
     /// That question is answered, so people can go back to where they were.
@@ -414,6 +421,8 @@ pub struct View {
     pub newer: NewerView,
     pub coming: ComingView,
     pub twice: TwiceView,
+    pub trash: Vec<TrashRow>,
+    pub making: Options,
     /// Where the vault can be kept in sync.
     pub clouds: Vec<CloudRow>,
     /// The browser is open for signing in there.
@@ -446,6 +455,14 @@ pub struct View {
     pub hello: bool,
     pub offered: Offered,
     pub passkey: Option<PasskeyView>,
+}
+
+/// An item that can still be had back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrashRow {
+    pub id: String,
+    pub name: String,
+    pub left: Text,
 }
 
 /// Where the account is logged in.
@@ -488,6 +505,8 @@ pub struct Detail {
     /// The recovery codes. They are empty while they are hidden.
     pub codes: Vec<CodeRow>,
     pub codes_seen: bool,
+    /// The passwords from before, each with the day until which it was used.
+    pub old: Vec<FieldRow>,
     /// From 0, weak, to 2. None without a password.
     pub strength: Option<i32>,
     /// How often it was seen among stolen ones.
@@ -571,6 +590,8 @@ pub struct WaitingRow {
     pub request: String,
     pub agent: String,
     pub items: Vec<String>,
+    /// How they look from the street.
+    pub houses: Vec<(String, vault_town::House, Option<Png>)>,
     pub command: String,
     pub purpose: String,
     pub change: bool,
@@ -606,6 +627,8 @@ struct Settings {
     cabinet: Option<bool>,
     /// The vault stays open, whatever `lock_after` says.
     stay: bool,
+    /// How passwords are made.
+    making: Options,
 }
 
 impl Default for Settings {
@@ -619,6 +642,7 @@ impl Default for Settings {
             hide_screen: false,
             cabinet: None,
             stay: false,
+            making: Options::default(),
         }
     }
 }
@@ -690,6 +714,15 @@ pub trait Computer {
     fn releases(&self) -> String {
         vault_client::newer::SERVICE.into()
     }
+    /// Where the installer of the next version waits. None when no installer
+    /// put this app here.
+    fn updates(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Starts it. It closes the app, puts the new one in place and opens it.
+    fn update(&mut self, _setup: &Path) -> Result<()> {
+        Err("this app was not installed".into())
+    }
     /// Who knows about stolen passwords.
     fn leaks(&self) -> String {
         vault_client::leaks::SERVICE.into()
@@ -735,6 +768,7 @@ pub struct Desk {
 struct Open {
     vault: Vault,
     entries: Vec<Entry>,
+    trash: Vec<Entry>,
     streets: Vec<Street>,
     uses: town::Uses,
     leaks: leaks::Leaks,
@@ -804,7 +838,7 @@ impl Desk {
         self.last_use = Instant::now();
         let quiet = matches!(
             cmd,
-            Cmd::Touch | Cmd::CopyText(_) | Cmd::Generate | Cmd::EditValue(_)
+            Cmd::Touch | Cmd::CopyText(_) | Cmd::Generate(None) | Cmd::EditValue(_)
         );
         let mut updates = match self.run(cmd) {
             Ok(updates) => updates,
@@ -1107,7 +1141,11 @@ impl Desk {
             }
             Cmd::FetchLogos(on) => self.fetch_logos(on)?,
             Cmd::CheckNewer(on) => self.check_newer(on)?,
-            Cmd::OpenNewer => self.open_newer()?,
+            Cmd::OpenNewer => {
+                if self.open_newer()? {
+                    return Ok(vec![Update::Leave]);
+                }
+            }
             Cmd::Refresh => {
                 self.find_apps();
                 self.opened()?.fetch()?;
@@ -1303,12 +1341,16 @@ impl Desk {
                 };
                 return Ok(vec![Update::Form(Box::new(draft))]);
             }
-            Cmd::Generate => {
-                let password = generator::password(&Default::default())?;
+            Cmd::Generate(options) => {
+                if let Some(options) = options {
+                    self.settings.making = options;
+                    self.save_settings()?;
+                }
+                let password = generator::password(&self.settings.making)?;
                 return Ok(vec![Update::Password(password.to_string())]);
             }
             Cmd::NewPassword => {
-                let password = generator::password(&Default::default())?;
+                let password = generator::password(&self.settings.making)?;
                 self.copy(password.to_string())?;
                 return Ok(vec![Update::Done(text(
                     "Đã sao chép một mật khẩu mới",
@@ -1318,7 +1360,7 @@ impl Desk {
             Cmd::Save(draft) => {
                 let is_new = draft.id.is_empty();
                 let open = self.opened()?;
-                open.save(draft)?;
+                open.save(*draft)?;
                 let chosen = open.chosen.filter(|_| is_new);
                 // It is built where the person looks.
                 if let (Some(id), Where::Street(Some(street))) = (chosen, open.place) {
@@ -1333,10 +1375,30 @@ impl Desk {
             }
             Cmd::Delete => {
                 let open = self.opened()?;
-                open.vault.delete(open.chosen()?)?;
+                open.vault.trash(open.chosen()?)?;
                 open.chosen = None;
                 open.fetch()?;
-                return Ok(vec![Update::Done(text("Đã xóa", "Deleted"))]);
+                return Ok(vec![Update::Done(text(
+                    "Đã bỏ vào thùng rác, giữ 30 ngày",
+                    "In the trash for 30 days",
+                ))]);
+            }
+            Cmd::Untrash(id) => {
+                let open = self.opened()?;
+                let entry = open.trash.iter_mut().find(|one| one.id.to_string() == id);
+                open.vault.restore(entry.ok_or("the item is gone")?)?;
+                open.fetch()?;
+                return Ok(vec![Update::Done(text("Đã khôi phục", "It is back"))]);
+            }
+            Cmd::DeleteForGood(id) => {
+                let open = self.opened()?;
+                let entry = open.trash.iter().find(|one| one.id.to_string() == id);
+                open.vault.delete(entry.ok_or("the item is gone")?)?;
+                open.fetch()?;
+                return Ok(vec![Update::Done(text(
+                    "Đã xóa vĩnh viễn",
+                    "Deleted for good",
+                ))]);
             }
             Cmd::Share {
                 agent,
@@ -1359,7 +1421,7 @@ impl Desk {
                 let (agent, ticket) = approve::set_up_agent(&home, &server, &code)?;
                 open.fetch()?;
                 return Ok(vec![Update::Ticket {
-                    agent,
+                    agent: called(&agent),
                     ticket: ticket.to_string(),
                 }]);
             }
@@ -1521,6 +1583,7 @@ impl Desk {
             twice,
             place: Where::Everywhere,
             entries: Vec::new(),
+            trash: Vec::new(),
             agents: Vec::new(),
             shares: Vec::new(),
             waiting: Vec::new(),
@@ -1643,7 +1706,10 @@ impl Desk {
         }
         let news = self.tick_leaks() | self.tick_logos() | self.tick_newer();
         let Some(open) = &mut self.open else {
-            return Vec::new();
+            return match news {
+                true => vec![self.view()],
+                false => Vec::new(),
+            };
         };
         if let Some(name) = open.phones.tick(&open.vault, &open.agents) {
             let done = Text(format!("Đã ghép {name}"), format!("{name} is paired"));
@@ -1688,6 +1754,7 @@ impl Desk {
         let mut view = View {
             lock_after: self.settings.lock_after,
             tray: self.settings.tray,
+            making: self.settings.making.clone(),
             stays: self.stays(),
             starts: self.computer.starts(),
             hides: self
@@ -1730,6 +1797,7 @@ impl Desk {
             view.logos = open.logos_view(self.settings.fetch_logos);
             view.coming = open.coming_view();
             view.twice = open.twice_view();
+            view.trash = open.trash.iter().map(in_trash).collect();
             let browsers = open.browsers.paired.iter();
             view.browsers = browsers
                 .map(|one| BrowserRow {
@@ -1817,8 +1885,13 @@ fn actions(query: &str) -> Vec<(&'static str, Text)> {
 impl Open {
     fn fetch(&mut self) -> Result<()> {
         let all = self.vault.sealed_items()?;
-        let mut entries = self.vault.read(&all)?;
-        self.streets = streets::of(&self.vault, &all)?;
+        let Contents {
+            mut entries,
+            mut trash,
+            streets,
+        } = self.vault.contents(&all)?;
+        self.vault.empty_trash(&mut trash);
+        (self.trash, self.streets) = (trash, streets);
         entries.sort_by_cached_key(|entry| entry.item.name.to_lowercase());
         self.agents = self.vault.agents()?;
         self.shares = self.vault.shares()?;
@@ -1868,6 +1941,8 @@ impl Open {
             entry.item = before;
             return done;
         }
+        // They may stand in another order now.
+        self.revealed.retain(|key| !key.starts_with(OLD));
         self.fetch()
     }
 
@@ -2052,6 +2127,13 @@ impl Open {
                 request: id.to_string(),
                 agent: agent(account),
                 items: request.items.iter().map(name).collect(),
+                houses: self
+                    .town()
+                    .houses
+                    .into_iter()
+                    .filter(|one| request.items.iter().any(|item| item.to_string() == one.id))
+                    .map(|one| (one.name, one.house, one.logo))
+                    .collect(),
                 command: match &request.passkey {
                     Some(passkey) => {
                         format!("{}, {}", plain(&passkey.rp_id), plain(&passkey.user_name))
@@ -2190,6 +2272,11 @@ impl Open {
             },
             used: one.used.map(day),
         });
+        let old = item.own.old.iter().enumerate().map(|(at, one)| {
+            let until = day(one.until);
+            let label = Text(format!("Dùng tới {until}"), format!("Used until {until}"));
+            self.field(item, &format!("{OLD}{at}"), label, true)
+        });
         let password = Field::Password.of(item);
         let twins = self.twins(entry).into_iter();
         let twins: Vec<_> = twins.map(|one| plain(&one.item.name)).collect();
@@ -2208,6 +2295,7 @@ impl Open {
             fields: fields.collect(),
             codes: codes.collect(),
             codes_seen,
+            old: old.collect(),
             strength: password.map(|password| Strength::of(password) as i32),
             leaked: self.leaks.times(entry).map(leaks::counted),
             logo: self.logo(entry),
@@ -2224,6 +2312,7 @@ impl Open {
 const CODES: &str = "codes";
 const HIDDEN: &str = "hidden:";
 const LOGO: &str = "logo";
+const OLD: &str = "old:";
 
 fn value(item: &Item, key: &str) -> Option<String> {
     let value = if key == CODES {
@@ -2233,6 +2322,9 @@ fn value(item: &Item, key: &str) -> Option<String> {
     } else if let Some(at) = key.strip_prefix(HIDDEN) {
         let one = item.own.hidden.get(at.parse::<usize>().ok()?)?;
         one.value.as_str().into()
+    } else if let Some(at) = key.strip_prefix(OLD) {
+        let one = item.own.old.get(at.parse::<usize>().ok()?)?;
+        one.password.as_str().into()
     } else {
         match field(key).ok()? {
             Field::Url => item.urls.join("\n"),
@@ -2245,6 +2337,8 @@ fn value(item: &Item, key: &str) -> Option<String> {
 fn set_value(item: &mut Item, key: &str, value: &str) -> Result<()> {
     if key == CODES {
         item.own.set_codes(value, now());
+    } else if key == "old" {
+        item.own.old.clear();
     } else if key == LOGO {
         item.own.logo = logos::chosen(value)?;
     } else if key == "name" {
@@ -2390,6 +2484,16 @@ fn lasting(lasts: Lasts) -> Text {
         hours => (hours / 24, "ngày", "days"),
     };
     Text(format!("{count} {vi}"), format!("{count} {en}"))
+}
+
+fn in_trash(entry: &Entry) -> TrashRow {
+    let over = entry.item.own.trashed.unwrap_or_default() + TRASH_KEEPS;
+    let days = over.saturating_sub(now()).div_ceil(86_400);
+    TrashRow {
+        id: entry.id.to_string(),
+        name: plain(&entry.item.name),
+        left: Text(format!("Còn {days} ngày"), format!("Days left: {days}")),
+    }
 }
 
 /// Only shown in the settings, so nothing waits for it to work.

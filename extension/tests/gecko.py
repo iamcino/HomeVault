@@ -175,7 +175,7 @@ class Test:
         shows = lambda page, find: self.until(find, lambda: re.search(find, self.ask(page, "text") or ""))
         self.press("vault.html", "Account")
         self.press("vault.html", "Two-step login")
-        self.press("vault.html", "Turn on Authenticator app")
+        self.press("vault.html", "Authenticator app")
         secret = shows("vault.html", r"(?:[A-Z2-7]{4} ){4,}[A-Z2-7]{1,4}").group().replace(" ", "")
         fill("vault.html", "6-digit code", common.totp(secret, -1))
         fill("vault.html", "Master password", common.MASTER)

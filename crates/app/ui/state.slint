@@ -29,6 +29,7 @@ export struct HouseRow {
     y: length,
     width: length,
     height: length,
+    room: length,
     agents: int,
     away: bool,
     chosen: bool,
@@ -45,14 +46,20 @@ export struct ComingRow { step: Coming, file: string, new: int, known: int, fold
 export enum Tidy { open, close, reveal, merge, merge-all, keep, apart, later, undo }
 export struct TwiceRow { open: bool, groups: int, plain: int, at: int, same: bool, seen: bool, agents: string, can-undo: bool }
 export struct CopyRow { id: string, name: string, about: string, sites: string, password: string, has-password: bool, more: Words, agents: string }
+// What is in the trash, and how long it still is.
+export struct TrashRow { id: string, name: string, left: Words }
+// How passwords are made.
+export struct MakingRow { length: int, upper: bool, digits: bool, symbols: bool }
 // The check for stolen passwords, and what it found.
 export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed: bool }
 // The logos of the websites, and how many have one.
 export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 // A later version of this app. Empty when there is none.
-export struct NewerRow { on: bool, version: string, current: string }
-export struct TreeRow { kind: int, x: length, y: length, size: float }
-export struct SignRow { name: Words, x: length }
+export struct NewerRow { on: bool, version: string, ready: bool, current: string }
+export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
+// The houses and trees on one slope of a hill.
+export struct TownRow { y: length, hill: int, houses: [HouseRow], trees: [TreeRow] }
+export struct SignRow { name: Words, x: length, y: length }
 export struct StreetRow { id: string, name: Words, count: int, on: bool }
 // An agent beside the town. `app` is the AI on this computer that it is.
 export struct GuestRow { id: string, name: string, count: int, app: string, title: string }
@@ -70,6 +77,7 @@ export struct WaitingRow {
     passkey: bool,
     plan: bool,
     lasts: Words,
+    homes: [HouseRow],
 }
 export struct PlanRow {
     agent: string,
@@ -90,6 +98,12 @@ export struct Draft {
     password: string,
     totp: string,
     notes: string,
+    card: bool,
+    holder: string,
+    number: string,
+    month: string,
+    year: string,
+    code: string,
 }
 // `rule` counts as `RULES` in show.rs does.
 export struct AddressRow { url: string, rule: int }
@@ -333,6 +347,15 @@ export global State {
     callback take-back(agent: string, item: string);
     callback take-all-back(agent: string);
     callback generate();
+    callback make(how: MakingRow);
+    callback untrash(id: string);
+    callback delete-for-good(id: string);
+    in property <[TrashRow]> trash;
+    in property <MakingRow> making: { length: 20, upper: true, digits: true, symbols: true };
+    // The password in the open field was made here, so it can be made anew.
+    in-out property <bool> made;
+    // The passwords from before.
+    in property <[FieldRow]> old;
     callback add-address();
     callback save(draft: Draft);
     callback delete();
@@ -351,12 +374,11 @@ export global State {
 // The town as Rust built it, and the pictures it is made of.
 export global Town {
     in property <length> width: 1100px;
-    in property <[HouseRow]> far;
-    in property <[HouseRow]> middle;
-    in property <[HouseRow]> front;
-    in property <[TreeRow]> trees-far;
-    in property <[TreeRow]> trees-middle;
-    in property <[TreeRow]> trees-front;
+    in property <length> height: 640px;
+    // Where the large tree of a season stands.
+    in property <length> square;
+    // Those behind come first.
+    in property <[TownRow]> rows;
     in property <[SignRow]> signs;
     in property <string> threads;
     // What to look at.
@@ -370,6 +392,8 @@ export global Town {
     in property <length> here-y;
     in property <length> here-height: 100px;
     in property <[StreetRow]> streets;
+    // Which of them is looked at, or -1.
+    in property <int> street-on: -1;
     in property <[string]> street-names-vi;
     in property <[string]> street-names-en;
     // Only a street or what one agent may use is shown.

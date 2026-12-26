@@ -185,6 +185,10 @@ pub fn remove() -> Result<(), Failure> {
     if let Some(link) = shortcut() {
         let _ = fs::remove_file(link);
     }
+    // Installers that the app fetched.
+    if let Some(local) = dirs::data_local_dir() {
+        let _ = fs::remove_dir_all(local.join("Home Vault Update"));
+    }
     let _ = set_command(&folder, false);
     for browser in BROWSERS {
         let key = format!(r"Software\{browser}\NativeMessagingHosts\pw.cino.home_vault");

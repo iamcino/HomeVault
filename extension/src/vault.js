@@ -441,6 +441,27 @@
       names.length && text("sameLock", names.join(", ")),
     ].filter(Boolean);
     const sharing = make("div");
+    const share = () => sharing.replaceChildren(make("h2", { textContent: text("canUse") }), sharesOf(id));
+    // What is not there yet is behind one button.
+    const hidden = own.hidden(item);
+    const place = make("div");
+    const begin = (made) => {
+      const box = made.classList.contains("group") ? made : make("div", { className: "group" }, made);
+      box.dataset.new = "";
+      place.replaceChildren(box);
+      [...box.querySelectorAll("button")].at(-1).click();
+    };
+    const more = [
+      [text("addHidden"), () => begin(hidden.add)],
+      !item.codes.all && [text("recoveryCodes"), () => begin(own.codes(item))],
+      !item.logo_link && ["Logo", () => begin(own.logo(item, !!picture))],
+      !item.code && item.login && [text("totpSetup"), () => edit(id, "totp")],
+      !agentsOf(item).length && [text("letAgent"), () => (now.agents.length ? share() : go("agents"))],
+    ].filter(Boolean);
+    const adding = make("div", { className: "group more", hidden: true }, ...more.map(([words, open]) => button("way", words, () => {
+      adding.hidden = true;
+      open();
+    })));
     detail.replaceChildren(
       make(
         "div",
@@ -452,16 +473,21 @@
         sure("wide danger", text("delete"), async () => {
           if (!(await manage({ call: "delete", id }))) return;
           now.chosen = null;
+          say(text("inTrash"));
           await items();
         }),
       ),
       troubles.length ? make("div", { className: "troubles" }, ...troubles.map((why) => make("p", { className: "trouble", textContent: why }))) : "",
       make("div", { className: "group" }, ...fields),
-      own.codes(item),
-      make("div", { className: "group" }, ...own.hidden(item), own.logo(item, !!picture), own.street(item, now.streets)),
+      own.old(item) ?? "",
+      item.codes.all ? own.codes(item) : "",
+      make("div", { className: "group" }, ...hidden.rows, item.logo_link ? own.logo(item, !!picture) : "", own.street(item, now.streets)),
       sharing,
+      place,
+      make("div", {}, button("wide", text("add"), () => (adding.hidden = !adding.hidden))),
+      adding,
     );
-    if (now.agents.length) sharing.replaceChildren(make("h2", { textContent: text("canUse") }), sharesOf(id));
+    if (agentsOf(item).length) share();
   }
 
   /** A field of the item. The whole row copies. `value` gets what is behind
@@ -471,23 +497,21 @@
     const words = shown instanceof Node ? shown : make("span", { className: "value", textContent: secret ? HIDDEN : shown });
     let open = false;
     const eye = secret
-      ? small("eye-off", text("reveal"), async () => {
+      ? button("link quiet", text("reveal"), async () => {
           const real = open ? HIDDEN : await value();
           if (real === undefined) return;
           open = !open;
           words.textContent = real;
-          const said = text(open ? "hide" : "reveal");
-          eye.setAttribute("aria-label", said);
-          eye.title = said;
-          eye.replaceChildren(icon(open ? "eye" : "eye-off"));
+          eye.textContent = text(open ? "hide" : "reveal");
         })
       : null;
-    const take = small("copy", `${text("copy")} ${label}`, async () => {
+    const take = button("link", text("copy"), async () => {
       const real = await value();
       if (real === undefined) return;
       await copy(real);
       flash(row);
     });
+    take.setAttribute("aria-label", `${text("copy")} ${label}`);
     take.classList.add("take");
     const row = make("div", { className: "field copies" }, make("div", {}, make("span", { textContent: label }), words, make("span", { className: "copied", ariaHidden: "true", textContent: text("wasCopied") })), eye, extra, take);
     row.addEventListener("click", (event) => {
@@ -552,7 +576,7 @@
     return make("div", { className: "group" }, ...rows);
   }
 
-  async function edit(id) {
+  async function edit(id, first = "name") {
     const draft = id ? await manage({ call: "draft", id }) : { id: "", login: true };
     const { street } = now.place;
     if (!draft) return;
@@ -566,9 +590,40 @@
     };
     const strong = small("generate", text("generate"), async (event) => {
       event.preventDefault();
-      const made = await manage({ call: "generate" });
-      if (made) inputs.password.value = made.password;
+      await generate();
     });
+    // For websites that do not take every password. A change makes a new one.
+    const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64];
+    const how = { length: 20, upper: true, digits: true, symbols: true, ...JSON.parse(localStorage.making ?? "{}") };
+    const recipe = make("div", { className: "recipe", hidden: true });
+    async function generate() {
+      const made = await manage({ call: "generate", options: how });
+      if (!made) return;
+      inputs.password.value = made.password;
+      inputs.password.type = "text";
+      localStorage.making = JSON.stringify(how);
+      const at = LENGTHS.indexOf(how.length);
+      const longer = (by) => {
+        const made = button("link", by > 0 ? "+" : "−", () => {
+          how.length = LENGTHS[at + by];
+          generate();
+        });
+        made.disabled = !LENGTHS[at + by];
+        made.setAttribute("aria-label", text(by > 0 ? "longer" : "shorter"));
+        return made;
+      };
+      const part = (key, words, label) => {
+        const made = button("link part", words, () => {
+          how[key] = !how[key];
+          generate();
+        });
+        made.setAttribute("aria-label", text(label));
+        made.setAttribute("aria-pressed", how[key]);
+        return made;
+      };
+      recipe.replaceChildren(longer(-1), make("b", { textContent: how.length }), longer(1), part("upper", "ABC", "capitals"), part("digits", "123", "digits"), part("symbols", "#$&", "symbols"));
+      recipe.hidden = false;
+    }
     const addresses = make("div", { className: "fields addresses" });
     const address = ({ url, rule } = { url: "", rule: "site" }) => {
       const input = make("input", { type: "text", value: url, inputMode: "url", ariaLabel: text("url"), spellcheck: false, autocomplete: "off" });
@@ -585,13 +640,28 @@
       { className: "fields", hidden: !draft.login },
       field("username", "username"),
       field("password", "password", {}, strong),
+      recipe,
       field("totp", "totpSetup"),
     );
+    const cardInputs = {};
+    const ofCard = (name, label, properties = {}) => {
+      cardInputs[name] = make("input", { type: "text", value: draft.card?.[name] ?? "", spellcheck: false, autocomplete: "off", ...properties });
+      return make("label", { className: "field" }, text(label), cardInputs[name]);
+    };
+    const card = make(
+      "div",
+      { className: "fields", hidden: !draft.card },
+      ofCard("number", "number", { inputMode: "numeric" }),
+      ofCard("holder", "holder"),
+      make("div", { className: "with" }, ofCard("expiry_month", "expiry_month", { placeholder: "MM" }), ofCard("expiry_year", "expiry_year", { placeholder: "YYYY" }), ofCard("code", "security")),
+    );
     const kind = make("select", { ariaLabel: text("kind") });
-    kind.append(make("option", { value: "login", textContent: text("kindLogin") }), make("option", { value: "note", textContent: text("kindNote") }));
+    for (const [value, words] of [["login", "kindLogin"], ["card", "kindCard"], ["note", "kindNote"]]) kind.append(make("option", { value, textContent: text(words) }));
     kind.addEventListener("change", () => {
       draft.login = kind.value === "login";
+      draft.card = kind.value === "card" ? {} : null;
       login.hidden = !draft.login;
+      card.hidden = !draft.card;
     });
     const save = make("button", { type: "submit", className: "wide main", textContent: text("save") });
     const form = make(
@@ -600,6 +670,7 @@
       make("div", { className: "top" }, make("h1", { textContent: text(id ? "edit" : "addItem") }), id ? null : kind),
       field("name", "itemName", { required: true }),
       login,
+      card,
       make("div", { className: "field" }, text("url"), addresses, make("div", {}, button("link", text("addAddress"), () => address().focus()))),
       field("notes", "notes", { tag: "textarea" }),
       make("div", { className: "end" }, button("wide", text("cancel"), () => show(id)), save),
@@ -609,7 +680,8 @@
       save.disabled = true;
       const values = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value]));
       const rows = [...addresses.children].map(({ children: [url, rule] }) => ({ url: url.value, rule: rule.value }));
-      const done = await manage({ call: "save", draft: { ...draft, ...values, addresses: rows } });
+      const typed = draft.card && Object.fromEntries(Object.entries(cardInputs).map(([name, input]) => [name, input.value.trim()]));
+      const done = await manage({ call: "save", draft: { ...draft, ...values, card: typed, addresses: rows } });
       save.disabled = false;
       if (!done) return;
       // A new house stands on the street that is looked at.
@@ -621,10 +693,10 @@
     });
     forms++;
     detail.replaceChildren(form);
-    inputs.name.focus();
+    inputs[first].focus();
   }
 
-  const own = globalThis.homeVaultOwn({ manage, say, copy, small, button, copies, refresh });
+  const own = globalThis.homeVaultOwn({ manage, say, copy, button, copies, refresh });
   const twice = globalThis.homeVaultTwice({ main, manage, say, button, small, called, labelOf, back: () => go("items") });
 
   const door = globalThis.homeVaultAsks({ tell, manage, say, button, called, step });
@@ -683,13 +755,18 @@
   async function account() {
     const [found, steps] = [await manage({ call: "mail" }), await tell({ type: "second" })];
     const [settings, known] = [await tell({ type: "settings" }), await tell({ type: "devices" })];
-    const phones = await manage({ call: "phones" });
-    if (!found || !steps || !settings || !known || !phones || now.page !== "account") return;
+    const [phones, trash] = [await manage({ call: "phones" }), await manage({ call: "trash" })];
+    if (!found || !steps || !settings || !known || !phones || !trash || now.page !== "account") return;
     const { second, site } = steps;
     const row = (title, hint, ...buttons) =>
       make("div", { className: "field" }, make("div", {}, make("span", { className: "value", textContent: title }), make("span", { textContent: hint })), ...buttons);
     const press = (key, label, work) => make("button", { type: "button", className: "wide", textContent: text(key), label, onclick: work });
-    const turn = (on, title, work) => press(on ? "turnOff" : "turnOn", `${text(on ? "turnOff" : "turnOn")} ${title}`, work);
+    // It moves only when what it stands for has changed.
+    const turn = (on, title, work) => {
+      const made = make("button", { type: "button", className: "switch", role: "switch", label: title, onclick: work }, make("i"));
+      made.setAttribute("aria-checked", !!on);
+      return made;
+    };
     const off = (title, change) => () => confirm({ title, hint: text("confirmHint"), action: text("turnOff"), change: () => change });
 
     const mail = row(text("mail"), found.email ?? text(found.on ? "mailHint" : "noMail"), found.on ? press(found.email ? "change" : "add", null, () => setMail(found.email)) : null);
@@ -743,6 +820,19 @@
           if (name) say(text("phonePaired", name));
         }))
       : null);
+    const deleted = trash.items.map(({ id, name, at }) => {
+      const days = Math.ceil((at + trash.keeps - Date.now() / 1000) / 86400);
+      const act = (made) => {
+        made.setAttribute("aria-label", `${made.textContent} ${name}`);
+        return made;
+      };
+      const done = async (call, words) => {
+        if (!(await manage({ call, id })) || !(await load())) return;
+        await account();
+        if (words) say(text(words));
+      };
+      return row(name, text("daysLeft", `${days}`), act(button("wide", text("putBack"), () => done("restore", "isBack"))), act(sure("wide danger", text("forGood"), () => done("delete_for_good"))));
+    });
     main.className = "single";
     main.replaceChildren(
       make("h1", { textContent: text("accountPage") }),
@@ -761,6 +851,7 @@
           row(text("importTitle"), text("importHint"), press("chooseFile", null, importFile)),
           row(text("exportTitle"), text("exportHint"), press("exportTo", null, exportFile)),
         ),
+        deleted.length ? sheet("trash", "delete", `${deleted.length}`, ...deleted) : "",
         sheet("appearance", "look", "", materials()),
       ),
     );

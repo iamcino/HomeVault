@@ -1,11 +1,13 @@
 import {
     Theme, Lang, Page, PageHeader, Row, TextField,
-    Material, MaterialSurface, MaterialButton, NoticeStrip, NoticeKind,
+    Material, MaterialSurface, MaterialButton, MaterialSheet, NoticeStrip, NoticeKind,
 } from "@cino-ui";
-import { State, WaitingRow, AgentRow } from "state.slint";
+import { Town, HouseRow, State, WaitingRow, AgentRow } from "state.slint";
 import { SecretField, Labelled, Card, Rule, Empty } from "parts.slint";
 import { Glyphs } from "glyphs.slint";
 import { Glyph, Pick } from "touch.slint";
+import { Lantern } from "town.slint";
+import { Paints, LogoTile } from "words.slint";
 
 component Request {
     in property <WaitingRow> asked;
@@ -31,15 +33,14 @@ component Request {
     // The ones that wait lie under it.
     if State.waiting.length > 2: MaterialSurface { x: 24px; y: 20px; width: root.width - 48px; height: root.height; opacity: 0.5; seed: 9; }
     if State.waiting.length > 1: MaterialSurface { x: 12px; y: 10px; width: root.width - 24px; height: root.height; opacity: 0.8; seed: 8; }
-    MaterialSurface {
-        seed: 7;
+    MaterialSheet { width: 100%; height: 100%; seed: 7; }
+    Rectangle {
         VerticalLayout {
             padding: Theme.sp-6;
             spacing: Theme.sp-4;
-            HorizontalLayout {
+            if State.waiting.length > 1: HorizontalLayout {
                 spacing: Theme.sp-3;
-                Glyph { size: 24px; icon: Glyphs.agent; ink: Material.words; heat: 1; }
-                Rectangle { horizontal-stretch: 1; }
+                Rectangle { horizontal-stretch: 1; height: 0px; }
                 if State.waiting.length > 1: Text { text: Lang.t("1 trong " + State.waiting.length, "1 of " + State.waiting.length); vertical-alignment: center; font-size: Theme.fs-sub; color: Material.ink2; }
             }
             VerticalLayout {
@@ -112,6 +113,68 @@ component Request {
     }
 }
 
+component Tag {
+    in property <string> text;
+    in property <bool> main;
+    width: words.preferred-width + 18px;
+    height: 25px + Theme.line-grow;
+    Rectangle { border-radius: Material.paper ? 3px : 8px; background: root.main ? Material.fill : Paints.sheet.with-alpha(0.86); }
+    words := Text { text: root.text; font-size: 14px; font-weight: 500; color: root.main ? Material.on-fill : Material.ink; }
+}
+
+// Whoever asks stands at the door of the house it wants to enter.
+component AtTheDoor {
+    in property <WaitingRow> asked;
+    // Where the ground is under the house.
+    in property <length> ground;
+    in property <length> middle;
+    in property <length> tall;
+    in property <length> space;
+    property <HouseRow> home: root.asked.homes[0];
+    property <float> scale: min(root.tall / max(60px, root.home.height), root.space * 0.62 / max(40px, root.home.width));
+    property <length> wide: root.home.width * root.scale;
+    property <length> lamp: clamp(root.tall * 0.25, 36px, 68px);
+    // Beside the door, with its lamp towards it.
+    property <length> at: root.middle - root.wide * 0.16 - root.lamp * 1.25;
+    if Material.drawn: Image {
+        x: -58px;
+        y: root.ground - 74px;
+        width: root.width + 116px;
+        height: max(396px, root.height - self.y + 40px);
+        image-fit: fill;
+        source: Town.hill(Material.kind, Theme.dark, 2, max(600px, root.width));
+    }
+    // What else it wants is behind.
+    for home[at] in root.asked.homes: Image {
+        visible: at > 0 && at < 3;
+        property <float> small: root.scale * 0.56;
+        x: root.middle + (at == 1 ? 1 : -1) * root.wide * 0.66 - (home.width / 2 + 18px) * self.small;
+        y: root.ground - 14px - (home.height + 18px) * self.small;
+        width: (home.width + 36px) * self.small;
+        height: (home.height + 36px) * self.small;
+        source: Town.house(Material.kind, Theme.dark, home.style, home.seed, home.grown, home.lit, home.ajar, 2);
+    }
+    Image {
+        x: root.middle - root.wide / 2 - 18px * root.scale;
+        y: root.ground - (root.home.height + 18px) * root.scale;
+        width: root.wide + 36px * root.scale;
+        height: (root.home.height + 36px) * root.scale;
+        source: Town.house(Material.kind, Theme.dark, root.home.style, root.home.seed, root.home.grown, root.home.lit, root.home.ajar, clamp(ceil(root.scale * 1px / 1phx), 1, 5));
+    }
+    if root.home.logo.width > 0: LogoTile { x: root.middle - root.wide / 2 - self.width * 0.3; y: root.ground - self.height; size: 34px; logo: root.home.logo; }
+    // Its light falls on the ground and on the door.
+    Rectangle {
+        x: root.at + root.lamp - self.width / 2;
+        y: root.ground + 18px - root.lamp * 0.35 - self.height / 2;
+        width: root.lamp * 4.4;
+        height: self.width;
+        background: @radial-gradient(circle, Paints.lamp.with-alpha(0.6) 0%, Paints.lamp.with-alpha(0.22) 30%, Paints.lamp.with-alpha(0) 68%);
+    }
+    Lantern { x: root.at; y: root.ground + 18px - self.height; size: root.lamp; }
+    Tag { x: root.middle + root.wide * 0.26 - self.width / 2; y: root.ground + 28px; text: root.home.name; }
+    Tag { x: root.at + root.lamp / 2 - self.width / 2; y: root.ground + 28px; text: root.asked.agent; main: true; }
+}
+
 export component Agents {
     // The window gives the size, so that it can decide what fits.
     preferred-width: 100%;
@@ -127,24 +190,28 @@ export component Agents {
         return items != "" ? Lang.t("Được dùng: ", "May use: ") + items : Lang.t("Chưa được chia sẻ mục nào", "Nothing is shared with it yet");
     }
     // A question that someone waits for has the window to itself.
+    property <bool> wide: root.width >= 900px;
+    property <length> together: min(1010px, root.width - 2 * Theme.sp-6);
     if State.waiting.length > 0: Flickable {
-        content-height: max(self.height, question.preferred-height);
         content-width: self.width;
-        question := VerticalLayout {
-            width: parent.width;
+        content-height: max(self.height, root.wide ? card.height + 2 * Theme.sp-6 : 250px + card.height + Theme.sp-8);
+        AtTheDoor {
+            width: root.width;
             height: parent.content-height;
-            alignment: center;
-            padding: Theme.sp-6;
-            padding-bottom: Theme.sp-8;
-            HorizontalLayout {
-                alignment: center;
-                VerticalLayout {
-                    width: min(560px, root.width - 2 * Theme.sp-6);
-                    spacing: Theme.sp-3;
-                    if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
-                    Request { asked: State.waiting[0]; }
-                }
-            }
+            asked: State.waiting[0];
+            tall: root.wide ? 290px : 140px;
+            space: root.wide ? root.together - 540px : root.width;
+            middle: root.wide ? (root.width - root.together) / 2 + self.space / 2 : root.width / 2;
+            ground: root.wide ? self.height / 2 + 130px : 176px;
+        }
+        card := VerticalLayout {
+            x: root.wide ? (root.width + root.together) / 2 - self.width : (root.width - self.width) / 2;
+            y: root.wide ? (parent.content-height - self.height) / 2 : 226px;
+            width: root.wide ? 520px : min(560px, root.width - 2 * Theme.sp-6);
+            height: self.preferred-height;
+            spacing: Theme.sp-3;
+            if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
+            Request { asked: State.waiting[0]; }
         }
     }
     if State.waiting.length == 0: VerticalLayout {

@@ -58,7 +58,7 @@ jobs:
         with:
           name: linux
       - run: cargo clippy --locked --all-targets $CRATES -- -D warnings
-      - run: cargo test --locked --lib --bins --tests $CRATES
+      - run: cargo test --locked --tests $CRATES
       - name: Test the login in a browser
         if: needs.changes.outputs.login_script == 'true'
         run: |
@@ -93,7 +93,7 @@ jobs:
       - if: env.CRATES != ''
         run: cargo clippy --locked --all-targets $CRATES -- -D warnings
       - if: env.TESTS != ''
-        run: cargo test --locked --lib --bins --tests $TESTS
+        run: cargo test --locked --tests $TESTS
       - if: needs.changes.outputs.package == 'true' || needs.changes.outputs.installer == 'true'
         run: cargo build --locked --bin hv --bin home-vault --bin home-vault-setup --bin pack-setup
       - name: Test the Windows package

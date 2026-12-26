@@ -84,6 +84,11 @@ pub enum Place {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Town {
     pub width: f32,
+    pub height: f32,
+    /// Where the houses of each row stand.
+    pub rows: Vec<f32>,
+    /// Where the large tree of a season stands.
+    pub square: f32,
     pub houses: Vec<HouseRow>,
     pub trees: Vec<Tree>,
     pub signs: Vec<SignRow>,
@@ -106,6 +111,7 @@ pub struct HouseRow {
     pub x: f32,
     pub y: f32,
     pub row: usize,
+    pub room: f32,
     /// How many agents may go in.
     pub agents: usize,
     /// Not what is looked for.
@@ -120,6 +126,7 @@ pub struct HouseRow {
 pub struct SignRow {
     pub name: Text,
     pub x: f32,
+    pub y: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +190,7 @@ impl Open {
             list.map(|entry| self.house(entry, block.street)).collect()
         };
         let houses: Vec<Vec<_>> = blocks.iter().map(houses).collect();
-        let plan = Plan::new(&houses, self.streets.is_empty());
+        let plan = Plan::new(&houses);
         let found: Vec<_> = self.found().into_iter().map(|entry| entry.id).collect();
         let seeks = !self.query.trim().is_empty() || self.place != Place::Everywhere;
         let is_away = |id| seeks && !found.contains(&id);
@@ -191,15 +198,19 @@ impl Open {
         let spots: Vec<_> = spots
             .map(|spot| (spot, blocks[spot.street].list[spot.house]))
             .collect();
-        let signs = blocks.iter().zip(&plan.streets);
+        let signs = blocks.iter().zip(&plan.streets).enumerate();
         let signs = signs
             .filter(|_| blocks.len() > 1)
-            .map(|(block, part)| SignRow {
+            .map(|(at, (block, part))| SignRow {
                 name: block.street.map_or_else(nowhere, called_street),
                 x: part.x,
+                y: plan.sign(at),
             });
         Town {
             width: plan.width,
+            height: plan.height,
+            rows: plan.rows.clone(),
+            square: plan.square,
             streets: self.street_rows(),
             leaked: self.place == Place::Leaked,
             signs: signs.collect(),
@@ -223,6 +234,7 @@ impl Open {
             x: spot.x,
             y: spot.y,
             row: spot.row,
+            room: spot.room,
             agents: shares.count(),
             away,
             chosen: self.chosen == Some(entry.id),

@@ -80,10 +80,26 @@ impl House {
 
     /// With [`MARGIN`] on every side.
     pub fn paint(&self, kind: Kind, dark: bool, scale: f32) -> Picture {
+        let mut out = self.walls(kind, dark, scale);
+        self.cover(&mut out, kind, dark, scale);
+        self.shine(&mut out, kind, dark, scale);
+        out
+    }
+
+    /// Its walls, and its roof, in two pictures that lie on each other: for a
+    /// house that is being built.
+    pub fn apart(&self, kind: Kind, dark: bool, scale: f32) -> [Picture; 2] {
+        let mut walls = self.walls(kind, dark, scale);
+        let mut roof = Picture::new(walls.width, walls.height);
+        self.cover(&mut roof, kind, dark, scale);
+        self.shine(&mut walls, kind, dark, scale);
+        [walls, roof]
+    }
+
+    fn walls(&self, kind: Kind, dark: bool, scale: f32) -> Picture {
         let (size, style) = (self.size(), self.style());
         let (w, r, h) = (size.width, size.roof, size.height());
         let (full, middle) = (w + 2.0 * ROOM, ROOM + w / 2.0);
-        let seed = seed(self.seed);
         let windows = self.windows();
         let walls = |pen: &mut Pen| pen.fill_box(ROOM, r - 6.0, w, size.wall + 6.0);
         let openings = |pen: &mut Pen| {
@@ -110,13 +126,26 @@ impl House {
         let fold = move |u: f32| if u < middle { 0.25 } else { -0.55 };
         let mut out = Piece {
             round: 5.0,
-            seed: seed + 1.0,
+            seed: seed(self.seed) + 1.0,
             tint: wall_tint(kind, dark),
             fold: Some(&fold),
             carve: Some(&openings),
             ..Piece::new(kind, dark, scale, (full, h), &walls)
         }
         .paint();
+        if kind == Kind::Wool && !self.ajar {
+            noel::wreath(&mut out, dark, scale, (middle, h - 11.5), 3.4);
+        }
+        if kind == Kind::Lacquer {
+            tet::couplets(&mut out, dark, scale, (middle, h), 1.0);
+        }
+        out
+    }
+
+    fn cover(&self, out: &mut Picture, kind: Kind, dark: bool, scale: f32) {
+        let (size, style) = (self.size(), self.style());
+        let (w, r) = (size.width, size.roof);
+        let seed = seed(self.seed);
         let roof = roof(kind, dark, scale, (style, w, r), seed + 9.0, None);
         out.lay(&roof, 0, 0);
         if kind == Kind::Wool {
@@ -127,19 +156,20 @@ impl House {
             let bulbs: Vec<_> = (0..=count)
                 .map(|at| (ROOM + 1.0 + at as f32 * step, y))
                 .collect();
-            noel::lights(&mut out, dark, scale, 1.5, &bulbs);
-            if !self.ajar {
-                noel::wreath(&mut out, dark, scale, (middle, h - 11.5), 3.4);
-            }
+            noel::lights(out, dark, scale, 1.5, &bulbs);
         }
         if kind == Kind::Lacquer {
-            tet::couplets(&mut out, dark, scale, (middle, h), 1.0);
             // Under both ends of the eaves.
             for x in [ROOM - 3.0, ROOM + w + 3.0] {
-                tet::lantern(&mut out, dark, scale, (x, r + 1.0), 3.6);
+                tet::lantern(out, dark, scale, (x, r + 1.0), 3.6);
             }
         }
+    }
 
+    /// The light in the windows, and what falls through an open door.
+    fn shine(&self, out: &mut Picture, kind: Kind, dark: bool, scale: f32) {
+        let (size, windows) = (self.size(), self.windows());
+        let (middle, h) = (ROOM + size.width / 2.0, size.height());
         let lamp = lamp(kind, dark);
         let place = |x: f32, y: f32| (x + MARGIN, y + MARGIN);
         if self.lit {
@@ -150,9 +180,9 @@ impl House {
                 pen.fill();
             };
             if dark {
-                glow(&mut out, scale, lamp, 0.55, 5.0, &draw);
+                glow(out, scale, lamp, 0.55, 5.0, &draw);
             }
-            flat(&mut out, scale, lamp, 1.0, &draw);
+            flat(out, scale, lamp, 1.0, &draw);
             if kind == Kind::Ink && !dark {
                 let edges = |pen: &mut Pen| {
                     for (x, y) in &windows {
@@ -160,13 +190,13 @@ impl House {
                     }
                     pen.stroke();
                 };
-                flat(&mut out, scale, rgb(0), 0.3, &edges);
+                flat(out, scale, rgb(0), 0.3, &edges);
             }
         }
         if self.ajar {
             // The light falls out on the road.
             let (left, top) = place(middle - 14.0, h - 1.0);
-            fade(&mut out, scale, lamp, (left, top, 28.0, 12.0));
+            fade(out, scale, lamp, (left, top, 28.0, 12.0));
             let door = |pen: &mut Pen| {
                 let (x, y) = (middle - 8.0, h - 21.0);
                 pen.to(x, y + 21.0);
@@ -178,7 +208,7 @@ impl House {
                 pen.close();
                 pen.fill();
             };
-            flat(&mut out, scale, lamp, 1.0, &door);
+            flat(out, scale, lamp, 1.0, &door);
             let leaf = |pen: &mut Pen| {
                 let (x, y) = (middle - 8.0, h - 21.0);
                 pen.to(x, y + 21.0);
@@ -189,9 +219,8 @@ impl House {
                 pen.close();
                 pen.fill();
             };
-            flat(&mut out, scale, fill(kind, dark), 1.0, &leaf);
+            flat(out, scale, fill(kind, dark), 1.0, &leaf);
         }
-        out
     }
 }
 

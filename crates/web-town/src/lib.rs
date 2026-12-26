@@ -14,7 +14,6 @@ type Which = (usize, usize);
 #[derive(Deserialize)]
 struct Wanted {
     streets: Vec<Vec<Looks>>,
-    undivided: bool,
     /// Houses to tie together.
     pairs: Vec<(Which, Which)>,
     /// What to look at: one street, or some houses.
@@ -55,8 +54,12 @@ impl From<Looks> for House {
 struct Made {
     width: f32,
     height: f32,
-    /// The middle of each street.
-    streets: Vec<f32>,
+    /// Where the houses of each row stand.
+    rows: Vec<f32>,
+    /// Where the large tree of a season stands.
+    square: f32,
+    /// Where the sign of each street stands.
+    signs: Vec<(f32, f32)>,
     houses: Vec<Spot>,
     trees: Vec<Tree>,
     threads: String,
@@ -73,6 +76,7 @@ struct Spot {
     large: f32,
     width: f32,
     height: f32,
+    room: f32,
     style: u8,
     grown: u8,
 }
@@ -84,6 +88,7 @@ struct Tree {
     y: f32,
     size: f32,
     row: i32,
+    roomy: bool,
 }
 
 /// Where everything stands.
@@ -94,7 +99,7 @@ pub fn plan(wanted: &str) -> Result<String, JsError> {
     let streets: Vec<Vec<House>> = streets
         .map(|list| list.into_iter().map(House::from).collect())
         .collect();
-    let plan = Plan::new(&streets, wanted.undivided);
+    let plan = Plan::new(&streets);
     let at = |(street, house): Which| {
         let mut places = plan.places.iter();
         places.find(|one| (one.street, one.house) == (street, house))
@@ -121,6 +126,7 @@ pub fn plan(wanted: &str) -> Result<String, JsError> {
             large: one.large(),
             width: size.width + 2.0 * ROOM,
             height: size.height(),
+            room: one.room,
             style: one.looks.style,
             grown: one.looks.grown,
         }
@@ -131,11 +137,16 @@ pub fn plan(wanted: &str) -> Result<String, JsError> {
         y: one.y,
         size: one.size,
         row: one.row,
+        roomy: one.roomy,
     });
+    let signs = plan.streets.iter().enumerate();
+    let signs = signs.map(|(at, part)| (part.x, plan.sign(at)));
     let made = Made {
         width: plan.width,
-        height: plan::HEIGHT,
-        streets: plan.streets.iter().map(|part| part.x).collect(),
+        height: plan.height,
+        rows: plan.rows.clone(),
+        square: plan.square,
+        signs: signs.collect(),
         houses: houses.collect(),
         trees: trees.collect(),
         threads,

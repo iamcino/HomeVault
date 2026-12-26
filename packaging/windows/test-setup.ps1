@@ -50,6 +50,17 @@ Check "the old broker ended" $running.WaitForExit(1000)
 Check "nothing old is left" (!(Get-ChildItem $folder -Filter "*old-home-vault*"))
 Check "hv is in the list once" (@((Path).Split(";") -eq $folder).Count -eq 1)
 
+# As the app does it: a window that starts by itself and opens the app again.
+function Apps { @(Get-Process home-vault -ErrorAction Ignore | Where-Object Path -eq "$folder\home-vault.exe") }
+$running = Start-Process "$folder\home-vault.exe" "--hidden" -PassThru
+Start-Sleep 2
+Check "the app updates itself" ((Run $setup "--update") -eq 0)
+Check "the old app ended" $running.WaitForExit(1000)
+Start-Sleep 2
+Check "the app is open again" ((Apps).Count -eq 1)
+Apps | Stop-Process -Force
+Apps | ForEach-Object { $_.WaitForExit(5000) } | Out-Null
+
 # The app adds this when it is to start by itself.
 $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 if (!(Test-Path $run)) { New-Item $run | Out-Null }

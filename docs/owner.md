@@ -56,15 +56,25 @@ A copied secret leaves the clipboard after 30 seconds. The app locks after 15 mi
 
 ### What is in an item
 
+A house shows only what the item has. Press "Add" for a note, a logo, a 2FA code, a hidden field, or to let an agent use it.
+
 - **Password, user name, 2FA code:** each has its own buttons to show, copy and edit.
 - **Links:** the websites of the item. The extension fills in only there, and agents send the password only to these addresses. One link a line.
 - **Note:** agents that may use the item can read it. Keep no secrets here.
 - **Hidden fields:** for a PIN or a secret answer. Agents cannot read them.
 - **2FA recovery codes:** paste the whole block that the website gave you, and the app finds each code. "Copy and mark as used" crosses the code out, so you see how many are left. Agents cannot read them.
 
+- **Old passwords:** when a password changes, the item keeps the old one, up to 10. Look there when a website did not take the new one. Agents cannot read them.
+
+"Add an item" makes a login, a bank card or a note. After you create a strong password, choose its length and leave out what a website does not take: capitals, digits or symbols.
+
+### The trash
+
+A deleted item stays in the trash for 30 days, and agents lose it right away. To have it back, open Settings > "Trash" and press "Put back". In the extension the trash is on the page "Account". An item that is back is not shared with any agent.
+
 ### Streets
 
-A street is a group that you name, such as Work, Home or Banks. Choose the street when you edit an item, and open one street from the menu on the left.
+A street is a group that you name, such as Work, Home or Banks. Choose the street when you edit an item, and open one street from the menu on the left. In a narrow window, swipe or use the arrows below the town to go from street to street.
 
 ### The cabinet
 
@@ -89,7 +99,7 @@ What the app has in Settings is on the page "Account" here: change the master pa
 
 - **Duplicates:** the line "Duplicates" appears next to the town when there are any. For each group you can merge, keep only one, keep them apart, or decide later. You can undo until you close this part.
 - **Stolen passwords:** Settings > "Security". Off at first. The app sends only the first 5 characters of a hash to Have I Been Pwned, never a password.
-- **Logos of websites:** Settings > "Security" > "Get the logos of websites". Off at first. The app asks the front page of each website itself and no other service, so those websites see your IP address. To choose one yourself, go into the house, press "Add" beside Logo and paste a link to a PNG or SVG, for example from [selfh.st/icons](https://selfh.st/icons/). A logo that you chose is kept in the vault and syncs with it, and agents do not see it.
+- **Logos of websites:** Settings > "Security" > "Get the logos of websites". Off at first. The app asks the front page of each website itself and no other service, so those websites see your IP address. To choose one yourself, go into the house, press "Add", choose "Another logo" (in the extension: "Add" beside Logo) and paste a link to a PNG or SVG, for example from [selfh.st/icons](https://selfh.st/icons/). A logo that you chose is kept in the vault and syncs with it, and agents do not see it.
 - **A door that is ajar** means that the password of that house is weak or was stolen. Go in, change it on the website and save the new one.
 - **Two-step login:** for accounts on a server. A new device also needs a 6-digit code, a passkey or a code by mail. Do not keep that code only in Home Vault, because you need it to get in.
 
@@ -109,7 +119,7 @@ With a server, whoever runs it uses `vault-server backup FILE`. That copies the 
 
 ### New versions
 
-When there is a new version, a line appears next to the town. It opens the page to download it. Run the new installer: your vault and settings stay. After an update, start the AIs that use Home Vault again.
+On Windows the installed app fetches a new version from GitHub and checks that the file is whole. Then a line appears next to the town. Press "Update": the app closes for a moment, the installer adds a storey to your house, and the app opens again. Your vault and settings stay. Elsewhere the line opens the page to download it. To hear nothing of new versions, turn that off in Settings. After an update, start the AIs that use Home Vault again.
 
 ### Sync without a server
 

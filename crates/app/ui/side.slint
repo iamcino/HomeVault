@@ -9,7 +9,7 @@ import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, Touch } from "touch.slint";
 import { Word, Typed } from "words.slint";
 
-component Way {
+export component Way {
     in property <string> text;
     in property <string> label: root.text;
     in property <string> count;
@@ -152,8 +152,8 @@ component Streets inherits VerticalLayout {
         }
     }
     if State.newer.version != "": Way {
-        text: Lang.t("Có bản ", "Version ") + State.newer.version;
-        label: Lang.t("Xem bản mới của Home Vault", "See the new version of Home Vault");
+        text: (State.newer.ready ? Lang.t("Cập nhật lên ", "Update to ") : Lang.t("Có bản ", "Version ")) + State.newer.version;
+        label: State.newer.ready ? Lang.t("Cập nhật Home Vault", "Update Home Vault") : Lang.t("Xem bản mới của Home Vault", "See the new version of Home Vault");
         has-icon: true;
         icon: Glyphs.house;
         clicked => { root.leave(); State.open-newer(); root.went(); }

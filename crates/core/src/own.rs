@@ -20,6 +20,13 @@ pub struct Own {
     /// Chosen by the person, instead of the one of the website.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logo: Option<Logo>,
+    /// The passwords from before, the last one first. A website that did not
+    /// take the new one still wants one of these.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub old: Vec<Old>,
+    /// When it was put in the trash, in seconds since 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trashed: Option<u64>,
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
 }
@@ -30,6 +37,13 @@ pub struct Recovery {
     /// When it was used, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Old {
+    pub password: Secret,
+    /// When another one took its place, in seconds since 1970.
+    pub until: u64,
 }
 
 /// Something else to hide, under the person's own name for it.
@@ -57,6 +71,11 @@ pub struct Street {
     pub style: u8,
 }
 
+/// How many old passwords an item keeps.
+const KEPT: usize = 10;
+/// How long the trash keeps an item, in seconds.
+pub const TRASH_KEEPS: u64 = 30 * 86_400;
+
 impl Recovery {
     pub fn new(code: &str) -> Self {
         Self {
@@ -69,6 +88,29 @@ impl Recovery {
 impl Own {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Keeps the password that `new` takes the place of.
+    pub fn keep_old(&mut self, before: &Secret, new: &str, now: u64) {
+        if before.as_str().is_empty() || before.as_str() == new {
+            return;
+        }
+        // One that is used again is not an old one.
+        self.old
+            .retain(|one| one.password.as_str() != new && one.password != *before);
+        self.old.insert(
+            0,
+            Old {
+                password: before.clone(),
+                until: now,
+            },
+        );
+        self.old.truncate(KEPT);
+    }
+
+    /// Whether the trash has had it for long enough.
+    pub fn is_over(&self, now: u64) -> bool {
+        self.trashed.is_some_and(|at| now >= at + TRASH_KEEPS)
     }
 
     /// The codes that were not used yet.
@@ -119,6 +161,29 @@ pub fn read_codes(text: &str) -> Vec<recovery::Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_passwords_are_kept_until_they_are_used_again() {
+        let mut own = Own::default();
+        let old = |own: &Own| -> Vec<String> {
+            own.old
+                .iter()
+                .map(|one| one.password.as_str().to_owned())
+                .collect()
+        };
+        own.keep_old(&"".to_owned().into(), "a", 1);
+        own.keep_old(&"a".to_owned().into(), "a", 2);
+        assert!(own.is_empty());
+        own.keep_old(&"a".to_owned().into(), "b", 3);
+        own.keep_old(&"b".to_owned().into(), "c", 4);
+        assert_eq!(old(&own), ["b", "a"]);
+        own.keep_old(&"c".to_owned().into(), "a", 5);
+        assert_eq!(old(&own), ["c", "b"]);
+        for number in 0..20 {
+            own.keep_old(&format!("{number}").into(), "x", 6);
+        }
+        assert_eq!((own.old.len(), old(&own)[0].as_str()), (KEPT, "19"));
+    }
 
     #[test]
     fn a_new_paste_keeps_what_was_used() {

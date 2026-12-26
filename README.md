@@ -5,8 +5,8 @@ Trình quản lý mật khẩu tự host, viết bằng Rust. Máy chủ chỉ g
 Đang ở giai đoạn đầu, chưa có ai ngoài dự án kiểm tra bảo mật. **Chưa dùng để lưu mật khẩu thật.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/item-dark-vi.webp">
-  <img alt="App Home Vault đang mở một mục, với phần chọn agent nào được dùng" src="docs/screenshots/item-light-vi.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/town-dark-vi.webp">
+  <img alt="Khu phố của Home Vault: mỗi mật khẩu là một ngôi nhà, mỗi nhóm là một phố" src="docs/screenshots/town-light-vi.webp">
 </picture>
 
 **Hướng dẫn sử dụng**
@@ -306,7 +306,7 @@ Cách này tránh để mật khẩu lọt vào cuộc trò chuyện, nhưng m�
 ## Riêng tư
 
 - Không thu thập số liệu và không tự gửi báo cáo lỗi.
-- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ (extension cũng vậy), và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. App chỉ báo, không tự tải về. Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
+- App, extension và `hv` chỉ kết nối tới máy chủ của bạn, và app tới Google Drive hoặc OneDrive nếu bạn bật đồng bộ, tới Have I Been Pwned nếu bạn bật tìm mật khẩu đã lộ (extension cũng vậy), và tới trang chủ của các trang web trong kho nếu bạn bật lấy logo. Mỗi ngày một lần app còn hỏi GitHub có bản mới không, không kèm thông tin nào về bạn hay phiên bản đang dùng. Trên Windows, app đã cài tải sẵn bản mới từ GitHub và chỉ cài khi bạn bấm "Cập nhật". Tắt trong Cài đặt > "Tài khoản". Riêng `hv gateway` còn gọi các địa chỉ đã lưu trong mục, khi agent yêu cầu. Máy chủ chỉ kết nối ra ngoài khi bạn bật gửi mail.
 - Máy chủ không đọc được tên mục, mật khẩu hay ghi chú. Nó biết tên tài khoản, email nếu bạn nhập, tên thiết bị, agent nào được chia sẻ mục nào (dưới dạng mã số), và thời điểm thay đổi.
 
 ## Giấy phép

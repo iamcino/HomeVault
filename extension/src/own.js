@@ -1,7 +1,7 @@
 // What only the person has of an item: its street, its logo, the recovery
 // codes and the hidden fields. Agents see none of it.
 
-globalThis.homeVaultOwn = ({ manage, say, copy, small, button, copies, refresh }) => {
+globalThis.homeVaultOwn = ({ manage, say, copy, button, copies, refresh }) => {
   const { text, make } = globalThis.homeVault;
   const DOTS = "••••••••••";
 
@@ -66,7 +66,8 @@ globalThis.homeVaultOwn = ({ manage, say, copy, small, button, copies, refresh }
       "form",
       { className: "field asks" },
       make("div", { className: "asked" }, ...parts),
-      button("wide", text("cancel"), () => form.replaceWith(row)),
+      // What was only opened to add something goes away again.
+      button("wide", text("cancel"), () => (form.closest("[data-new]") ? form.closest("[data-new]").remove() : form.replaceWith(row))),
       make("button", { type: "submit", className: "wide main", textContent: text("save") }),
     );
     form.addEventListener("submit", async (event) => {
@@ -113,14 +114,16 @@ globalThis.homeVaultOwn = ({ manage, say, copy, small, button, copies, refresh }
   function hidden(item) {
     const rows = item.hidden.map((name, at) => {
       const value = async () => (await manage({ call: "hidden", id: item.id, at }))?.value;
-      const row = copies(name, value, true, small("edit", `${text("edit")} ${name}`, async () => {
+      const edit = button("link", text("edit"), async () => {
         const known = await value();
         if (known === undefined) return;
         const typed = input(text("emptyRemoves"), { value: known, ariaLabel: name });
         ask(row, [typed], async () => {
           if (await change(item.id, { what: "hidden", at, value: typed.value })) say(text("saved"));
         });
-      }));
+      });
+      edit.setAttribute("aria-label", `${text("edit")} ${name}`);
+      const row = copies(name, value, true, edit);
       return row;
     });
     const add = make("div", { className: "field" }, make("div", {}, button("link", text("addHidden"), () => {
@@ -130,7 +133,21 @@ globalThis.homeVaultOwn = ({ manage, say, copy, small, button, copies, refresh }
         if (await change(item.id, { what: "add_hidden", name: name.value, value: value.value })) say(text("saved"));
       });
     })));
-    return [...rows, add];
+    return { rows, add };
+  }
+
+  /** The passwords from before, for a website that did not take the new one. */
+  function old(item) {
+    if (!item.old.length) return null;
+    const list = make("div", { hidden: true });
+    const day = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" });
+    list.append(...item.old.map((until, at) => copies(text("usedUntil", day.format(until * 1000)), async () => (await manage({ call: "old", id: item.id, at }))?.value, true)));
+    const words = text("oldPasswords", `${item.old.length}`);
+    const look = button("link", text("reveal"), () => {
+      list.hidden = !list.hidden;
+      look.textContent = text(list.hidden ? "reveal" : "hide");
+    });
+    return make("div", { className: "group" }, make("div", { className: "field" }, make("div", {}, make("span", { className: "value", textContent: words })), look), list);
   }
 
   /** The codes for when the second step is lost. Each works once. */
@@ -182,5 +199,5 @@ globalThis.homeVaultOwn = ({ manage, say, copy, small, button, copies, refresh }
     return group;
   }
 
-  return { street, logo, hidden, codes };
+  return { street, logo, hidden, codes, old };
 };

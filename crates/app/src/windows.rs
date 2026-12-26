@@ -22,6 +22,37 @@ use windows_registry::CURRENT_USER;
 
 use crate::tray::HIDDEN;
 
+/// Slint reads it, and whoever sets it gets what they ask for.
+const RENDERER: &str = "SLINT_BACKEND";
+
+/// Before the first window. The graphics card takes about 90 MB, so an app that
+/// starts beside the clock waits with it until its window opens.
+pub fn choose_renderer(hidden: bool) {
+    if hidden && std::env::var_os(RENDERER).is_none() {
+        let card = cino_ui::windows::graphics_when_shown();
+        let selector = slint::BackendSelector::new().backend_name("winit".into());
+        if selector.require_wgpu_30(card).select().is_ok() {
+            return;
+        }
+    }
+    cino_ui::windows::select_backend();
+}
+
+/// Starts the app again after the card failed as late as that. Comes back only
+/// when the processor was drawing already.
+pub fn draw_without_card() {
+    if std::env::var_os(RENDERER).is_some() {
+        return;
+    }
+    let again = std::env::current_exe().and_then(|program| {
+        let mut again = std::process::Command::new(program);
+        again.env(RENDERER, "winit-software").spawn()
+    });
+    if again.is_ok() {
+        std::process::exit(0);
+    }
+}
+
 /// What Windows starts at login. The installer's crate removes it by the same
 /// name.
 const AT_LOGIN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";

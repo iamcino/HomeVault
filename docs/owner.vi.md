@@ -56,15 +56,25 @@ Bí mật đã sao chép tự xóa khỏi clipboard sau 30 giây. App tự khóa
 
 ### Trong một mục có gì
 
+Nhà chỉ hiện những gì mục đó đang có. Bấm "Thêm" để ghi chú, chọn logo, đặt mã 2FA, thêm ô ẩn hoặc cho agent dùng.
+
 - **Mật khẩu, tên đăng nhập, mã 2FA:** mỗi thứ có nút xem, sao chép và sửa riêng.
 - **Link:** trang web của mục. Extension chỉ điền ở những trang này, và agent chỉ gửi mật khẩu tới những địa chỉ này. Mỗi dòng một link.
 - **Ghi chú:** agent được chia sẻ mục này đọc được ghi chú. Đừng để bí mật ở đây.
 - **Ô ẩn:** nơi để mã PIN hay câu trả lời bí mật. Agent không đọc được.
 - **Mã khôi phục 2FA:** dán cả khối mà trang web đưa, app tự tách từng mã. "Sao chép và đánh dấu đã dùng" gạch mã đó đi để bạn biết còn bao nhiêu. Agent không đọc được.
 
+- **Mật khẩu cũ:** khi đổi mật khẩu, mục giữ lại tối đa 10 mật khẩu trước đó. Xem lại ở đây khi trang web chưa nhận mật khẩu mới. Agent không đọc được.
+
+"Thêm mục" tạo được đăng nhập, thẻ ngân hàng hoặc ghi chú. Sau khi tạo mật khẩu mạnh, bạn chọn độ dài và bỏ bớt loại ký tự mà trang web không nhận: chữ hoa, chữ số hoặc ký hiệu.
+
+### Thùng rác
+
+Mục đã xóa nằm trong thùng rác 30 ngày, còn agent mất quyền dùng ngay. Muốn lấy lại, mở Cài đặt > "Thùng rác" rồi bấm "Khôi phục". Trong extension, thùng rác nằm ở trang "Tài khoản". Mục lấy lại không còn chia sẻ cho agent nào.
+
 ### Chia phố
 
-Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. Chọn phố khi sửa một mục, và xem từng phố ở menu bên trái.
+Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. Chọn phố khi sửa một mục, và xem từng phố ở menu bên trái. Khi cửa sổ hẹp, vuốt hoặc bấm mũi tên dưới khu phố để qua từng phố.
 
 ### Tủ ngăn kéo
 
@@ -89,7 +99,7 @@ Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài k
 
 - **Dọn mục trùng:** dòng "Mục trùng" hiện cạnh khu phố khi có. Với mỗi nhóm bạn có thể gộp, chỉ giữ một bản, để riêng, hoặc để sau. Có thể hoàn tác cho tới khi đóng phần này.
 - **Tìm mật khẩu đã lộ:** Cài đặt > "Bảo mật". Mặc định tắt. App chỉ gửi 5 ký tự đầu của mã băm tới Have I Been Pwned, không gửi mật khẩu.
-- **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm" ở dòng Logo và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
+- **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm", chọn "Logo khác" (trong extension: "Thêm" ở dòng Logo) và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
 - **Cửa hé mở** nghĩa là mật khẩu của nhà đó yếu hoặc đã lộ. Vào nhà, đổi mật khẩu ở trang web rồi lưu bản mới.
 - **Xác thực hai bước:** dành cho tài khoản trên máy chủ. Thiết bị mới phải có thêm mã 6 số, passkey hoặc mã qua email. Đừng chỉ lưu mã này trong chính Home Vault, vì bạn cần nó để vào kho.
 
@@ -109,7 +119,7 @@ Nếu dùng máy chủ, người giữ máy chủ chạy `vault-server backup T�
 
 ### Bản mới
 
-Khi có bản mới, app hiện một dòng cạnh khu phố. Bấm vào để mở trang tải, rồi chạy bộ cài mới. Kho và cài đặt giữ nguyên. Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
+Trên Windows, app đã cài sẽ tự tải bản mới từ GitHub và kiểm tra tệp còn nguyên vẹn, rồi hiện một dòng cạnh khu phố. Bấm "Cập nhật": app đóng lại một lát, bộ cài xây thêm một tầng cho ngôi nhà, rồi app tự mở lại. Kho và cài đặt giữ nguyên. Ở nơi khác, dòng đó mở trang tải. Không muốn nhận tin bản mới thì tắt trong Cài đặt. Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
 
 ### Đồng bộ không cần máy chủ
 

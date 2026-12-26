@@ -289,7 +289,10 @@ impl Owner {
         }
         let vault = self.vault()?;
         let sealed = vault.sealed_items()?;
-        let (entries, streets) = (vault.read(&sealed)?, streets::of(&vault, &sealed)?);
+        let (entries, streets) = {
+            let all = vault.contents(&sealed)?;
+            (all.entries, all.streets)
+        };
         let (file, left) = exchange::write(format, &entries, &streets)?;
         write_private(to, &file)?;
         println!(
@@ -419,8 +422,11 @@ impl Owner {
     pub fn remove(&mut self, item: &str) -> Result<()> {
         let vault = self.vault()?;
         let entry = find_item(&vault, item)?;
-        vault.delete(&entry)?;
-        println!("Deleted {}.", plain(&entry.item.name));
+        vault.trash(&entry)?;
+        println!(
+            "Deleted {}. The app can bring it back for 30 days.",
+            plain(&entry.item.name)
+        );
         Ok(())
     }
 

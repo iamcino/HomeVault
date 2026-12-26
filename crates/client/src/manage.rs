@@ -11,7 +11,7 @@ use vault_core::{
     code::Code,
     generator,
     item::Kind,
-    own::{Hidden, Logo, Own, Street},
+    own::{Hidden, Logo, Own, Street, TRASH_KEEPS},
     strength::Strength,
     totp::Totp,
 };
@@ -35,6 +35,7 @@ const LARGEST_LOGO: usize = 96 * 1024;
 pub struct Opened {
     pub vault: Vault,
     pub entries: Vec<Entry>,
+    pub trash: Vec<Entry>,
     pub streets: Vec<Street>,
     pub leaks: Known,
     undo: Undo,
@@ -45,6 +46,7 @@ impl Opened {
         Self {
             vault,
             entries: Vec::new(),
+            trash: Vec::new(),
             streets: Vec::new(),
             leaks: Known::default(),
             undo: Undo::default(),
@@ -52,8 +54,9 @@ impl Opened {
     }
 
     pub fn read(&mut self, all: &Changes) -> Result<()> {
-        self.entries = self.vault.read(all)?;
-        self.streets = streets::of(&self.vault, all)?;
+        let all = self.vault.contents(all)?;
+        (self.entries, self.streets) = (all.entries, all.streets);
+        self.trash = all.trash;
         Ok(())
     }
 }
@@ -77,8 +80,21 @@ pub enum Call {
     Save {
         draft: Box<Draft>,
     },
+    /// Puts it in the trash.
     Delete {
         id: Uuid,
+    },
+    Trash,
+    Restore {
+        id: Uuid,
+    },
+    DeleteForGood {
+        id: Uuid,
+    },
+    /// One of the passwords from before.
+    Old {
+        id: Uuid,
+        at: usize,
     },
     AddStreet {
         name: String,
@@ -125,7 +141,10 @@ pub enum Call {
         file: String,
     },
     /// A strong password.
-    Generate,
+    Generate {
+        #[serde(default)]
+        options: generator::Options,
+    },
     /// The agents, and which items they may use.
     Agents,
     Share {
@@ -254,6 +273,7 @@ impl Call {
         let Opened {
             vault,
             entries,
+            trash,
             streets: known_streets,
             leaks,
             undo,
@@ -263,6 +283,8 @@ impl Call {
             self,
             Call::Save { .. }
                 | Call::Delete { .. }
+                | Call::Restore { .. }
+                | Call::DeleteForGood { .. }
                 | Call::Share { .. }
                 | Call::Bring { .. }
                 | Call::AddStreet { .. }
@@ -304,8 +326,32 @@ impl Call {
             }
             Call::Save { draft } => json!({ "id": draft.save(vault, entries)? }),
             Call::Delete { id } => {
-                vault.delete(find(entries, id)?)?;
+                vault.trash(find(entries, id)?)?;
                 json!({})
+            }
+            Call::Trash => {
+                vault.empty_trash(trash);
+                let row = |entry: &Entry| {
+                    json!({
+                        "id": entry.id,
+                        "name": plain(&entry.item.name),
+                        "at": entry.item.own.trashed,
+                    })
+                };
+                json!({ "items": trash.iter().map(row).collect::<Vec<_>>(), "keeps": TRASH_KEEPS })
+            }
+            Call::Restore { id } => {
+                let entry = trash.iter_mut().find(|one| one.id == id);
+                vault.restore(entry.ok_or_else(|| no("the item is gone"))?)?;
+                json!({})
+            }
+            Call::DeleteForGood { id } => {
+                vault.delete(find(trash, id)?)?;
+                json!({})
+            }
+            Call::Old { id, at } => {
+                let one = find(entries, id)?.item.own.old.get(at);
+                json!({ "value": one.ok_or_else(|| no("the item is gone"))?.password })
             }
             Call::AddStreet { name, style } => {
                 let id = Uuid::new_v4();
@@ -400,8 +446,8 @@ impl Call {
                 }
                 json!({ "left": left })
             }
-            Call::Generate => {
-                json!({ "password": *generator::password(&Default::default())? })
+            Call::Generate { options } => {
+                json!({ "password": *generator::password(&options)? })
             }
             Call::Agents => {
                 let shares = vault.shares()?;
@@ -689,6 +735,8 @@ fn item(entry: &Entry, leaks: &Known, time: u64) -> Value {
         "used": own.codes.iter().map(|one| one.used.is_some()).collect::<Vec<_>>(),
     });
     answer["hidden"] = own.hidden.iter().map(|one| plain(&one.name)).collect();
+    answer["login"] = matches!(entry.item.kind, Kind::Login(_)).into();
+    answer["old"] = own.old.iter().map(|one| one.until).collect();
     answer["logo_link"] = json!(own.logo.as_ref().map(|logo| &logo.link));
     answer["fields"] = fields.into();
     answer["addresses"] = json!(addresses(&entry.item));
