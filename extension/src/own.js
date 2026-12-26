@@ -98,7 +98,7 @@ globalThis.homeVaultOwn = ({ manage, say, copy, button, copies, refresh }) => {
       "Logo",
       shown,
       known ? button("link", text("delete"), () => change(item.id, { what: "logo", logo: null })) : null,
-      button("link", text(known ? "change" : "add"), () => {
+      globalThis.homeVaultHere ? null : button("link", text(known ? "change" : "add"), () => {
         const link = input(text("logoLink"), { value: known ?? "", inputMode: "url", required: true });
         ask(row, [link], async () => {
           const found = await fetchLogo(link.value.trim()).catch(() => null);

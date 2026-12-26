@@ -30,6 +30,7 @@ jobs:
       chromium: ${{ steps.checks.outputs.chromium }}
       firefox: ${{ steps.checks.outputs.firefox }}
       phone: ${{ steps.checks.outputs.phone }}
+      pages: ${{ steps.checks.outputs.pages }}
     steps:
       # The merge with main, and main itself.
       - uses: actions/checkout@v7
@@ -111,7 +112,7 @@ jobs:
 
   extension:
     needs: changes
-    if: needs.changes.outputs.chromium == 'true' || needs.changes.outputs.firefox == 'true' || needs.changes.outputs.phone == 'true'
+    if: needs.changes.outputs.chromium == 'true' || needs.changes.outputs.firefox == 'true' || needs.changes.outputs.phone == 'true' || needs.changes.outputs.pages == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -125,8 +126,10 @@ jobs:
           name: extension
       - if: env.CRATES != ''
         run: cargo clippy --locked $CRATES --target wasm32-unknown-unknown -- -D warnings
-      - if: needs.changes.outputs.chromium == 'true' || needs.changes.outputs.firefox == 'true'
-        run: python3 extension/pack.py
+      - if: needs.changes.outputs.chromium == 'true' || needs.changes.outputs.firefox == 'true' || needs.changes.outputs.pages == 'true'
+        run: |
+          python3 extension/pack.py
+          echo "HOME_VAULT_WEB_FILES=extension/dist/web" >> "$GITHUB_ENV"
       - run: cargo build --locked -p vault-server -p vault-cli
       - name: Get the browsers
         run: |
@@ -137,6 +140,9 @@ jobs:
       - name: Test it in Chromium
         if: needs.changes.outputs.chromium == 'true'
         run: browser/bin/python extension/tests/chromium.py
+      - name: Test the pages of the server
+        if: needs.changes.outputs.pages == 'true'
+        run: browser/bin/python extension/tests/web.py
       - name: Test the page for phones
         if: needs.changes.outputs.phone == 'true'
         run: browser/bin/python crates/server/tests/phone.py

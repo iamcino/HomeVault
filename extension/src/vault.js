@@ -3,7 +3,13 @@
 (() => {
   const { text, make, icon, logo, ask, trouble, passkeys, materials } = globalThis.homeVault;
   const view = document.getElementById("window");
+  /** The pages of a server stay with it: they ask no other website, and lock
+      when they are closed. */
+  const here = !!globalThis.homeVaultHere;
   document.documentElement.lang = chrome.i18n.getUILanguage();
+
+  /** There is only room for a word, and a keyboard would cover the town. */
+  const onPhone = matchMedia("(max-width: 800px) and (pointer: coarse)").matches;
 
   /** What is on the page now. */
   const now = {
@@ -85,7 +91,7 @@
 
   const nav = make("nav");
   const main = make("main");
-  const search = make("input", { type: "search", placeholder: text("search"), ariaLabel: text("search"), spellcheck: false, autocomplete: "off" });
+  const search = make("input", { type: "search", placeholder: text(onPhone ? "searchShort" : "search"), ariaLabel: text("search"), spellcheck: false, autocomplete: "off" });
 
   function frame() {
     const tab = (page, glyph, words) => {
@@ -454,7 +460,7 @@
     const more = [
       [text("addHidden"), () => begin(hidden.add)],
       !item.codes.all && [text("recoveryCodes"), () => begin(own.codes(item))],
-      !item.logo_link && ["Logo", () => begin(own.logo(item, !!picture))],
+      !item.logo_link && !here && ["Logo", () => begin(own.logo(item, !!picture))],
       !item.code && item.login && [text("totpSetup"), () => edit(id, "totp")],
       !agentsOf(item).length && [text("letAgent"), () => (now.agents.length ? share() : go("agents"))],
     ].filter(Boolean);
@@ -840,7 +846,7 @@
         "div",
         { className: "sheets" },
         sheet("accountPage", "user", now.account.name, row(now.account.name, now.account.server), mail),
-        sheet("securitySheet", "lock", text(settings.stay ? "staysOpen" : settings.checkLeaks ? "looksForLeaks" : ""), master, stay, leaks),
+        sheet("securitySheet", "lock", text(settings.stay ? "staysOpen" : settings.checkLeaks ? "looksForLeaks" : ""), master, here ? "" : stay, leaks),
         sheet("devices", "screen", `${devices.length}`, ...devices),
         sheet("phones", "phone", paired.length ? `${paired.length}` : "", ...paired, pair),
         sheet("twoStep", "shield", text(isOn ? "isOn" : "isOff"), make("p", { textContent: text("twoStepHint") }), ...[totp, passkey, ...keys, byMail, backup].filter(Boolean)),
@@ -1106,7 +1112,7 @@
       document.body.classList.add("alone");
       view.replaceChildren(...parts);
     };
-    if (state === "unpaired") return location.replace("setup.html");
+    if (state === "unpaired") return dispatchEvent(new Event("home-vault-setup", { cancelable: true })) && location.replace("setup.html");
     if (found.by === "app") return alone(empty("house", text("useApp"), text("useAppHint"), button("wide", text("open"), () => ask({ type: "show" }))));
     if (state === "locked") {
       // Nothing of the vault stays on the page.
@@ -1127,7 +1133,7 @@
     view.replaceChildren(nav, door.place, main, status);
     door.look();
     await go(now.page);
-    if (now.page === "items") search.focus();
+    if (now.page === "items" && !onPhone) search.focus();
   }
 
   // It can lock while the page is open.
@@ -1137,5 +1143,6 @@
     if (found.state !== "open") start();
     else if (!document.hidden) door.look();
   }, 5000);
+  addEventListener("home-vault-open", start);
   start();
 })();

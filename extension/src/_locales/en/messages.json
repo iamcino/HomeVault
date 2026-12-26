@@ -279,6 +279,9 @@
   "search": {
     "message": "Search the vault"
   },
+  "searchShort": {
+    "message": "Search"
+  },
   "addItem": {
     "message": "Add item"
   },

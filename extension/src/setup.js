@@ -7,6 +7,9 @@
   document.documentElement.lang = chrome.i18n.getUILanguage();
   /** Stays when people go from one form to another. */
   const known = { server: "", name: "" };
+  /** The pages of a server are for that server only. */
+  const here = globalThis.homeVaultHere;
+  const toVault = () => dispatchEvent(new Event("home-vault-open", { cancelable: true })) && location.replace("vault.html");
 
   const link = (words, press) =>
     make("button", { type: "button", className: "link", textContent: words, onclick: press });
@@ -19,7 +22,8 @@
     const why = make("p", { className: "trouble", role: "alert" });
     const go = make("button", { type: "submit", className: "wide main", textContent: action });
     const use = passkey ? make("button", { type: "button", className: "wide", textContent: text("useOne"), onclick: () => passkey(why) }) : null;
-    const rows = Object.entries(fields).map(([name, [label, properties]]) => {
+    const asked = Object.entries(fields).filter(([name]) => !here || name !== "server");
+    const rows = asked.map(([name, [label, properties]]) => {
       const { tag = "input", ...rest } = properties;
       inputs[name] = make(tag, { required: true, value: known[name] ?? "", spellcheck: false, ...rest });
       return make("label", { className: "field" }, label, inputs[name]);
@@ -29,7 +33,9 @@
       event.preventDefault();
       if (go.disabled) return;
       const values = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value]));
-      if ("server" in values) {
+      if (here) {
+        values.server = here;
+      } else if ("server" in values) {
         const server = values.server.trim();
         values.server = /^https?:\/\//.test(server) ? server : `https://${server}`;
       }
@@ -58,7 +64,7 @@
         const result = await ask({ type: "login", values });
         return loggedIn(result, values.password);
       },
-      links: [link(text("forgot"), forgot), link(text("newAccount"), register), link(text("noServer"), pair)],
+      links: [link(text("forgot"), forgot), link(text("newAccount"), register), ...(here ? [] : [link(text("noServer"), pair)])],
     });
 
   /** Two codes set a new master password. This is about the first one. */
@@ -73,7 +79,7 @@
         if (result.failed !== undefined || result.kind) return trouble(result);
         reset();
       },
-      links: [link(text("haveCode"), reset), link(text("back"), () => (location.hash ? location.replace("vault.html") : login()))],
+      links: [link(text("haveCode"), reset), link(text("back"), () => (location.hash ? toVault() : login()))],
     });
 
   const reset = () =>
@@ -210,6 +216,7 @@
     });
 
   function done() {
+    if (here) return toVault();
     view.replaceChildren(
       make("div", { className: "empty" }, icon("check"), make("h1", { textContent: text("done") }), make("p", { textContent: text("doneHint") })),
     );

@@ -11,5 +11,6 @@ pub mod mail;
 mod push;
 mod second;
 pub mod store;
+pub mod web;
 
 pub use error::{Error, Result};

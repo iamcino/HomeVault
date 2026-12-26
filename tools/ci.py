@@ -141,7 +141,7 @@ def checks(base, head):
     windows_library = any(name.startswith("windows") for name in names)
     web = bool(in_browsers) or touched(r"extension/(src/|pack\.py|tests/common\.py)")
     # The server that the pages talk to.
-    pages = touched(r"crates/server/src/(http|asks)\.rs")
+    server = touched(r"crates/server/src/(http|asks)\.rs")
     options = lambda some: " ".join(f"-p vault-{crate}" for crate in sorted(some))
     return {
         "format": touched(r".*\.rs$"),
@@ -153,9 +153,10 @@ def checks(base, head):
         "installer": bool(raised & {"setup"}) or windows_library or touched(r"packaging/windows/(setup|test-setup)|crates/setup/|crates/cli/src/main"),
         "login_script": touched(r"skills/home-vault-gateway/|crates/agents/src/gateway|crates/cli/tests/"),
         "web": options(in_browsers),
-        "chromium": web or pages or touched(r"extension/tests/chromium\.py"),
+        "chromium": web or server or touched(r"extension/tests/chromium\.py"),
         "firefox": web or touched(r"extension/tests/gecko\.py"),
-        "phone": pages or touched(r"crates/server/(src/(phone/|push)|tests/phone\.py)|crates/core/src/phone|extension/tests/common\.py"),
+        "phone": server or touched(r"crates/server/(src/(phone/|push)|tests/phone\.py)|crates/core/src/phone|extension/tests/common\.py"),
+        "pages": web or server or touched(r"extension/(web/|tests/web\.py)|crates/server/(build\.rs|src/web\.rs)"),
     }
 
 

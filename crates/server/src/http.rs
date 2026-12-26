@@ -23,7 +23,7 @@ use crate::{
     mail::{Letter, Outbox},
     push,
     store::{Caller, Store},
-    Error, Result,
+    web, Error, Result,
 };
 
 const MAX_BODY: usize = 2 * 1024 * 1024;
@@ -35,12 +35,18 @@ pub struct App {
     /// Set when a reverse proxy in front handles HTTPS. Its headers then say
     /// where a request came from, so nothing else may reach this port.
     pub behind_proxy: bool,
+    /// The pages for browsers. Empty when there are to be none.
+    pub web: &'static [web::File],
 }
 
 type Shared = State<Arc<App>>;
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
+        .route("/", get(web::start))
+        .route("/web", get(web::start))
+        .route("/web/", get(web::index))
+        .route("/web/{*name}", get(web::file))
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/register", post(register))
         .route("/api/login/start", post(login_start))
@@ -114,14 +120,18 @@ async fn guard(State(app): Shared, request: Request, next: Next) -> Response {
         .is_some_and(|proto| proto == "https");
     let health = request.uri().path() == "/api/health";
     let allowed = if app.behind_proxy { https } else { local };
+    let page = matches!(request.uri().path(), "/" | "/web" | "/web/");
     let mut response = if allowed || health {
         next.run(request).await
+    } else if page {
+        web::not_secure()
     } else {
         Error::InsecureConnection.into_response()
     };
     response
         .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     response
 }
 

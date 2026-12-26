@@ -4,7 +4,11 @@ use vault_server::{
     http::{self, App},
     mail::{self, Outbox},
     store::Store,
+    web::File,
 };
+
+/// The pages for browsers. Only releases have them, see `build.rs`.
+static WEB: &[File] = include!(concat!(env!("OUT_DIR"), "/web.rs"));
 
 const HELP: &str = "\
 Home Vault server
@@ -24,6 +28,8 @@ Settings, as environment variables:
   HOME_VAULT_BEHIND_PROXY  set to 1 when a reverse proxy handles HTTPS. It must
                            set X-Forwarded-Proto and X-Forwarded-For, and be the
                            only thing that can reach this server.
+  HOME_VAULT_WEB           set to 0 to turn the vault in the browser off. The
+                           extension and the apps work without it.
   HOME_VAULT_SMTP          mail server, off if not set. For example
                            smtps://user:password@mail.example.com:465 or
                            smtp://user:password@mail.example.com:587?tls=required
@@ -101,6 +107,10 @@ async fn serve(store: Store) -> Result<(), Box<dyn std::error::Error>> {
         limit: Default::default(),
         mail,
         behind_proxy,
+        web: match env::var("HOME_VAULT_WEB").as_deref() {
+            Ok("0") => &[],
+            _ => WEB,
+        },
     });
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!("Listening on http://{}", listener.local_addr()?);

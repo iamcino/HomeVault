@@ -12,6 +12,8 @@ services:
     environment:
       # Set this only when nothing but the proxy can reach the port.
       HOME_VAULT_BEHIND_PROXY: "1"
+      # Turns the vault in the browser off. The apps and the extension stay.
+      # HOME_VAULT_WEB: "0"
     # For a folder of the host, write "/srv/home-vault:/data" and give it to the
     # user of the server first: sudo chown -R 65532:65532 /srv/home-vault
     # Or let the server run as the owner of the folder, as on a NAS, with one

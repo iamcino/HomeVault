@@ -62,6 +62,7 @@ impl World {
             limit: Default::default(),
             mail: Outbox::off(),
             behind_proxy: false,
+            web: &[],
         });
         let served = Arc::clone(&app);
         let runtime = tokio::runtime::Runtime::new().unwrap();

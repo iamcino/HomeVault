@@ -271,7 +271,7 @@ body.setup, body.vault.alone { min-height: 100vh; display: grid; place-items: ce
 .setup footer { flex-wrap: wrap; justify-content: center; gap: 8px 16px; }
 
 /* The whole vault: one line to type in, what it finds, and the item. */
-body.vault:not(.alone) #window { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); gap: 0; padding: 0; height: 100vh; }
+body.vault:not(.alone) #window { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); gap: 0; padding: 0; height: 100vh; height: 100dvh; overflow: clip; }
 nav { display: flex; align-items: center; gap: 8px; padding: 16px 20px; }
 nav button.icon { width: 40px; height: 40px; }
 nav button.icon svg { width: 22px; height: 22px; }
@@ -328,6 +328,12 @@ main.single p { margin: 0; }
 .stage { min-width: 0; min-height: 0; display: flex; overflow: hidden; }
 .stage > .empty { margin: auto; }
 .town { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: pan-y; }
+/* The hills end softly, below what stands beside them. */
+@media (min-width: 801px) {
+  .stage { overflow: visible; }
+  .town { margin-inline: -44px; mask-image: linear-gradient(to right, transparent, #000 44px calc(100% - 44px), transparent); }
+  .streets, .detail { position: relative; z-index: 1; }
+}
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .7s cubic-bezier(.3, 0, .15, 1); }
 .world.pulled { transition: none; }
 .world canvas { position: absolute; pointer-events: none; }
