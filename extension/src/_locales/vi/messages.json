@@ -279,6 +279,9 @@
   "search": {
     "message": "Tìm trong kho"
   },
+  "searchShort": {
+    "message": "Tìm"
+  },
   "addItem": {
     "message": "Thêm mục"
   },

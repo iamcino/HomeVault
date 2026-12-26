@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Makes the packages for Chromium and Firefox out of the one source.
+"""Makes the packages for Chromium and Firefox out of the one source, and the
+pages that the server has for browsers without the extension.
 
     python3 extension/pack.py [folder]
 
@@ -8,9 +9,11 @@ Each browser gets a folder to load while developing, and a zip file. Needs
 that Cargo.lock has for wasm-bindgen.
 """
 
+import gzip
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +22,9 @@ import zipfile
 
 SOURCE = pathlib.Path(__file__).resolve().parent / "src"
 ROOT = SOURCE.parent.parent
+WEB = SOURCE.parent / "web"
+# What only an extension needs.
+ONLY_THERE = {"background.js", "confirm.html", "confirm.js", "content.js", "manifest.json", "offscreen.html", "offscreen.js", "page.js", "popup.html", "popup.js", "setup.html", "vault.html"}
 TARGET = "wasm32-unknown-unknown"
 
 
@@ -63,6 +69,32 @@ def pack(browser, parts, to):
                 made.writestr(info, path.read_bytes())
 
 
+def words():
+    """What the pages say. A browser puts names in the place of these marks."""
+    found = {}
+    for language in ("en", "vi"):
+        found[language] = {}
+        for key, one in json.loads((SOURCE / "_locales" / language / "messages.json").read_text("utf-8")).items():
+            marks = {name.lower(): mark["content"] for name, mark in one.get("placeholders", {}).items()}
+            found[language][key] = re.sub(r"\$(\w+)\$", lambda mark: marks[mark[1].lower()], one["message"])
+    return f"globalThis.homeVaultWords = {json.dumps(found, ensure_ascii=False, separators=(',', ':'))};\n"
+
+
+def pack_web(parts, folder):
+    """The server is built with these, see crates/server/build.rs."""
+    shutil.rmtree(folder, ignore_errors=True)
+    skip = lambda at, names: {name for name in names if name == "_locales" or (pathlib.Path(at) == SOURCE and name in ONLY_THERE)}
+    shutil.copytree(SOURCE, folder, ignore=skip)
+    shutil.copytree(WEB, folder, dirs_exist_ok=True)
+    shutil.copytree(parts, folder / "wasm")
+    (folder / "words.js").write_text(words(), "utf-8")
+    for path in [*folder.rglob("*")]:
+        if path.suffix in (".html", ".js", ".css", ".wasm"):
+            # The same files always give the same bytes.
+            path.with_name(f"{path.name}.gz").write_bytes(gzip.compress(path.read_bytes(), 9, mtime=0))
+            path.unlink()
+
+
 if __name__ == "__main__":
     target = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else SOURCE.parent / "dist")
     target.mkdir(parents=True, exist_ok=True)
@@ -72,3 +104,5 @@ if __name__ == "__main__":
         for name in ("chromium", "gecko"):
             pack(name, made, target)
             print(target / f"home-vault-{name}.zip")
+        pack_web(made, target / "web")
+        print(target / "web")

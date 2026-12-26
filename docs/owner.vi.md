@@ -20,8 +20,9 @@ Lần đầu mở, app hỏi "Kho của bạn nằm ở đâu?".
 | Nhiều máy, không có máy chủ | "Dùng trên máy này", rồi bật đồng bộ qua Google Drive hoặc OneDrive |
 | Nhiều thiết bị, và bạn có máy chủ riêng | "Dùng máy chủ của tôi" |
 | Có máy chủ, chỉ cần trình duyệt | Extension, không cần app |
+| Có máy chủ, không muốn cài gì, hoặc đang ở điện thoại | Mở địa chỉ máy chủ trong trình duyệt |
 
-Cách chạy máy chủ nằm ở [README](../README.md#chạy-máy-chủ).
+Cách chạy máy chủ, và rủi ro khi mở kho trên web, nằm ở [README](../README.md#chạy-máy-chủ).
 
 ### Hai thứ phải giữ
 

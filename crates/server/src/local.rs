@@ -45,6 +45,7 @@ impl Local {
             limit: Default::default(),
             mail: Outbox::off(),
             behind_proxy: false,
+            web: &[],
         });
         let local = Arc::new(Self {
             file: file.into(),

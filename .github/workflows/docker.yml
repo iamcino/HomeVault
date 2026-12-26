@@ -41,13 +41,14 @@ jobs:
       - name: Look whether it starts
         run: |
           docker build --build-arg TARGETARCH=amd64 -f packaging/docker/Dockerfile -t trial image
-          docker run -d --name trial --read-only --cap-drop ALL -v trial:/data -p 127.0.0.1:8770:8770 trial
+          docker run -d --name trial --read-only --cap-drop ALL -e HOME_VAULT_BEHIND_PROXY=1 -v trial:/data -p 127.0.0.1:8770:8770 trial
           for _ in $(seq 20); do
             curl -s -o /dev/null http://127.0.0.1:8770/ && break
             sleep 1
           done
           docker logs trial
-          curl -s -o /dev/null http://127.0.0.1:8770/
+          # With the pages for browsers.
+          curl -sf -o /dev/null -H "X-Forwarded-Proto: https" http://127.0.0.1:8770/web/
       - name: Build and push
         id: push
         run: |

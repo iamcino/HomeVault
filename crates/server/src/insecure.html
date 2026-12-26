@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Home Vault</title>
+    <meta name="viewport" content="width=device-width" />
+    <style>
+      :root { color-scheme: light dark; }
+      body { min-height: 90vh; display: grid; place-items: center; margin: 0 24px; font: 400 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 440px; }
+      h1 { font-size: 24px; font-weight: 600; }
+      p[lang=en] { opacity: .75; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Cần HTTPS</h1>
+      <p>Home Vault chỉ mở qua HTTPS. Hãy đặt một reverse proxy có HTTPS phía trước, và để proxy gửi kèm <code>X-Forwarded-Proto</code>.</p>
+      <p lang="en">Home Vault only opens over HTTPS. Put a reverse proxy with HTTPS in front, and let it send <code>X-Forwarded-Proto</code>.</p>
+    </main>
+  </body>
+</html>

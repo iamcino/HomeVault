@@ -5,7 +5,7 @@ use std::{net::SocketAddr, sync::Arc};
 use axum::{
     body::Body,
     extract::ConnectInfo,
-    http::{Request, StatusCode},
+    http::{Request, Response, StatusCode},
     Extension, Router,
 };
 use http_body_util::BodyExt;
@@ -26,6 +26,7 @@ use vault_server::{
     http::{now, router, App},
     mail::{Letter, Outbox},
     store::Store,
+    web::File,
 };
 
 struct Server {
@@ -35,12 +36,17 @@ struct Server {
 }
 
 fn server_with(store: Store, behind_proxy: bool) -> Server {
+    server_and_web(store, behind_proxy, &[])
+}
+
+fn server_and_web(store: Store, behind_proxy: bool, web: &'static [File]) -> Server {
     let (mail, letters) = Outbox::new();
     let app = Arc::new(App {
         store,
         limit: Default::default(),
         mail,
         behind_proxy,
+        web,
     });
     let peer: SocketAddr = ([127, 0, 0, 1], 5000).into();
     Server {
@@ -1150,4 +1156,52 @@ async fn an_agent_is_answered_from_a_phone_or_by_the_owner() {
         .status("GET", "/api/phone/asks", &phone.token, ())
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_pages_for_browsers_can_be_turned_off() {
+    const PAGES: &[File] = &[
+        File {
+            name: "index.html",
+            zipped: true,
+            print: "\"1\"",
+            body: b"packed",
+        },
+        File {
+            name: "look/a.webp",
+            zipped: false,
+            print: "\"2\"",
+            body: b"picture",
+        },
+    ];
+    let ask = async |web, behind_proxy, path: &str, known: &str| {
+        let server = server_and_web(Store::in_memory().unwrap(), behind_proxy, web);
+        let request = Request::get(path).header("if-none-match", known);
+        let request = request.body(Body::empty()).unwrap();
+        server.router.oneshot(request).await.unwrap()
+    };
+    let has = |answer: &Response<Body>, name: &str, value: &str| {
+        answer.headers().get(name).is_some_and(|one| one == value)
+    };
+
+    let start = ask(PAGES, false, "/", "").await;
+    assert_eq!(start.status(), 303);
+    assert!(has(&start, "location", "/web/"));
+    let index = ask(PAGES, false, "/web/", "").await;
+    assert_eq!(index.status(), 200);
+    assert!(has(&index, "content-encoding", "gzip"));
+    assert!(has(&index, "cache-control", "no-cache"));
+    let picture = ask(PAGES, false, "/web/look/a.webp", "").await;
+    assert!(has(&picture, "content-type", "image/webp"));
+    assert!(!picture.headers().contains_key("content-encoding"));
+    assert_eq!(ask(PAGES, false, "/web/", "W/\"1\"").await.status(), 304);
+    assert_eq!(ask(PAGES, false, "/web/../x", "").await.status(), 404);
+
+    // Turned off, the server only says that it is there.
+    assert_eq!(ask(&[], false, "/", "").await.status(), 200);
+    assert_eq!(ask(&[], false, "/web/", "").await.status(), 404);
+    // Without HTTPS people read why, instead of a word for programs.
+    let refused = ask(PAGES, true, "/", "").await;
+    assert_eq!(refused.status(), 403);
+    assert!(has(&refused, "content-type", "text/html; charset=utf-8"));
 }

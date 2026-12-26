@@ -3,7 +3,8 @@
 
 import "./glyphs.js";
 import "./season.js";
-import { Away, ask, forget, kind, link, server, show, status } from "./source.js";
+import { calls, safely } from "./calls.js";
+import { ask, forget, kind, link, server, show, status } from "./source.js";
 
 const OWN = chrome.runtime.getURL("");
 /** Passkey questions that people have to answer, by number. */
@@ -39,15 +40,6 @@ async function deviceName() {
   const { os } = await chrome.runtime.getPlatformInfo();
   const systems = { win: "Windows", mac: "macOS", linux: "Linux", cros: "ChromeOS" };
   return `${await browserName()}, ${systems[os] ?? os}`;
-}
-
-/** Failures as data, because errors do not pass between parts of an extension. */
-async function safely(work) {
-  try {
-    return await work;
-  } catch (why) {
-    return why instanceof Away ? { state: why.state } : { failed: why.message, kind: why.kind };
-  }
 }
 
 // --- passkeys ---------------------------------------------------------------
@@ -244,95 +236,11 @@ const fromPages = {
 const prepareList = async (options, url) =>
   (await ask({ call: "passkeys", url, rp_id: options.rpId, allow: options.allow })).items;
 
-async function needOpen() {
-  const { by, state } = await status();
-  if (by !== "server" || state !== "open") throw new Away(state);
-}
-
 const fromOwnWindows = {
-  status,
+  ...calls(deviceName),
   pair: async ({ code }) => {
     await link.pair(code, await browserName());
     return { state: "open" };
-  },
-  login: async ({ values }) => {
-    return server.login({ ...values, device: await deviceName() });
-  },
-  "send-login-code": async ({ half }) => {
-    await server.sendLoginCode(half);
-    return {};
-  },
-  "finish-login": (values) => server.finishLogin(values),
-  register: async ({ values }) => server.register({ ...values, device: await deviceName() }),
-  "ask-reset": async ({ values }) => {
-    await server.askReset(values);
-    return {};
-  },
-  recover: async ({ values }) => server.recover({ ...values, device: await deviceName() }),
-  unlock: async ({ password }) => {
-    await server.unlock(password);
-    return { state: "open" };
-  },
-  lock: async () => {
-    await server.lock();
-    return {};
-  },
-  manage: async ({ ask: call }) => {
-    await needOpen();
-    return server.manage(call);
-  },
-  second: async () => {
-    await needOpen();
-    return server.second();
-  },
-  "new-totp": async () => {
-    await needOpen();
-    return server.newTotp();
-  },
-  "change-second": async ({ password, change }) => {
-    await needOpen();
-    return server.changeSecond(password, change);
-  },
-  asks: async () => {
-    await needOpen();
-    return server.asks();
-  },
-  answer: async ({ password, id, reply }) => {
-    await needOpen();
-    await server.answer(password, id, reply);
-    return {};
-  },
-  uses: async () => {
-    await needOpen();
-    return { uses: await server.uses() };
-  },
-  "check-leaks": async ({ on }) => {
-    await needOpen();
-    return server.setLeaks(on);
-  },
-  "change-password": async ({ old, password }) => {
-    await needOpen();
-    await server.changePassword(old, password);
-    return {};
-  },
-  devices: async () => {
-    await needOpen();
-    return server.devices();
-  },
-  "log-out-device": async ({ id }) => {
-    await needOpen();
-    await server.logOutDevice(id);
-    return {};
-  },
-  export: async ({ password, table }) => {
-    await needOpen();
-    return { file: await server.exported(password, table) };
-  },
-  account: () => server.account(),
-  settings: () => server.settings(),
-  change: async ({ wanted }) => {
-    await server.change(wanted);
-    return {};
   },
   forget: async () => {
     await forget();

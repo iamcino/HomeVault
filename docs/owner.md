@@ -20,8 +20,11 @@ The first time, the app asks "Where is your vault?".
 | Several computers and no server | "Use this computer", then turn on sync through Google Drive or OneDrive |
 | Several devices, and you have a server of your own | "Use my own server" |
 | A server, and only the browser | The extension, without the app |
+| A server, and nothing to install, or a phone | Open the address of the server in a browser |
 
 The [README](../README.md#chạy-máy-chủ) (in Vietnamese) says how to run the server. In short: `vault-server` prints an invite code the first time, listens on 127.0.0.1:8770 only, and needs a reverse proxy with HTTPS in front, with `HOME_VAULT_BEHIND_PROXY=1`.
+
+In the browser the vault is opened on your device too, and it locks when you close or reload the page. But the page comes from the server: whoever takes over the server could change it and learn your master password as you type it. The extension and the app do not have this risk. `HOME_VAULT_WEB=0` turns the page off.
 
 ### Two things to keep
 

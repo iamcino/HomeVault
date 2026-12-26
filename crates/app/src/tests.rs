@@ -234,6 +234,7 @@ impl App {
             limit: Default::default(),
             mail,
             behind_proxy: false,
+            web: &[],
         });
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let listener = runtime

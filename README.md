@@ -58,6 +58,14 @@ docker compose logs     # có mã mời cho tài khoản đầu tiên
 docker compose exec home-vault vault-server help
 ```
 
+Máy chủ chạy bằng user 65532, không dùng root. Nếu bạn mount một thư mục của máy vào `/data` thay cho volume có sẵn, hãy giao thư mục đó cho user này trước:
+
+```sh
+sudo chown -R 65532:65532 /srv/home-vault
+```
+
+Trên NAS, giữ nguyên chủ thư mục thì tiện hơn. Xem số bằng `stat -c %u:%g THƯ_MỤC`, rồi thêm vào compose, ví dụ `user: "1026:100"`.
+
 Từ mã nguồn:
 
 ```sh
@@ -75,6 +83,21 @@ vault.example.com {
 ```
 
 rồi chạy máy chủ với `HOME_VAULT_BEHIND_PROXY=1`. Khi đó đừng mở cổng 8770 ra ngoài, vì máy chủ tin địa chỉ mà proxy báo.
+
+### Mở kho trên web
+
+Mở địa chỉ máy chủ bằng trình duyệt, trên máy tính hay điện thoại, để tạo tài khoản, xem và sửa kho. Không cần cài gì. Việc tự điền vào trang web vẫn cần extension.
+
+- Kho được giải mã ngay trong trình duyệt, máy chủ không nhận mật khẩu chính. Khóa chỉ nằm trong bộ nhớ của trang, nên tải lại hoặc đóng trang là kho khóa.
+- Trang web do chính máy chủ gửi xuống. Ai chiếm được máy chủ có thể sửa trang để lấy mật khẩu chính khi bạn gõ vào. Extension và app không có rủi ro này.
+- Muốn tắt, chạy máy chủ với `HOME_VAULT_WEB=0`.
+
+Bản tự biên dịch chỉ có trang này khi được chỉ thư mục mà `extension/pack.py` tạo ra:
+
+```sh
+python3 extension/pack.py
+HOME_VAULT_WEB_FILES=extension/dist/web cargo build --release -p vault-server
+```
 
 ## Dùng app
 

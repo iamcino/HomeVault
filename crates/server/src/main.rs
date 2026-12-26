@@ -4,7 +4,11 @@ use vault_server::{
     http::{self, App},
     mail::{self, Outbox},
     store::Store,
+    web::File,
 };
+
+/// The pages for browsers. Only releases have them, see `build.rs`.
+static WEB: &[File] = include!(concat!(env!("OUT_DIR"), "/web.rs"));
 
 const HELP: &str = "\
 Home Vault server
@@ -24,6 +28,8 @@ Settings, as environment variables:
   HOME_VAULT_BEHIND_PROXY  set to 1 when a reverse proxy handles HTTPS. It must
                            set X-Forwarded-Proto and X-Forwarded-For, and be the
                            only thing that can reach this server.
+  HOME_VAULT_WEB           set to 0 to turn the vault in the browser off. The
+                           extension and the apps work without it.
   HOME_VAULT_SMTP          mail server, off if not set. For example
                            smtps://user:password@mail.example.com:465 or
                            smtp://user:password@mail.example.com:587?tls=required
@@ -48,6 +54,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let data = PathBuf::from(env::var_os("HOME_VAULT_DATA").unwrap_or_else(|| "data".into()));
     let open = || -> Result<Store, Box<dyn std::error::Error>> {
         create_private_dir(&data)?;
+        if let Some(why) = not_ours(&data) {
+            return Err(why.into());
+        }
         Ok(Store::open(&data.join("vault.db"))?)
     };
     match args[..] {
@@ -98,6 +107,10 @@ async fn serve(store: Store) -> Result<(), Box<dyn std::error::Error>> {
         limit: Default::default(),
         mail,
         behind_proxy,
+        web: match env::var("HOME_VAULT_WEB").as_deref() {
+            Ok("0") => &[],
+            _ => WEB,
+        },
     });
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!("Listening on http://{}", listener.local_addr()?);
@@ -129,4 +142,47 @@ fn create_private_dir(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
     dir.create(path)
+}
+
+/// What to do when the folder belongs to someone else, as one of the host does
+/// that is mounted into a container.
+#[cfg(unix)]
+fn not_ours(data: &std::path::Path) -> Option<String> {
+    use std::{fs, io::ErrorKind, os::unix::fs::MetadataExt};
+
+    let denied = |tried: std::io::Result<()>| {
+        tried.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
+    };
+    let probe = data.join(format!(".probe-{}", std::process::id()));
+    let folder = denied(fs::File::create_new(&probe).map(drop));
+    let _ = fs::remove_file(&probe);
+    let file = |path: &std::path::PathBuf| {
+        denied(fs::OpenOptions::new().append(true).open(path).map(drop))
+    };
+    let mut files = ["vault.db", "vault.db-wal", "vault.db-shm"]
+        .map(|name| data.join(name))
+        .into_iter();
+    let which = if folder {
+        data.to_owned()
+    } else {
+        files.find(file)?
+    };
+    let owner = fs::metadata(&which).ok()?;
+    // The kernel shows a process as a folder of its user.
+    let me = fs::metadata("/proc/self").ok()?;
+    let (me, owner) = (
+        format!("{}:{}", me.uid(), me.gid()),
+        format!("{}:{}", owner.uid(), owner.gid()),
+    );
+    let (which, here) = (which.display(), data.display());
+    Some(format!(
+        "user {me} may not write to {which}, which belongs to {owner}.\n\
+         On the computer that has the folder, run: chown -R {me} FOLDER\n\
+         With Docker, FOLDER is what is mounted at {here}."
+    ))
+}
+
+#[cfg(not(unix))]
+fn not_ours(_: &std::path::Path) -> Option<String> {
+    None
 }

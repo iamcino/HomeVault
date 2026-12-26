@@ -5,7 +5,7 @@ members = ["crates/agents", "crates/api", "crates/app", "crates/cli", "crates/cl
 default-members = ["crates/agents", "crates/api", "crates/app", "crates/cli", "crates/client", "crates/core", "crates/logo", "crates/server", "crates/setup", "crates/sync", "crates/town"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.96"
 license = "LicenseRef-PolyForm-Shield-1.0.0"

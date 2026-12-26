@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   build:
+    # The server carries the pages for browsers, which are made there.
+    needs: extension
     if: ${{ !github.event.repository.private || vars.CI_WHEN_PRIVATE == 'true' }}
     strategy:
       fail-fast: false
@@ -32,11 +34,16 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-pages
+          path: web-pages
       - name: Install what the window needs
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
       - run: cargo build --release --locked --bin hv --bin vault-server --bin home-vault --bin home-vault-setup --bin pack-setup
         env:
+          HOME_VAULT_WEB_FILES: web-pages
           # Who the app is when it signs in. Without them it hides the service.
           HOME_VAULT_GOOGLE_ID: ${{ secrets.HOME_VAULT_GOOGLE_ID }}
           HOME_VAULT_GOOGLE_SECRET: ${{ secrets.HOME_VAULT_GOOGLE_SECRET }}
@@ -94,4 +101,10 @@ jobs:
           name: home-vault-extension
           path: extension/dist/*.zip
           retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-pages
+          path: extension/dist/web
+          retention-days: 1
           if-no-files-found: error

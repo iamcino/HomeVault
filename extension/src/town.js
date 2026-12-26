@@ -229,7 +229,8 @@ globalThis.homeVaultTown = ({ enter, drop }) => {
         const box = [(plan.width - wide) / 2 - 58, y - [122, 146, 142][hill], wide + 116, [666, 558, 396][hill]];
         piece(`hill ${row}`, row * 3, box, "hill", large, hill, wide);
       });
-      piece("disc", 0, [plan.width * 0.74 - 18, -6, 108, 108], "disc", sharp(1));
+      // It would stand behind what is told of the house.
+      if (!state.chosen) piece("disc", 0, [plan.width * 0.74 - 18, -6, 108, 108], "disc", sharp(1));
       // Christmas or Tết.
       const feast = ["wool", "lacquer"].includes(look.chosen()) && state.items.length > 0;
       if (feast) piece("decor", 1, [plan.square - 83, plan.rows[0] - 208, 166, 226], "decor", sharp(1), 1);
