@@ -238,3 +238,13 @@ pub fn decor(kind: i32, dark: bool, scale: f32, which: usize) -> Painted {
         .paint(dark, scale)
         .into()
 }
+
+/// What falls through the air in a season. It repeats to the side.
+#[wasm_bindgen]
+pub fn air(kind: i32, dark: bool, scale: f32) -> Painted {
+    let paint = match Kind::from_number(kind) {
+        Kind::Lacquer => vault_town::petals,
+        _ => vault_town::snow,
+    };
+    paint(dark, (640.0, 420.0), scale).into()
+}

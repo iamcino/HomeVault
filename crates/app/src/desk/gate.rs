@@ -128,7 +128,7 @@ impl Desk {
         self.gate.job = Some(found);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn gate_at(&self) -> Option<SocketAddr> {
         self.gate.running.as_ref().map(|running| running.at)
     }
