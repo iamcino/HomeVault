@@ -205,7 +205,7 @@ fn is_taken(taken: &Value, name: &str, port: u16) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
+    use std::{io::ErrorKind, os::unix::fs::PermissionsExt};
 
     use super::*;
 
@@ -224,6 +224,12 @@ mod tests {
         );
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // Another test that starts a program can hold the new file open for
+        // a moment, and until then it cannot run.
+        let run = || Command::new(&program).args(["status", "--json"]).output();
+        while run().is_err_and(|why| why.kind() == ErrorKind::ExecutableFileBusy) {
+            std::thread::yield_now();
+        }
         (Tailscale::at(&program), log)
     }
 

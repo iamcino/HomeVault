@@ -868,6 +868,7 @@ fn a_person_answers_agents_elsewhere_and_pairs_a_phone() {
     assert_eq!(app.state().get_phones().row_data(0).unwrap().name, "Pixel");
     app.shot("phones");
     app.click("Remove Pixel");
+    assert_eq!(app.state().get_error(), "");
     assert_eq!(app.state().get_phones().row_count(), 0);
 
     // An agent with a machine of its own needs no gateway.
