@@ -164,7 +164,8 @@ class Test:
             self.until(label, lambda: self.ask("vault.html", "fill", label=label, value=value))
         self.press("vault.html", "Save")
         self.until("a painted house", lambda: self.ask("vault.html", "painted"))
-        self.press("vault.html", "Show")
+        # Not "Show as a cabinet", which is there before the item is.
+        self.until("Show", lambda: self.ask("vault.html", "press", words="Show", exact=True))
         self.until("the password", lambda: "hunter2" in self.ask("vault.html", "text"))
         self.press("vault.html", "Agents")
         self.until("agents", lambda: "No agents yet" in self.ask("vault.html", "text"))
