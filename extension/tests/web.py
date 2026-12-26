@@ -62,6 +62,7 @@ def main(folder, pictures):
             page.get_by_label("Master password again").fill(common.MASTER)
             page.get_by_role("button", name="Create account").click()
             expect(page.locator("output.code")).to_be_visible(timeout=60000)
+            recovery = page.locator("output.code").inner_text()
             page.get_by_role("button", name="I have stored it").click()
 
             # An item, made and read.
@@ -111,7 +112,7 @@ def main(folder, pictures):
             picture(small, "phone-login")
             small.get_by_label("Tên tài khoản").fill("cino")
             small.get_by_label("Mật khẩu chính").fill(common.MASTER)
-            small.get_by_role("button", name="Đăng nhập").click()
+            small.get_by_role("button", name="Đăng nhập", exact=True).click()
             expect(small.locator(HERE_NOW)).to_have_count(1, timeout=60000)
             picture(small, "phone-town")
             # What is too wide makes a phone show everything smaller.
@@ -120,6 +121,82 @@ def main(folder, pictures):
             expect(small.get_by_role("heading", name="GitHub")).to_be_visible()
             picture(small, "phone-house")
             assert small.evaluate("innerWidth") == small.viewport_size["width"]
+
+            # Two-step login, and a passkey that opens the vault by itself.
+            status = page.get_by_role("status")
+            page.locator("summary").nth(0).click()
+            page.get_by_role("button", name="Add", exact=True).first.click()
+            page.get_by_label("Mail address").fill("cino@example.com")
+            page.get_by_role("button", name="Send a code").click()
+            page.get_by_label("Code from the mail").fill(common.code_from(mail.letters, "email address"))
+            page.get_by_role("button", name="Confirm").click()
+            expect(status).to_have_text("Saved", timeout=20000)
+            page.get_by_text("Two-step login").click()
+            page.get_by_role("switch", name="Authenticator app").click()
+            secret = page.locator(".secret").inner_text().replace(" ", "")
+            page.get_by_label("6-digit code").fill(common.totp(secret, -1))
+            page.get_by_label("Master password").fill(common.MASTER)
+            page.get_by_role("button", name="Turn on").click()
+            expect(page.locator(".codes")).to_be_visible(timeout=20000)
+            page.get_by_role("button", name="I have stored it").click()
+            common.security_key(page)
+            page.get_by_role("button", name="Add passkey").click()
+            page.get_by_label("A name to know it by").fill("My phone")
+            page.get_by_label("Master password").fill(common.MASTER)
+            page.get_by_role("button", name="Add passkey").click()
+            expect(status).to_have_text("Saved", timeout=20000)
+            expect(page.get_by_text("Opens the vault without the master password", exact=True)).to_be_visible()
+            picture(page, "passkeys")
+
+            page.get_by_role("button", name="Lock").click()
+            page.get_by_role("button", name="Unlock with a passkey").click()
+            expect(page.locator(HERE_NOW)).to_have_count(1, timeout=20000)
+            page.reload()
+            expect(page.get_by_role("button", name="Unlock with a passkey")).to_be_visible()
+            picture(page, "locked-passkey")
+            page.get_by_role("button", name="Unlock with a passkey").click()
+            expect(page.locator(HERE_NOW)).to_have_count(1, timeout=20000)
+
+            def elsewhere(password=None):
+                """A browser that was never here."""
+                new = browser.new_context(locale="en-US").new_page()
+                watch(new, troubles)
+                new.goto(url)
+                if password:
+                    new.get_by_label("Account name").fill("cino")
+                    new.get_by_label("Master password").fill(password)
+                    new.get_by_role("button", name="Log in", exact=True).click()
+                return new
+
+            # As if this browser was never here. With nothing but the passkey.
+            page.evaluate("indexedDB.databases().then((all) => all.forEach(({ name }) => indexedDB.deleteDatabase(name)))")
+            page.goto(url)
+            picture(page, "login-passkey")
+            page.get_by_role("button", name="Log in with a passkey").click()
+            expect(page.locator(HERE_NOW)).to_have_count(1, timeout=20000)
+
+            # With the password it takes the second step.
+            other = elsewhere(common.MASTER)
+            other.get_by_label("6-digit code").fill(common.totp(secret, 1))
+            picture(other, "second")
+            other.get_by_role("button", name="Log in", exact=True).click()
+            expect(other.locator(HERE_NOW)).to_have_count(1, timeout=60000)
+            other.context.close()
+
+            # A forgotten password: the code from the mail and the recovery code.
+            other = elsewhere()
+            other.get_by_role("button", name="Forgot the password").click()
+            other.get_by_label("Account name").fill("cino")
+            other.get_by_role("button", name="Mail me a code").click()
+            other.get_by_label("Reset code").fill(common.code_from(mail.letters, "reset code"))
+            other.get_by_label("Recovery code").fill(recovery)
+            other.get_by_label("New master password").fill("a new long password")
+            other.get_by_label("Master password again").fill("a new long password")
+            picture(other, "reset")
+            other.get_by_role("button", name="Change password").click()
+            expect(other.locator("output.code")).to_be_visible(timeout=60000)
+            assert other.locator("output.code").inner_text() != recovery
+            other.context.close()
             assert not troubles, troubles
             browser.close()
 

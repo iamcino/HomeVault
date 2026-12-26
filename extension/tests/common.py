@@ -82,6 +82,16 @@ def serve_mail():
     return server
 
 
+def security_key(page):
+    """A device with passkeys that this page can use. It asks for a PIN."""
+    devtools = page.context.new_cdp_session(page)
+    devtools.send("WebAuthn.enable")
+    options = {"protocol": "ctap2", "ctap2Version": "ctap2_1", "transport": "internal", "hasResidentKey": True, "hasPrf": True}
+    options |= {"isUserVerified": True, "hasUserVerification": True, "automaticPresenceSimulation": True}
+    made = devtools.send("WebAuthn.addVirtualAuthenticator", {"options": options})
+    return devtools, made["authenticatorId"]
+
+
 def code_from(letters, about):
     """The code in the next letter with these words in its subject."""
     while True:

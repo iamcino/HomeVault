@@ -5,9 +5,9 @@ use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
 use http::{Method, Uri};
 use serde::{Deserialize, Serialize};
 use vault_api::*;
-use vault_core::keys::{self, KdfSettings};
+use vault_core::keys::{self, KdfSettings, VaultKey, WrappingKey};
 
-use crate::{Api, Error, Result, Session};
+use crate::{Api, Error, Result, Session, Vault};
 
 pub enum LoginStep {
     Done(Session),
@@ -72,6 +72,60 @@ impl Session {
         let login_key = Blob(login_key.as_bytes().to_vec());
         let change = ChangeSecond { login_key, change };
         self.api()?.call(Method::POST, "/api/second", &change)
+    }
+
+    /// `secret` is what the passkey gives for our salt. Without it, the passkey
+    /// only comes after the password.
+    pub fn add_passkey(
+        &self,
+        password: &str,
+        mut new: NewPasskey,
+        secret: Option<&[u8; 32]>,
+    ) -> Result<BackupCodes> {
+        if let Some(secret) = secret {
+            let vault = VaultKey::from_bytes(*self.unlock(password)?.key());
+            let sealed = vault.wrap(&WrappingKey::from_passkey(secret)?, self.account)?;
+            new.vault_key = Some(Blob(sealed));
+        }
+        self.change_second(password, Change::AddPasskey(new))
+    }
+
+    /// Something for a passkey to sign.
+    pub fn start_passkey(server: &str) -> Result<PasskeyStart> {
+        Api::new(server, None)?.call(Method::POST, "/api/login/passkey", &())
+    }
+
+    /// Logs in with nothing but a passkey, which opens the vault too.
+    pub fn login_passkey(
+        server: &str,
+        login: &PasskeyLogin,
+        secret: &[u8; 32],
+    ) -> Result<(Self, Vault)> {
+        let api = Api::new(server, None)?;
+        let found = api.call(Method::POST, "/api/login/passkey/finish", login)?;
+        let PasskeyLoggedIn {
+            name,
+            kdf,
+            vault_key,
+            done,
+        } = found;
+        let session = Self::logged_in(api.server(), &name, kdf, done);
+        let vault = session.open_sealed(&vault_key, secret)?;
+        Ok((session, vault))
+    }
+
+    /// Opens the vault of this device with one of the passkeys of the account.
+    pub fn unlock_with_passkey(&self, id: &str, secret: &[u8; 32]) -> Result<Vault> {
+        let known = self.second()?.passkeys.into_iter();
+        let mut keys = known.filter(|key| key.id == id);
+        let sealed = keys.find_map(|key| key.vault_key).ok_or(Error::Answer)?;
+        self.open_sealed(&sealed, secret)
+    }
+
+    fn open_sealed(&self, sealed: &Blob, secret: &[u8; 32]) -> Result<Vault> {
+        let wrapping = WrappingKey::from_passkey(secret)?;
+        let key = VaultKey::unwrap(&sealed.0, &wrapping, self.account)?;
+        self.unlock_with_key(*key.as_bytes())
     }
 }
 

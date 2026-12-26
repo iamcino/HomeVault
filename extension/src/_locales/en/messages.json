@@ -582,7 +582,7 @@
     }
   },
   "passkeyHint": {
-    "message": "A security key, a phone or Windows Hello"
+    "message": "A security key, a phone or Windows Hello. Most of them open the vault without the master password."
   },
   "passkeyNeeds": {
     "message": "Needs a server with a domain name and HTTPS"
@@ -639,6 +639,21 @@
   },
   "useOne": {
     "message": "Use a passkey"
+  },
+  "loginPasskey": {
+    "message": "Log in with a passkey"
+  },
+  "unlockPasskey": {
+    "message": "Unlock with a passkey"
+  },
+  "passkeyOpens": {
+    "message": "Opens the vault without the master password"
+  },
+  "passkeyAfter": {
+    "message": "Only after the master password"
+  },
+  "passkeyAlone": {
+    "message": "This passkey cannot open the vault by itself. Log in with the master password."
   },
   "usedCode": {
     "message": "The code is wrong or was used already"

@@ -167,7 +167,7 @@
     if (mine !== shown) return;
     if (state === "unpaired") return setUp();
     if (state === "locked" && by === "server") {
-      const form = globalThis.homeVaultUnlock(refresh);
+      const form = globalThis.homeVaultUnlock(refresh, { passkey: location.hash === "#window" });
       view.replaceChildren(header(), form, make("footer", {}, make("span"), leave(text("logout"))));
       form.querySelector("input").focus();
       return;

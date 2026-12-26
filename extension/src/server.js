@@ -217,6 +217,14 @@ export const login = unlocksBy(async ({ server, name, password, device }) => {
   return loggedIn();
 });
 
+export const startPasskey = (server) => run("start_passkey", server);
+
+/** With nothing but a passkey, which opens the vault too. */
+export const loginPasskey = unlocksBy(async ({ server, challenge, signed, secret, device }) => {
+  await run("login_passkey", server, challenge, JSON.stringify(signed), secret, device);
+  return loggedIn();
+});
+
 /** Opens the vault, or gives the ways to do the second step. */
 async function loggedIn() {
   const half = await run("waiting");
@@ -238,6 +246,9 @@ export const second = async () => JSON.parse(await run("second"));
 export const newTotp = async () => JSON.parse(await run("new_totp"));
 export const changeSecond = async (password, change) =>
   JSON.parse(await run("change_second", password, JSON.stringify(change)));
+
+export const addPasskey = async (password, made, secret) =>
+  JSON.parse(await run("add_passkey", password, JSON.stringify(made), secret));
 
 /** The whole vault as the text of a file for other apps. */
 export const exported = (password, table) => run("export", password, table);
@@ -274,6 +285,19 @@ export const unlock = unlocksBy(async (password) => {
   const session = await store.get("session");
   await run("set_session", session);
   await run("unlock", password);
+  await opened();
+});
+
+/** Those that open the locked vault. */
+export async function passkeysHere() {
+  await run("set_session", await store.get("session"));
+  const { second, site } = JSON.parse(await run("second"));
+  return { site, known: site ? second.passkeys.filter((key) => key.vault_key) : [] };
+}
+
+export const unlockWithPasskey = unlocksBy(async (id, secret) => {
+  await run("set_session", await store.get("session"));
+  await run("unlock_with_passkey", id, secret);
   await opened();
 });
 

@@ -582,7 +582,7 @@
     }
   },
   "passkeyHint": {
-    "message": "Khóa bảo mật, điện thoại hoặc Windows Hello"
+    "message": "Khóa bảo mật, điện thoại hoặc Windows Hello. Đa số mở được kho mà không cần mật khẩu chính."
   },
   "passkeyNeeds": {
     "message": "Cần server có tên miền và HTTPS"
@@ -639,6 +639,21 @@
   },
   "useOne": {
     "message": "Dùng passkey"
+  },
+  "loginPasskey": {
+    "message": "Đăng nhập bằng passkey"
+  },
+  "unlockPasskey": {
+    "message": "Mở khóa bằng passkey"
+  },
+  "passkeyOpens": {
+    "message": "Mở kho không cần mật khẩu chính"
+  },
+  "passkeyAfter": {
+    "message": "Chỉ dùng sau mật khẩu chính"
+  },
+  "passkeyAlone": {
+    "message": "Passkey này không tự mở kho được. Hãy đăng nhập bằng mật khẩu chính."
   },
   "usedCode": {
     "message": "Mã không đúng hoặc đã dùng rồi"

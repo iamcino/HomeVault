@@ -113,7 +113,16 @@ Trong app, bạn thêm và tìm mật khẩu, lấy mã 2FA, chọn agent nào �
 
 Muốn cho phép một agent, bạn luôn phải nhập mật khẩu chính, kể cả khi kho đang mở, để phần mềm khác trên máy không bấm thay bạn được.
 
-Quên mật khẩu chính của tài khoản trên máy chủ thì chọn "Quên mật khẩu" trong app hoặc extension. Cần hai mã: mã đặt lại gửi tới email của tài khoản, và mã khôi phục đã ghi lại khi tạo tài khoản. Nhập email trước trong Cài đặt của app, hoặc trong trang kho của extension. Máy chủ không gửi mail thì người giữ máy chủ tạo mã đặt lại bằng `vault-server reset TÊN`. Không có màn hình thì dùng `hv recover --server ĐỊA_CHỈ`.
+Quên mật khẩu chính của tài khoản trên máy chủ thì chọn "Quên mật khẩu" trong app, extension hoặc trên web. Cần hai mã: mã đặt lại gửi tới email của tài khoản, và mã khôi phục đã ghi lại khi tạo tài khoản. Nhập email trước trong Cài đặt của app, hoặc trong trang kho của extension. Máy chủ không gửi mail thì người giữ máy chủ tạo mã đặt lại bằng `vault-server reset TÊN`. Không có màn hình thì dùng `hv recover --server ĐỊA_CHỈ`.
+
+### Đăng nhập bằng passkey
+
+Trên web và trong extension, passkey mở được kho mà không cần tên tài khoản hay mật khẩu chính. Thêm ở trang Tài khoản, mục "Xác thực hai bước". Passkey tự hỏi mã PIN hoặc vân tay, nên không hỏi thêm bước thứ hai.
+
+- Passkey phải hỗ trợ PRF, tức là tự tạo được một bí mật riêng để mở kho. Trang Tài khoản ghi rõ passkey nào mở được kho. Passkey không hỗ trợ, và passkey thêm từ app hoặc trước bản 0.2.0, chỉ dùng cho bước thứ hai.
+- Máy chủ chỉ giữ khóa kho đã mã hóa bằng bí mật đó, nên không mở được kho.
+- Đổi hay đặt lại mật khẩu chính không xóa passkey. Mất thiết bị giữ passkey thì xóa passkey đó ở trang Tài khoản.
+- App và `hv` vẫn cần mật khẩu chính. Đừng quên nó, và giữ kỹ mã khôi phục.
 
 ### Xác thực hai bước
 

@@ -78,6 +78,7 @@ globalThis.homeVault = (() => {
       "this login took too long, start again": "tooLate",
       "a code was sent a moment ago": "sentAlready",
       "this passkey cannot be used here": "badPasskey",
+      "this passkey does not open a vault here": "passkeyAlone",
       "too many attempts, try again later": "tooMany",
       "give the item a name": "noName",
       "there are no passwords in this file that can be read": "noPasswords",
@@ -101,23 +102,63 @@ globalThis.homeVault = (() => {
     Uint8Array.from(atob(words.replace(/-/g, "+").replace(/_/g, "/")), (one) => one.charCodeAt(0));
   const keysOf = (all) => all.map(({ id }) => ({ type: "public-key", id: toBytes(id) }));
 
+  /** For this a passkey gives a secret of its own, which opens the vault. */
+  const SALT = new TextEncoder().encode("home-vault/passkey/v1");
+  const wanted = { prf: { eval: { first: SALT } } };
+  const secretOf = (made) => {
+    const secret = made.getClientExtensionResults().prf?.results?.first;
+    return secret && [...new Uint8Array(secret.buffer ?? secret)];
+  };
+  const CHECKED = 4;
+
   /** Browsers let an extension use the passkeys of sites that it may read. */
   const passkeys = {
+    /** The domain that passkeys for this server belong to, if it can have any. */
+    site(server) {
+      const { protocol, hostname } = URL.canParse(server) ? new URL(server) : {};
+      const number = /^[\d.]+$|^\[/.test(hostname);
+      return (protocol === "https:" || hostname === "localhost") && !number ? hostname : null;
+    },
     async make({ site, user, name, known }) {
-      const { id, response } = await navigator.credentials.create({
+      const made = await navigator.credentials.create({
         publicKey: {
           challenge: crypto.getRandomValues(new Uint8Array(32)),
           rp: { id: site, name: "Home Vault" },
           user: { id: toBytes(user), name, displayName: name },
           pubKeyCredParams: [-7, -257].map((alg) => ({ type: "public-key", alg })),
           excludeCredentials: keysOf(known),
-          authenticatorSelection: { residentKey: "discouraged", userVerification: "preferred" },
+          authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+          extensions: { ...wanted, credProps: true },
         },
       });
-      return { id, rp_id: site, key: toText(response.getPublicKey()) };
+      const { id, response } = made;
+      const { prf, credProps } = made.getClientExtensionResults();
+      let secret = null;
+      if (prf?.enabled && credProps?.rk !== false) {
+        // Without a PIN or a finger the secret would be another one.
+        const checked = new Uint8Array(response.getAuthenticatorData())[32] & CHECKED;
+        secret = checked && secretOf(made);
+        secret ||= await passkeys.secret({ site, known: [{ id }] }).then((found) => found.secret, () => null);
+      }
+      return { made: { id, rp_id: site, key: toText(response.getPublicKey()) }, secret };
+    },
+    /** For a vault that is only locked. The secret is all that it takes. */
+    async secret({ site, known }) {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const used = await navigator.credentials.get({
+        publicKey: { challenge, rpId: site, allowCredentials: keysOf(known), userVerification: "required", extensions: wanted },
+      });
+      return { id: used.id, secret: secretOf(used) };
+    },
+    /** Any passkey of the site, for logging in with nothing else. */
+    async login({ challenge, site }) {
+      const used = await navigator.credentials.get({
+        publicKey: { challenge: toBytes(challenge), rpId: site, userVerification: "required", extensions: wanted },
+      });
+      return { signed: passkeys.signed(used), secret: secretOf(used) };
     },
     async use({ challenge, passkeys: known }) {
-      const { id, response } = await navigator.credentials.get({
+      const used = await navigator.credentials.get({
         publicKey: {
           challenge: toBytes(challenge),
           rpId: known[0].rp_id,
@@ -125,6 +166,9 @@ globalThis.homeVault = (() => {
           userVerification: "preferred",
         },
       });
+      return passkeys.signed(used);
+    },
+    signed({ id, response }) {
       return {
         id,
         client_data: toText(response.clientDataJSON),

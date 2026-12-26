@@ -147,6 +147,29 @@ pub struct Assertion {
     pub signature: String,
 }
 
+/// Asks for something that a passkey can sign to log in by itself, without the
+/// name and the password.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PasskeyStart {
+    pub challenge: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PasskeyLogin {
+    pub challenge: String,
+    pub signed: Assertion,
+    pub device_name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PasskeyLoggedIn {
+    pub name: String,
+    pub kdf: KdfSettings,
+    /// The vault key, sealed with the secret of this passkey.
+    pub vault_key: Blob,
+    pub done: LoggedIn,
+}
+
 /// What an account asks for besides the password.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecondSettings {
@@ -161,6 +184,10 @@ pub struct PasskeyInfo {
     pub id: String,
     pub name: String,
     pub created: i64,
+    /// The vault key, sealed with the secret of this passkey. Without it, the
+    /// passkey only comes after the password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_key: Option<Blob>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -196,6 +223,9 @@ pub struct NewPasskey {
     pub rp_id: String,
     /// The public half in SPKI form, as Base64url.
     pub key: String,
+    /// See [`PasskeyInfo::vault_key`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_key: Option<Blob>,
 }
 
 /// Empty when the ones from before still work.

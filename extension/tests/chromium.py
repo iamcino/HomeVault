@@ -764,15 +764,6 @@ class Test:
         self.master = new_master
         page.close()
 
-    def security_key(self, page):
-        """A security key that this page can use."""
-        devtools = self.context.new_cdp_session(page)
-        devtools.send("WebAuthn.enable")
-        options = {"protocol": "ctap2", "transport": "usb", "isUserVerified": True, "hasUserVerification": True}
-        options |= {"automaticPresenceSimulation": True}
-        made = devtools.send("WebAuthn.addVirtualAuthenticator", {"options": options})
-        return devtools, made["authenticatorId"]
-
     def two_steps(self):
         page = self.own("vault.html")
         page.set_viewport_size({"width": 1100, "height": 900})
@@ -805,7 +796,7 @@ class Test:
         self.picture(page, "steps-codes")
         page.get_by_role("button", name="I have stored it").click()
 
-        devtools, key = self.security_key(page)
+        devtools, key = common.security_key(page)
         page.get_by_role("button", name="Add passkey").click()
         page.get_by_label("A name to know it by").fill("My YubiKey")
         page.get_by_label("Master password").fill(self.master)
@@ -821,6 +812,17 @@ class Test:
         time.sleep(3)
         self.picture(page, "steps-settings")
         held = devtools.send("WebAuthn.getCredentials", {"authenticatorId": key})["credentials"]
+
+        # This passkey needs neither the name nor the password.
+        expect(page.get_by_text("Opens the vault without the master password", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Lock", exact=True).click()
+        page.get_by_role("button", name="Unlock with a passkey").click()
+        expect(page.get_by_role("button", name="Lock", exact=True)).to_be_visible(timeout=20000)
+        self.tell({"type": "forget"})
+        page.goto(page.url.replace("vault.html", "setup.html"))
+        page.get_by_label("Server address").fill(self.server)
+        page.get_by_role("button", name="Log in with a passkey").click()
+        expect(page.get_by_text("Home Vault is ready")).to_be_visible(timeout=20000)
         page.close()
 
         def start():
@@ -862,7 +864,7 @@ class Test:
         ready(page)
 
         page = start()
-        devtools, key = self.security_key(page)
+        devtools, key = common.security_key(page)
         for one in held:
             devtools.send("WebAuthn.addCredential", {"authenticatorId": key, "credential": one})
         page.get_by_role("button", name="Use a passkey").click()
@@ -870,7 +872,7 @@ class Test:
 
         # The page that the desktop app opens, with our own extension around.
         page = self.context.new_page()
-        self.security_key(page)
+        common.security_key(page)
         page.route("http://127.0.0.1:9/**", lambda route: route.fulfill(body="back"))
         page.goto(f"{self.server}/passkey#port=9&state=abc&make=1&user=YW5u&name=ann")
         self.picture(page, "passkey-page")

@@ -23,6 +23,8 @@ export const calls = (deviceName) => ({
   login: async ({ values }) => {
     return server.login({ ...values, device: await deviceName() });
   },
+  "start-passkey": async ({ server: at }) => ({ challenge: await server.startPasskey(at) }),
+  "login-passkey": async ({ values }) => server.loginPasskey({ ...values, device: await deviceName() }),
   "send-login-code": async ({ half }) => {
     await server.sendLoginCode(half);
     return {};
@@ -36,6 +38,11 @@ export const calls = (deviceName) => ({
   recover: async ({ values }) => server.recover({ ...values, device: await deviceName() }),
   unlock: async ({ password }) => {
     await server.unlock(password);
+    return { state: "open" };
+  },
+  "passkeys-here": async () => server.passkeysHere(),
+  "unlock-passkey": async ({ id, secret }) => {
+    await server.unlockWithPasskey(id, secret);
     return { state: "open" };
   },
   lock: async () => {
@@ -57,6 +64,10 @@ export const calls = (deviceName) => ({
   "change-second": async ({ password, change }) => {
     await needOpen();
     return server.changeSecond(password, change);
+  },
+  "add-passkey": async ({ password, made, secret }) => {
+    await needOpen();
+    return server.addPasskey(password, made, secret);
   },
   asks: async () => {
     await needOpen();

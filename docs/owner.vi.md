@@ -102,6 +102,7 @@ Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài k
 - **Tìm mật khẩu đã lộ:** Cài đặt > "Bảo mật". Mặc định tắt. App chỉ gửi 5 ký tự đầu của mã băm tới Have I Been Pwned, không gửi mật khẩu.
 - **Logo của trang web:** Cài đặt > "Bảo mật" > "Lấy logo của trang web". Mặc định tắt. App hỏi thẳng trang chủ của từng trang, không qua dịch vụ nào khác, nên các trang đó thấy địa chỉ IP của bạn. Muốn tự chọn, vào nhà, bấm "Thêm", chọn "Logo khác" (trong extension: "Thêm" ở dòng Logo) và dán link PNG hoặc SVG, ví dụ từ [selfh.st/icons](https://selfh.st/icons/). Logo tự chọn được lưu trong kho và đi theo khi đồng bộ, agent không thấy nó.
 - **Cửa hé mở** nghĩa là mật khẩu của nhà đó yếu hoặc đã lộ. Vào nhà, đổi mật khẩu ở trang web rồi lưu bản mới.
+- **Passkey:** thêm trên web hoặc trong extension, trang Tài khoản. Đa số passkey mở được kho mà không cần mật khẩu chính.
 - **Xác thực hai bước:** dành cho tài khoản trên máy chủ. Thiết bị mới phải có thêm mã 6 số, passkey hoặc mã qua email. Đừng chỉ lưu mã này trong chính Home Vault, vì bạn cần nó để vào kho.
 
 ### Máy của bạn và các thiết bị khác
@@ -228,7 +229,7 @@ Kết quả API và mã 2FA đi vào cuộc trò chuyện của agent, nên nhà
 | Quên mật khẩu chính, có máy chủ | "Quên mật khẩu": cần mã gửi qua email và mã khôi phục. Máy chủ không gửi mail thì người giữ máy chủ chạy `vault-server reset TÊN` |
 | Mất điện thoại có app xác thực | Dùng một trong 10 mã dự phòng. Hết mã thì người giữ máy chủ chạy `vault-server no-second-step TÊN` |
 | Muốn gỡ app | Ngắt kết nối các AI ở trang Agent trước, rồi gỡ trong Cài đặt của Windows. Kho vẫn ở lại trên máy |
-| Mất máy tính, có máy chủ | Trên thiết bị khác, đặt lại mật khẩu chính bằng "Quên mật khẩu". Việc này đăng xuất mọi thiết bị cũ. Nếu lúc mất kho đang mở, đổi cả mật khẩu các tài khoản quan trọng |
+| Mất máy tính, có máy chủ | Trên thiết bị khác, đặt lại mật khẩu chính bằng "Quên mật khẩu". Việc này đăng xuất mọi thiết bị cũ. Máy đó có passkey của kho thì xóa passkey ở trang Tài khoản. Nếu lúc mất kho đang mở, đổi cả mật khẩu các tài khoản quan trọng |
 | Mất máy tính, kho trên máy | Mở kho từ tệp sao lưu hoặc từ Drive trên máy mới. Nếu lúc mất kho đang mở, đổi mật khẩu các tài khoản quan trọng |
 | Agent làm việc lạ | Thu hồi, xem `hv log`, rồi đổi mật khẩu các mục nó được dùng |
 | Extension không điền | Xem link của mục có đúng trang đó không, và app có đang mở không nếu extension ghép với app |

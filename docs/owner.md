@@ -104,6 +104,7 @@ What the app has in Settings is on the page "Account" here: change the master pa
 - **Stolen passwords:** Settings > "Security". Off at first. The app sends only the first 5 characters of a hash to Have I Been Pwned, never a password.
 - **Logos of websites:** Settings > "Security" > "Get the logos of websites". Off at first. The app asks the front page of each website itself and no other service, so those websites see your IP address. To choose one yourself, go into the house, press "Add", choose "Another logo" (in the extension: "Add" beside Logo) and paste a link to a PNG or SVG, for example from [selfh.st/icons](https://selfh.st/icons/). A logo that you chose is kept in the vault and syncs with it, and agents do not see it.
 - **A door that is ajar** means that the password of that house is weak or was stolen. Go in, change it on the website and save the new one.
+- **Passkey:** add it in the browser or the extension, on the Account page. Most of them open the vault without the master password.
 - **Two-step login:** for accounts on a server. A new device also needs a 6-digit code, a passkey or a code by mail. Do not keep that code only in Home Vault, because you need it to get in.
 
 ### Your own computer and other devices
@@ -230,7 +231,7 @@ API results and 2FA codes go into the agent's conversation, so its provider may 
 | Forgot the master password, with a server | "Forgot the password": you need the code sent by mail and the recovery code. If the server sends no mail, whoever runs it uses `vault-server reset NAME` |
 | Lost the phone with the authenticator | Use one of the 10 backup codes. If none is left, whoever runs the server uses `vault-server no-second-step NAME` |
 | You want to remove the app | Disconnect the AIs on the Agents page first, then remove it in the settings of Windows. The vault stays on the computer |
-| Lost a computer, with a server | On another device, set a new master password with "Forgot the password". That logs out every old device. If the vault was open, also change the passwords of important accounts |
+| Lost a computer, with a server | On another device, set a new master password with "Forgot the password". That logs out every old device. If a passkey for the vault was on it, delete that passkey on the Account page. If the vault was open, also change the passwords of important accounts |
 | Lost a computer, vault on it | Open the vault from a backup file or from Drive on the new computer. If the vault was open, change the passwords of important accounts |
 | An agent does something odd | Take its items back, look at `hv log`, then change the passwords it could use |
 | The extension does not fill in | Check that the item has the link of this site, and that the app is running if the extension is paired with it |

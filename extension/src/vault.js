@@ -792,8 +792,8 @@
         : null,
     );
     const passkey = row("Passkey", text(site ? "passkeyHint" : "passkeyNeeds"), site ? press("addPasskey", null, () => addPasskey(steps)) : null);
-    const keys = second.passkeys.map(({ id, name }) =>
-      row(name, "Passkey", press("delete", `${text("delete")} ${name}`, () =>
+    const keys = second.passkeys.map(({ id, name, vault_key: opens }) =>
+      row(name, text(opens ? "passkeyOpens" : "passkeyAfter"), press("delete", `${text("delete")} ${name}`, () =>
         confirm({ title: `${text("delete")} ${name}`, hint: text("confirmHint"), action: text("delete"), change: () => ({ do: "remove_passkey", id }) }))),
     );
     const isOn = second.totp || second.mail || keys.length > 0;
@@ -996,7 +996,7 @@
   }
 
   /** Changing two-step login takes the master password. */
-  function confirm({ title, hint, action, change, parts = [] }) {
+  function confirm({ title, hint, action, change, parts = [], send = "change-second" }) {
     const [row, password] = field(text("master"), { type: "password", autocomplete: "current-password" });
     step({
       title,
@@ -1006,7 +1006,7 @@
       submit: async () => {
         const wanted = await change();
         if (!wanted) return;
-        const done = await tell({ type: "change-second", password: password.value, change: wanted });
+        const done = await tell({ type: send, password: password.value, ...(send === "change-second" ? { change: wanted } : wanted) });
         if (!done) return;
         if (done.codes.length) return backupCodes(done.codes);
         await go("account");
@@ -1048,10 +1048,11 @@
       hint: text("passkeyHint"),
       action: text("addPasskey"),
       parts: [row],
+      send: "add-passkey",
       change: async () => {
         try {
-          const made = await passkeys.make({ site, user, name, known: second.passkeys });
-          return { do: "add_passkey", name: called.value, ...made };
+          const { made, secret } = await passkeys.make({ site, user, name, known: second.passkeys });
+          return { made: { name: called.value, ...made }, secret };
         } catch {
           say(text("noPasskey"), true);
         }
@@ -1123,7 +1124,7 @@
       search.value = "";
       list.replaceChildren();
       detail.replaceChildren();
-      const form = globalThis.homeVaultUnlock(start);
+      const form = globalThis.homeVaultUnlock(start, { passkey: true });
       alone(make("div", { className: "unlock" }, logo(), make("h1", { textContent: text("locked") }), form));
       return form.querySelector("input").focus();
     }

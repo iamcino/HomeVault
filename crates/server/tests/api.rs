@@ -17,7 +17,7 @@ use vault_api::*;
 use vault_core::{
     code::{Code, Purpose},
     item::{Item, Place},
-    keys::{self, ItemKey, KdfSettings, VaultKey},
+    keys::{self, ItemKey, KdfSettings, VaultKey, WrappingKey},
     passkey::{client_data, Passkey},
     share::{Identity, Share},
     totp::Totp,
@@ -672,6 +672,7 @@ async fn a_second_step_comes_after_the_password() {
         name: "Phone".into(),
         rp_id: passkey.rp_id.clone(),
         key: passkey.register().unwrap().public_key,
+        vault_key: None,
     }));
     let _: BackupCodes = server.ok("POST", "/api/second", &person.token, add).await;
     let step = half(&server).await;
@@ -706,6 +707,83 @@ async fn a_second_step_comes_after_the_password() {
     assert_eq!(login(&server, "cino", "correct horse").await.0, 200);
     let none: SecondSettings = server.ok("GET", "/api/second", &person.token, ()).await;
     assert_eq!(none, SecondSettings::default());
+}
+
+#[tokio::test]
+async fn a_passkey_logs_in_by_itself() {
+    let server = server();
+    let ann = register(&server, "ann").await;
+    let bob = register(&server, "bob").await;
+    let passkey = Passkey::generate("vault.example.com", "dXNlcg", "ann").unwrap();
+    let wrapping = WrappingKey::from_passkey(&[7; 32]).unwrap();
+    let add = async |name: &str, token: &str, id: &str, key: &Passkey, sealed| {
+        let start = LoginStart { name: name.into() };
+        let kdf: KdfSettings = server.ok("POST", "/api/login/start", "", start).await;
+        let (login_key, _) = keys::derive("correct horse", &kdf).unwrap();
+        let change = Change::AddPasskey(NewPasskey {
+            id: id.into(),
+            name: "Phone".into(),
+            rp_id: key.rp_id.clone(),
+            key: key.register().unwrap().public_key,
+            vault_key: sealed,
+        });
+        let login_key = Blob(login_key.as_bytes().to_vec());
+        let change = ChangeSecond { login_key, change };
+        let _: BackupCodes = server.ok("POST", "/api/second", token, change).await;
+    };
+    let login = async |by: &Passkey, challenge: &str| {
+        let client = client_data("webauthn.get", challenge, "https://vault.example.com").unwrap();
+        let signed = by.sign(client.as_bytes()).unwrap();
+        let login = PasskeyLogin {
+            challenge: challenge.into(),
+            signed: Assertion {
+                id: passkey.id.clone(),
+                client_data: data_encoding::BASE64URL_NOPAD.encode(client.as_bytes()),
+                authenticator_data: signed.authenticator_data,
+                signature: signed.signature,
+            },
+            device_name: "Phone".into(),
+        };
+        server
+            .send("POST", "/api/login/passkey/finish", None, login)
+            .await
+    };
+    let start = async || {
+        let start: PasskeyStart = server.ok("POST", "/api/login/passkey", "", ()).await;
+        start.challenge
+    };
+
+    // One that only comes after the password opens nothing.
+    add("ann", &ann.token, &passkey.id, &passkey, None).await;
+    assert_eq!(login(&passkey, &start().await).await.0, 400);
+
+    let sealed = Blob(ann.vault.wrap(&wrapping, ann.account).unwrap());
+    add("ann", &ann.token, &passkey.id, &passkey, Some(sealed)).await;
+    // Someone else says that this is their passkey.
+    let other = Passkey::generate("vault.example.com", "dXNlcg", "bob").unwrap();
+    let sealed = Blob(bob.vault.wrap(&wrapping, bob.account).unwrap());
+    add("bob", &bob.token, &passkey.id, &other, Some(sealed)).await;
+
+    let challenge = start().await;
+    let (status, body) = login(&passkey, &challenge).await;
+    assert_eq!(status, 200);
+    let done: PasskeyLoggedIn = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        (done.name.as_str(), done.done.account),
+        ("ann", ann.account)
+    );
+    let key = VaultKey::unwrap(&done.vault_key.0, &wrapping, ann.account).unwrap();
+    assert_eq!(key.as_bytes(), ann.vault.as_bytes());
+    let _: SecondSettings = server.ok("GET", "/api/second", &done.done.token, ()).await;
+
+    assert_eq!(login(&passkey, &challenge).await.0, 400, "used already");
+    assert_eq!(login(&passkey, "bWFkZXVw").await.0, 400);
+    let mut tries = Vec::new();
+    for _ in 0..11 {
+        let sent = server.send("POST", "/api/login/passkey", None, ()).await;
+        tries.push(sent.0);
+    }
+    assert_eq!((tries[9].as_u16(), tries[10].as_u16()), (200, 429));
 }
 
 // --- items ----------------------------------------------------------------
@@ -1002,13 +1080,26 @@ async fn the_files_on_disk_hold_no_readable_secrets() {
     db.execute_batch(
         "ALTER TABLE shares DROP COLUMN browser; DROP TABLE second; DROP TABLE passkeys;
          DROP TABLE backup_codes; DROP TABLE logins; DROP TABLE ask_phones;
-         DROP TABLE asks; DROP TABLE phone_agents; DROP TABLE phones; PRAGMA user_version = 1;",
+         DROP TABLE asks; DROP TABLE phone_agents; DROP TABLE phones; DROP TABLE challenges;
+         PRAGMA user_version = 1;",
     )
     .unwrap();
     drop(db);
     let updated = Store::open(&old).unwrap();
     let caller = updated.caller(&owner.token, 0).unwrap();
     assert!(!updated.given_shares(caller).unwrap()[0].browser);
+    drop(updated);
+
+    // And one of 0.1.0, from before a passkey could open a vault.
+    let db = rusqlite::Connection::open(&old).unwrap();
+    db.execute_batch(
+        "ALTER TABLE passkeys DROP COLUMN vault_key; DROP TABLE challenges;
+         PRAGMA user_version = 4;",
+    )
+    .unwrap();
+    drop(db);
+    let updated = Store::open(&old).unwrap();
+    updated.start_passkey(0).unwrap();
 
     // Windows does not delete files that are open.
     drop((copy, server, updated));
