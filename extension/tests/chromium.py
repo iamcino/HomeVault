@@ -47,11 +47,7 @@ class Test:
         if not self.pictures:
             return
         for material in ("porcelain", "glass", "paper", "ink", "wool"):
-            choice = page.locator(f"input[name=material][value={material}]")
-            if choice.count():
-                choice.check(force=True)
-            else:
-                page.evaluate("name => homeVaultLook.choose(name)", material)
+            page.evaluate("name => homeVaultLook.choose(name)", material)
             for scheme in ("light", "dark"):
                 page.emulate_media(color_scheme=scheme)
                 page.wait_for_timeout(1000)
@@ -161,6 +157,51 @@ class Test:
         page.goto(self.site)
         bar = page.get_by_role("dialog", name="Save this login for localhost?")
         bar.get_by_role("button", name="No", exact=True).click()
+        page.close()
+
+    def leave_a_site_alone(self):
+        def log_in():
+            page = self.context.new_page()
+            page.goto(self.site)
+            page.locator("[name=user]").fill("bob@example.com")
+            page.locator("[name=password]").fill("not worth keeping")
+            page.get_by_role("button", name="Log in").click()
+            page.wait_for_url("**/welcome*")
+            return page, page.get_by_role("dialog", name="Save this login for localhost?")
+
+        page, bar = log_in()
+        bar.get_by_role("button", name="Never here").click()
+        expect(page.get_by_role("status")).to_contain_text("It will not ask here again")
+        page.close()
+        page, bar = log_in()
+        page.wait_for_timeout(1500)
+        expect(bar).to_have_count(0)
+        page.close()
+        # Nobody can read there which site it is.
+        assert self.tell({"type": "is-quiet", "url": self.site}) == {"quiet": True}
+        assert self.tell({"type": "is-quiet", "url": "https://example.com/"}) == {"quiet": False}
+        self.tell({"type": "ask-again", "url": self.site})
+        page, bar = log_in()
+        bar.get_by_role("button", name="No", exact=True).click()
+        page.close()
+
+    def make_password_on_a_site(self):
+        """The way it was chosen for the last one, in had_back."""
+        page = self.context.new_page()
+        page.goto(self.site)
+        page.evaluate("""() => {
+            const form = document.createElement("form");
+            form.innerHTML = "<input name=new type=password autocomplete=new-password>";
+            document.body.prepend(form);
+        }""")
+        expect(page.get_by_role("button", name="accounts for this site")).to_have_count(4)
+        box = page.locator("[name=new]").bounding_box()
+        page.mouse.click(box["x"] + box["width"] - 20, box["y"] + box["height"] / 2)
+        row = page.get_by_role("button", name="Create a strong password")
+        row.wait_for()
+        time.sleep(0.4)
+        row.click()
+        expect(page.locator("[name=new]")).to_have_value(re.compile("^[A-Za-z0-9]{12}$"))
         page.close()
 
     def fill_login(self, path):
@@ -911,7 +952,12 @@ class Test:
         page.add_init_script(
             "const query = chrome.tabs.query; chrome.tabs.query = async () => [{ id: 1, url: %s }];" % json.dumps(self.site)
         )
+        page.evaluate("import('./quiet.js').then((quiet) => quiet.setQuiet('localhost', true))")
         page.reload()
+        expect(page.get_by_text("it does not ask to save new logins")).to_be_visible()
+        self.picture(page, "popup-quiet")
+        page.get_by_role("button", name="Ask again").click()
+        expect(page.get_by_text("it does not ask to save new logins")).to_have_count(0)
         row = page.get_by_role("button", name="Fill in: ann@example.com")
         expect(row).to_be_visible()
         page.get_by_role("button", name="Copy password").click()
@@ -951,6 +997,7 @@ def main():
             for step in (
                 test.same_keys_as_the_app,
                 test.save_quick_login,
+                test.leave_a_site_alone,
                 test.save_login,
                 lambda: test.fill_login("/"),
                 lambda: test.fill_login("/strict"),
@@ -958,6 +1005,7 @@ def main():
                 test.passkeys,
                 test.other_sites_get_nothing,
                 test.vault_page,
+                test.make_password_on_a_site,
                 test.agents_that_wait,
                 test.keyboard,
                 test.materials,

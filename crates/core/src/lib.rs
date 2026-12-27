@@ -12,6 +12,7 @@ pub mod item;
 pub mod keys;
 pub mod leaks;
 pub mod link;
+mod merge;
 pub mod own;
 pub mod passkey;
 pub mod phone;

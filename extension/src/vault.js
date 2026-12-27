@@ -610,7 +610,7 @@
     });
     // For websites that do not take every password. A change makes a new one.
     const LENGTHS = [6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64];
-    const how = { length: 20, upper: true, digits: true, symbols: true, ...JSON.parse(localStorage.making ?? "{}") };
+    const how = { length: 20, upper: true, digits: true, symbols: true, ...(await ask({ type: "settings" })).making };
     // Its buttons stay, so that quick presses all count.
     const lengthAt = (by) => LENGTHS[LENGTHS.indexOf(how.length) + by];
     const longer = (by) => {
@@ -643,7 +643,8 @@
       if (!made) return;
       inputs.password.value = made.password;
       inputs.password.type = "text";
-      localStorage.making = JSON.stringify(how);
+      // Also for the ones that are made on a website.
+      ask({ type: "change", wanted: { making: { ...how } } });
       tellRecipe();
       recipe.hidden = false;
     }

@@ -204,6 +204,11 @@ export global State {
     in property <bool> starts;
     in property <bool> can-hide;
     in property <bool> hides;
+    in property <bool> can-lock-along;
+    in property <bool> locks-along;
+    // The server does not answer, and what is shown is this old.
+    in property <bool> is-away;
+    in property <Words> away;
     in property <LogosRow> logos;
     in property <image> logo;
     in property <NewerRow> newer;
@@ -325,6 +330,7 @@ export global State {
     callback set-tray(on: bool);
     callback set-start(on: bool);
     callback hide-screen(on: bool);
+    callback lock-along(on: bool);
     callback change-password(old: string, password: string, again: string);
     callback log-out-device(id: string);
     callback fetch-logos(on: bool);

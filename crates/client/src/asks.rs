@@ -15,7 +15,7 @@ use vault_core::{
 
 use crate::{
     agent::phone_context, second::passkey_site, Agent, AgentLogin, Api, Decision, Error, Lasts,
-    Plan, Request, Result, Vault, LOCAL,
+    Plan, Request, Result, Stock, Vault, LOCAL,
 };
 
 /// `30s`, `15m`, `8h` or `7d`.
@@ -109,6 +109,10 @@ pub struct Elsewhere(Api);
 impl Elsewhere {
     pub fn asks(&self) -> Result<Vec<OpenAsk>> {
         self.0.get("/api/asks")
+    }
+
+    pub fn stock(&self) -> Result<Stock> {
+        Stock::fetch(&self.0)
     }
 }
 

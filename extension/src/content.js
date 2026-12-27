@@ -164,6 +164,7 @@
     button.row:active span, button.row:active > svg { color: inherit; }
     .row > div { min-width: 0; flex: 1; }
     .row b, .row div span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row div span { white-space: normal; }
     .row b { font-weight: 500; } .row div span { font-size: 12px; color: var(--ink2); }
     .row > svg { color: var(--words); }
     .bar { top: 16px; right: 16px; padding: 16px; width: 320px; }
@@ -173,6 +174,7 @@
     .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .buttons button { height: 32px; min-width: 80px; padding: 0 16px; border-radius: var(--r2); box-shadow: var(--edge), 0 1px 3px var(--shadow); font-weight: 500; }
     .buttons button:hover { background: var(--line); }
+    .buttons .never { min-width: 0; padding: 0 8px; margin-inline: -8px auto; box-shadow: none; font-weight: 400; color: var(--ink2); }
     .buttons button:active { background: var(--fill); }
     .buttons .main, .buttons .main:hover { background: var(--fill); color: var(--on-fill); box-shadow: 0 1px 3px var(--shadow); }
     .status { top: 16px; right: 16px; width: auto; max-width: 320px; padding: 12px 16px; display: flex; gap: 8px; align-items: center; }
@@ -382,9 +384,10 @@
   function offer({ username, name, change }) {
     raise();
     all.querySelector(".bar")?.remove();
-    const end = (yes) => async () => {
+    const end = (yes, never = false) => async () => {
       bar.remove();
-      const result = await ask({ type: "answer-offer", yes });
+      const result = await ask({ type: "answer-offer", yes, never });
+      if (never && !trouble(result)) say(text("neverHint"));
       if (!yes) return;
       const why = trouble(result);
       if (why) return say(why, "close");
@@ -398,6 +401,8 @@
       make(
         "div",
         { className: "buttons" },
+        // What is in the vault already is worth asking about everywhere.
+        change ? null : button({ className: "never", textContent: text("never") }, end(false, true)),
         button({ textContent: text("notNow") }, end(false)),
         button({ className: "main", textContent: text(change ? "change" : "save") }, end(true)),
       ),

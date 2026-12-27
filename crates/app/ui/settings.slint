@@ -369,6 +369,14 @@ export component Settings {
                     selected(at) => { State.set-lock-after(root.minutes[at]); }
                 }
             }
+            if State.can-lock-along && !State.stays: VerticalLayout {
+                Rule { }
+                Row {
+                    title: Lang.t("Khóa cùng Windows", "Lock together with Windows");
+                    subtitle: Lang.t("Bạn khóa máy (Win+L) thì kho cũng khóa.", "When you lock the computer (Win+L), the vault locks too.");
+                    Toggle { on: State.locks-along; label: Lang.t("Khóa cùng Windows", "Lock together with Windows"); toggled => { State.lock-along(!State.locks-along); } }
+                }
+            }
             if State.can-stay: VerticalLayout {
                 Rule { }
                 Row {

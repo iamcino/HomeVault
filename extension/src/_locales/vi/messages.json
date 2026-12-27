@@ -151,6 +151,21 @@
   "change": {
     "message": "Đổi"
   },
+  "never": {
+    "message": "Đừng hỏi ở đây"
+  },
+  "neverHint": {
+    "message": "Sẽ không hỏi ở trang này nữa. Muốn hỏi lại thì bấm nút Home Vault trên thanh công cụ."
+  },
+  "quietHere": {
+    "message": "Trang này không hỏi lưu đăng nhập mới."
+  },
+  "askAgain": {
+    "message": "Hỏi lại"
+  },
+  "asksAgain": {
+    "message": "Trang này sẽ hỏi lại"
+  },
   "notNow": {
     "message": "Không"
   },
