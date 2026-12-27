@@ -146,7 +146,12 @@ pub fn disc(kind: Kind, dark: bool, scale: f32) -> Picture {
     Piece {
         round: 14.0,
         on: true,
-        tone: (kind == Kind::Ink).then(|| rgb(tone)),
+        tone: match kind {
+            Kind::Ink => Some(rgb(tone)),
+            // The yarn of the moon was not dyed.
+            Kind::Wool if dark => Some(rgb(0xe8dcc0)),
+            _ => None,
+        },
         fold: Some(&fold),
         ..Piece::new(kind, dark, scale, (72.0, 72.0), &shape)
     }

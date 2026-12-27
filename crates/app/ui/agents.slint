@@ -123,6 +123,19 @@ component Tag {
     words := Text { text: root.text; font-size: 14px; font-weight: 500; color: root.main ? Material.on-fill : Material.ink; }
 }
 
+// A line about one agent, which stands there with its lantern. The lantern is
+// out while it is not connected.
+component One {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> there: true;
+    HorizontalLayout {
+        padding-left: Theme.sp-4;
+        VerticalLayout { alignment: center; Lantern { size: 34px; opacity: root.there ? 1 : 0.4; } }
+        Row { title: root.title; subtitle: root.subtitle; @children }
+    }
+}
+
 // Whoever asks stands at the door of the house it wants to enter.
 component AtTheDoor {
     in property <WaitingRow> asked;
@@ -185,6 +198,8 @@ export component Agents {
     horizontal-stretch: 1;
     vertical-stretch: 1;
     callback add();
+    // Its houses, in the town.
+    callback look(id: string);
     callback remove(agent: AgentRow, app: string, title: string);
     init => { State.find-apps(); }
     pure function may-use(items: string) -> string {
@@ -219,7 +234,7 @@ export component Agents {
         PageHeader {
             title: "Agent";
             description: Lang.t("Claude, Codex và các AI khác dùng mục bạn chia sẻ, mà không thấy mật khẩu trong trò chuyện.", "Claude, Codex and other AIs use what you share, without seeing passwords in the chat.");
-            MaterialButton { text: Lang.t("Thêm agent", "Add agent"); clicked => { root.add(); } }
+            MaterialButton { text: Lang.t("Thêm agent", "Add agent"); primary: true; clicked => { root.add(); } }
         }
         Page {
             top-inset: Theme.sp-2;
@@ -241,10 +256,12 @@ export component Agents {
                 title: Lang.t("AI trên máy này", "AIs on this computer");
                 for app[at] in State.apps: VerticalLayout {
                     if at > 0: Rule { }
-                    Row {
+                    One {
+                        there: app.connected;
                         title: app.title;
                         subtitle: app.connected ? Lang.t("Đã kết nối với tên ", "Connected as ") + app.agent.name + ". " + root.may-use(app.agent.items)
                             : Lang.t("Chưa kết nối", "Not connected");
+                        if app.connected && app.agent.items != "": MaterialButton { text: Lang.t("Xem mục", "See items"); accessible-label: self.text + " " + app.title; clicked => { root.look(app.agent.id); } }
                         if app.connected: MaterialButton {
                             text: Lang.t("Ngắt kết nối", "Disconnect");
                             accessible-label: self.text + " " + app.title;
@@ -281,9 +298,10 @@ export component Agents {
                 title: Lang.t("Agent khác", "Other agents");
                 for agent[at] in State.agents: VerticalLayout {
                     if at > 0: Rule { }
-                    Row {
+                    One {
                         title: agent.name;
                         subtitle: root.may-use(agent.items);
+                        if agent.items != "": MaterialButton { text: Lang.t("Xem mục", "See items"); accessible-label: self.text + " " + agent.name; clicked => { root.look(agent.id); } }
                         MaterialButton {
                             text: Lang.t("Xóa", "Remove");
                             accessible-label: self.text + " " + agent.name;

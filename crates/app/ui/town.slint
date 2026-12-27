@@ -32,12 +32,46 @@ export component Lantern {
     }
 }
 
+// What a house is called.
+component Name {
+    in property <string> text;
+    in property <length> slot;
+    in property <bool> on;
+    // Where the houses stand close, a long name is cut short. Elsewhere it
+    // takes two lines.
+    in property <bool> close;
+    property <length> letters: root.close ? 11.5px : 12.5px;
+    property <length> edge: root.close ? 4px : 6px;
+    property <length> most: max(root.slot, root.close ? 58px : 64px);
+    property <bool> long: whole.preferred-width + 2 * root.edge > root.most;
+    width: root.long ? root.most : whole.preferred-width + 2 * root.edge;
+    height: root.close ? 17px + Theme.line-grow : root.long ? 35px + 2 * Theme.line-grow : 20px + Theme.line-grow;
+    Rectangle { border-radius: Material.paper ? 3px : 7px; background: root.on ? Material.fill : Paints.sheet.with-alpha(root.close ? 0.9 : 0.78); }
+    // How long it is in one line.
+    whole := Text { visible: false; text: root.text; font-size: root.letters; font-weight: 500; }
+    Text {
+        x: root.edge;
+        width: parent.width - 2 * root.edge;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: root.long && !root.close ? word-wrap : no-wrap;
+        text: root.text;
+        font-size: root.letters;
+        font-weight: 500;
+        color: root.on ? Material.on-fill : Material.ink;
+    }
+}
+
 component Home {
     in property <HouseRow> home;
     in property <float> scale;
     in property <float> quality;
     // Room for its name.
     in property <length> slot;
+    // Its name is then written over all the houses.
+    in property <bool> close;
     in property <bool> inside;
     callback enter();
     callback dragged(length, length);
@@ -64,31 +98,12 @@ component Home {
         if root.home.agents > 0: Lantern { x: root.width - self.width * 0.62; y: root.height - self.height + 3px; size: max(17px, 22px * root.scale); }
         // The sign of the house, across from the guest.
         if root.home.logo.width > 0: LogoTile { x: -self.width * 0.38; y: root.height - self.height + 3px; size: max(18px, 23px * root.scale); logo: root.home.logo; }
-        name := Rectangle {
-            property <bool> on: root.warm || root.home.chosen;
+        if !root.close: Name {
             x: (root.width - self.width) / 2;
             y: root.height + 4px;
-            // A long name takes two lines.
-            property <bool> long: whole.preferred-width + 12px > max(root.slot, 64px);
-            width: self.long ? max(root.slot, 64px) : whole.preferred-width + 12px;
-            height: self.long ? 35px + 2 * Theme.line-grow : 20px + Theme.line-grow;
-            border-radius: Material.paper ? 3px : 7px;
-            background: self.on ? Material.fill : Paints.sheet.with-alpha(0.78);
-            // How long it is in one line.
-            whole := Text { visible: false; text: root.home.name; font-size: 12.5px; font-weight: 500; }
-            words := Text {
-                x: 6px;
-                width: parent.width - 12px;
-                height: 100%;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                overflow: elide;
-                wrap: name.long ? word-wrap : no-wrap;
-                text: root.home.name;
-                font-size: 12.5px;
-                font-weight: 500;
-                color: name.on ? Material.on-fill : Material.ink;
-            }
+            text: root.home.name;
+            slot: root.slot;
+            on: root.warm || root.home.chosen;
         }
     }
     keys := FocusScope {
@@ -224,6 +239,9 @@ export component Street inherits Rectangle {
     }
     property <length> hills: max(Town.width, (root.width + root.inset + 40px) / root.whole);
 
+    // Too close for whole names.
+    property <bool> close: root.scale < 0.72;
+
     // Until then a card in the middle asks for the first house.
     property <bool> lived-in: Town.rows.length > 0 && Town.rows[0].houses.length + (Town.rows.length > 1 ? Town.rows[1].houses.length : 0) > 0;
     // Christmas or Tết.
@@ -252,7 +270,7 @@ export component Street inherits Rectangle {
         }
     }
     world := Rectangle {
-        opacity: root.inside ? 0.06 : 1;
+        opacity: root.inside ? 0 : 1;
         animate opacity { duration: Motion.reduced ? 0ms : 350ms; }
         if root.feast: Sky {
             x: 0px;
@@ -272,7 +290,8 @@ export component Street inherits Rectangle {
                 y: root.top - 6px * root.scale;
                 width: 108px * root.scale;
                 height: 108px * root.scale;
-                opacity: Town.focused ? 0 : 1;
+                // Behind the card of an empty town it would only be cut in half.
+                opacity: Town.focused || !root.lived-in ? 0 : 1;
                 animate opacity { duration: Motion.base; }
                 source: Town.disc(Material.kind, Theme.dark, root.quality(1));
             }
@@ -310,6 +329,7 @@ export component Street inherits Rectangle {
                 scale: root.scale * 1.3;
                 quality: root.sharp(1.3, root.inside || home.away);
                 slot: (home.room - 6px) * root.scale;
+                close: root.close;
                 inside: root.inside;
                 width: home.width * self.scale;
                 height: home.height * self.scale;
@@ -318,6 +338,18 @@ export component Street inherits Rectangle {
                 enter => { root.enter(home.id); }
                 dragged(x, y) => { Town.dragged = home.id; Town.drag-name = home.name; Town.drag-x = x; Town.drag-y = y; }
                 dropped => { Town.drop(); }
+            }
+        }
+        // Over the roofs of the next street, which would cover them.
+        for row in root.close ? Town.rows : []: Rectangle {
+            for home in row.houses: Name {
+                visible: !home.away && !root.inside;
+                x: root.left + home.x * root.scale - self.width / 2;
+                y: root.top + home.y * root.scale + 1px;
+                text: home.name;
+                slot: (home.room - 6px) * root.scale;
+                on: home.chosen;
+                close: true;
             }
         }
         if Town.threads != "" && !root.inside: Path {

@@ -301,6 +301,7 @@ pub(crate) fn roof(
     let size = (w + 2.0 * ROOM, r + below);
     let mut out = Piece {
         round: if big { 14.0 } else { 6.0 },
+        dry: if big { 0.3 } else { 1.0 },
         seed,
         tint: Some(roof_tint(kind, dark)),
         across: true,

@@ -133,6 +133,8 @@ export component Settings {
     property <int> lock-at: State.lock-after == 1 ? 0 : State.lock-after == 5 ? 1 : State.lock-after == 15 ? 2
         : State.lock-after == 60 ? 3 : State.lock-after == 240 ? 4 : 5;
     property <string> opened: "account";
+    // A new version is what brings most people here then.
+    init => { if (State.newer.version != "") { root.opened = "about"; } }
     // Where there is room, the list of them stands beside the one that is open.
     property <bool> wide: root.width >= 860px;
     property <string> shown: root.opened == "" || (root.opened == "trash" && State.trash.length == 0) ? (root.wide ? "account" : "") : root.opened;
@@ -147,6 +149,7 @@ export component Settings {
         { name: "exchange", icon: Glyphs.backup, title: Lang.t("Nhập và xuất", "Import and export"), now: "CSV, JSON", there: true },
         { name: "trash", icon: Glyphs.delete, title: Lang.t("Thùng rác", "Trash"), now: State.trash.length, there: State.trash.length > 0 },
         { name: "browsers", icon: Glyphs.browser, title: Lang.t("Trình duyệt", "Browsers"), now: State.browsers.length == 0 ? Lang.t("Chưa ghép", "None paired") : Lang.t("Đã ghép ", "Paired: ") + State.browsers.length, there: true },
+        { name: "about", icon: Glyphs.info, title: Lang.t("Giới thiệu", "About"), now: State.newer.version != "" ? Lang.t("Đã có bản ", "New: ") + State.newer.version : State.newer.current, there: true },
     ];
     // What the person was asked about once.
     property <string> sure;
@@ -163,11 +166,10 @@ export component Settings {
         if root.wide: VerticalLayout {
             alignment: start;
             width: 248px;
-            spacing: 2px;
             for row in root.sections: Rectangle {
                 visible: row.there;
-                height: row.there ? 40px + Theme.line-grow : 0px;
-                if row.there: Way { width: 100%; height: 100%; has-icon: true; icon: row.icon; text: row.title; on: root.shown == row.name; clicked => { root.opened = row.name; root.sure = ""; } }
+                height: row.there ? 42px + Theme.line-grow : 0px;
+                if row.there: Way { y: 0px; width: 100%; height: parent.height - 2px; has-icon: true; icon: row.icon; text: row.title; on: root.shown == row.name; clicked => { root.opened = row.name; root.sure = ""; } }
             }
         }
         VerticalLayout {
@@ -203,18 +205,6 @@ export component Settings {
                 title: Lang.t("Sao lưu", "Backup");
                 subtitle: Lang.t("Lưu cả kho vào một tệp, chỉ mở được bằng mật khẩu chính. Hãy cất tệp ở nơi khác.", "Saves the whole vault to one file that opens only with your master password. Keep it somewhere else.");
                 MaterialButton { text: Lang.t("Lưu vào tệp", "Save to a file"); clicked => { State.backup(); } }
-            }
-            Rule { }
-            Row {
-                title: "Home Vault " + State.newer.current;
-                subtitle: State.newer.version != "" ? Lang.t("Đã có bản " + State.newer.version + ".", "Version " + State.newer.version + " is out.")
-                        + (State.newer.ready ? Lang.t(" App đóng lại một lát rồi tự mở.", " The app closes for a moment and opens again.") : "")
-                        + (State.newer.busy ? Lang.t(" Đang tải lại.", " Fetching it again.") : State.newer.why.en != "" ? " " + Lang.t(State.newer.why.vi, State.newer.why.en) : "")
-                    : State.newer.on ? Lang.t("Mỗi ngày hỏi GitHub một lần xem có bản mới không. Không gửi gì về bạn.", "Asks GitHub once a day for a new version. Nothing about you is sent.")
-                    : Lang.t("Không tự báo khi có bản mới.", "Does not say when there is a new version.");
-                if State.newer.why.en != "" && !State.newer.busy: MaterialButton { text: Lang.t("Thử lại", "Try again"); clicked => { State.fetch-newer(); } }
-                if State.newer.version != "": MaterialButton { text: State.newer.ready ? Lang.t("Cập nhật", "Update") : State.newer.why.en != "" ? Lang.t("Tải thủ công", "Get it by hand") : Lang.t("Xem bản mới", "See it"); clicked => { State.open-newer(); } }
-                Toggle { on: State.newer.on; label: Lang.t("Báo khi có bản mới", "Say when there is a new version"); toggled => { State.check-newer(!State.newer.on); } }
             }
         }
         if State.devices.length > 0: Leaf {
@@ -492,7 +482,6 @@ export component Settings {
             wide: root.wide;
             shown: root.shown;
             opened <=> root.opened;
-            last: true;
             for browser in State.browsers: VerticalLayout {
                 Row {
                     title: browser.name;
@@ -508,12 +497,36 @@ export component Settings {
                 MaterialButton { text: Lang.t("Ghép trình duyệt", "Pair a browser"); clicked => { root.pair(); } }
             }
         }
+        Leaf {
+            of: root.sections[10];
+            wide: root.wide;
+            shown: root.shown;
+            opened <=> root.opened;
+            last: true;
+            Row {
+                title: "Home Vault " + State.newer.current;
+                subtitle: State.newer.version != "" ? Lang.t("Đã có bản " + State.newer.version + ".", "Version " + State.newer.version + " is out.")
+                        + (State.newer.ready ? Lang.t(" App đóng lại một lát rồi tự mở.", " The app closes for a moment and opens again.") : "")
+                        + (State.newer.busy ? Lang.t(" Đang tải lại.", " Fetching it again.") : State.newer.why.en != "" ? " " + Lang.t(State.newer.why.vi, State.newer.why.en) : "")
+                    : Lang.t("Kho mật khẩu tự lưu trữ. Không thu thập gì về bạn.", "A vault you host yourself. Nothing about you is collected.");
+                if State.newer.why.en != "" && !State.newer.busy: MaterialButton { text: Lang.t("Thử lại", "Try again"); clicked => { State.fetch-newer(); } }
+                if State.newer.version != "": MaterialButton { text: State.newer.ready ? Lang.t("Cập nhật", "Update") : State.newer.why.en != "" ? Lang.t("Tải thủ công", "Get it by hand") : Lang.t("Xem bản mới", "See it"); clicked => { State.open-newer(); } }
+            }
+            Rule { }
+            Row {
+                title: Lang.t("Báo khi có bản mới", "Say when there is a new version");
+                subtitle: Lang.t("Mỗi ngày hỏi GitHub một lần. Không gửi gì về bạn.", "Asks GitHub once a day. Nothing about you is sent.");
+                Toggle { on: State.newer.on; label: Lang.t("Báo khi có bản mới", "Say when there is a new version"); toggled => { State.check-newer(!State.newer.on); } }
+            }
+            Rule { }
+            // Asked for by the licence of Slint.
+            HorizontalLayout {
+                padding: Theme.sp-3;
+                alignment: center;
+                AboutSlint { width: 180px; height: 90px; }
+            }
         }
         }
-        // Asked for by the licence of Slint.
-        HorizontalLayout {
-            alignment: center;
-            AboutSlint { width: 180px; height: 90px; }
         }
     }
 }
