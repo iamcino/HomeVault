@@ -69,7 +69,7 @@ A house shows only what the item has. Press "Add" for a note, a logo, a 2FA code
 
 - **Old passwords:** when a password changes, the item keeps the old one, up to 10. Look there when a website did not take the new one. Agents cannot read them.
 
-"Add an item" makes a login, a bank card or a note. After you create a strong password, choose its length and leave out what a website does not take: capitals, digits or symbols.
+"Add an item" makes a login, a bank card or a note. After you create a strong password, choose its length and leave out what a website does not take: capitals, digits or symbols. The passwords that the extension makes on a website follow the same choice.
 
 ### The trash
 
@@ -90,7 +90,7 @@ Install the extension as the [README](../README.md#dùng-extension) says, then c
 - **With a server:** log in right in the extension.
 - **Without one:** in the app, open Settings > "Browsers" > "Pair a browser" and paste the code into the extension. The app has to be running. To let it run after you close its window, turn on Settings > "The app on this computer" > "Stay when the window is closed".
 
-On a login page, press the house in the field. When a site shows a QR code to turn on 2FA, press the Home Vault button in the toolbar and choose to scan it. When a site asks for a passkey, Home Vault opens a window to choose one.
+On a login page, press the house in the field. When Home Vault asks to save a login that you do not want to keep, press "Never here", and it does not ask on that website again. To turn that back on, press the Home Vault button in the toolbar, then "Ask again". When a site shows a QR code to turn on 2FA, press the Home Vault button in the toolbar and choose to scan it. When a site asks for a passkey, Home Vault opens a window to choose one.
 
 ### The vault in the browser
 
@@ -111,6 +111,7 @@ What the app has in Settings is on the page "Account" here: change the master pa
 
 - **Stay open on this computer:** Settings > "Security". Windows only, off at first. You unlock once with the master password, and it does not ask again, also after a restart. Whoever can use your Windows account can then open the vault, so turn it on only on a computer of your own. "Lock" still locks, and the next time it asks for the password once.
 - **Start with the computer:** Settings > "The app on this computer", after "Stay when the window is closed". The app then waits beside the clock.
+- **Lock together with Windows:** Settings > "Security". Off at first. When you lock the computer (Win+L), the vault locks too.
 - **Hide from screenshots:** Settings > "Security". Windows only. The window stays out of pictures, recordings and shared screens.
 - **Change the master password:** Settings > "Account" > "Change it". The recovery code stays the same. Backups that you made before still open with the old password. With a server, your other devices are logged out.
 - **A lost device:** with a server, Settings > "Logged in devices" > "Log out". What that device had already read cannot be taken back, so also change the passwords that matter.
@@ -120,6 +121,12 @@ What the app has in Settings is on the page "Account" here: change the master pa
 When the vault is on this computer, a broken computer means a lost vault. Use Settings > "Backup" > "Save to a file" and keep the file somewhere else. It opens only with the master password.
 
 With a server, whoever runs it uses `vault-server backup FILE`. That copies the whole database to a new file, also while the server runs.
+
+### When the server does not answer
+
+The app keeps a sealed copy of your vault, which opens only with the master password. When the server is out of reach, the app shows that copy and says how old it is. You can look, copy and fill in, but not change anything until the server is back. The app asks again by itself. When you log a device out, its copy is deleted the next time that device reaches the server.
+
+When two devices change the same item at about the same time, both changes stay. If both changed the same field, the last one counts, and an older password goes to "Old passwords".
 
 ### New versions
 

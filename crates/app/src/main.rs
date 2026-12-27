@@ -273,6 +273,11 @@ impl Computer for System {
     }
 
     #[cfg(windows)]
+    fn is_locked(&self) -> Option<bool> {
+        windows::is_locked()
+    }
+
+    #[cfg(windows)]
     fn offered(&self) -> desk::Offered {
         windows::offered()
     }

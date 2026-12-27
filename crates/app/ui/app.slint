@@ -566,6 +566,8 @@ export component AppWindow inherits Window {
     property <bool> looks;
     property <length> side: 232px;
     property <length> bar: 80px + Theme.line-grow;
+    // What is said while the server does not answer.
+    property <length> strip: !State.is-away ? 0px : root.width < 760px ? 76px + 2 * Theme.line-grow : 56px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
         && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.letter-code == "" && State.pairing == "" && !State.has-phone-code;
@@ -698,9 +700,33 @@ export component AppWindow inherits Window {
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.settings; label: Lang.t("Cài đặt", "Settings"); on: root.page == 2; clicked => { root.go(root.page == 2 ? 0 : 2); } } }
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.lock; label: Lang.t("Khóa kho", "Lock the vault"); clicked => { State.lock(); } } }
         }
+        if root.open && State.is-away: told := MaterialSheet {
+            x: Theme.sp-4;
+            y: root.bar - 4px;
+            width: root.width - 2 * Theme.sp-4;
+            height: root.strip - 8px;
+            HorizontalLayout {
+                padding-left: Theme.sp-4;
+                padding-right: Theme.sp-2;
+                spacing: Theme.sp-3;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    accessible-live-region: polite;
+                    text: Lang.t("Chưa nối được máy chủ. Đây là bản lưu " + State.away.vi + ": xem và sao chép được, chưa sửa được.", "The server does not answer. This copy is " + State.away.en + " old: you can look and copy, but not change anything.");
+                    font-size: Theme.fs-body;
+                    color: Material.ink;
+                }
+                VerticalLayout { alignment: center; MaterialButton { text: Lang.t("Thử lại", "Try again"); enabled: !State.busy; clicked => { State.busy = true; State.refresh(); } } }
+            }
+        }
         if root.open: Rectangle {
             x: 0;
-            y: root.bar;
+            y: root.bar + root.strip;
             width: root.width;
             height: root.height - self.y;
             if root.page == 0 && !State.cabinet: Street {

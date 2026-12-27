@@ -4,6 +4,7 @@
 import "./glyphs.js";
 import "./season.js";
 import { calls, safely } from "./calls.js";
+import { isQuiet, setQuiet } from "./quiet.js";
 import { ask, forget, kind, link, server, show, status } from "./source.js";
 
 const OWN = chrome.runtime.getURL("");
@@ -148,6 +149,7 @@ async function remember({ username, password }, sender) {
     const { password: saved } = await ask({ call: "fill", url, id: same.id });
     if (saved === password) return;
   }
+  if (!same && (await isQuiet(hostOf(url)))) return;
   const offer = { url, username, password, id: same?.id ?? null, name: same?.name ?? hostOf(url) };
   typed.set(sender.tab.id, offer);
   setTimeout(() => typed.get(sender.tab.id) === offer && typed.delete(sender.tab.id), TYPED_LASTS);
@@ -204,7 +206,8 @@ const fromPages = {
     if (!isOwnPart(sender)) return {};
     return ask({ call: "fill", url: sender.url, id });
   },
-  generate: () => ask({ call: "generate" }),
+  // The app makes it the way that people chose there.
+  generate: async () => ask({ call: "generate", options: (await server.settings()).making }),
   typed: async (message, sender) => {
     const work = remember(message, sender).catch(() => {});
     remembering.set(sender.tab.id, work);
@@ -218,9 +221,10 @@ const fromPages = {
     const offer = typed.get(sender.tab.id);
     return { offer: offer && sender.frameId === 0 ? shown(offer) : null };
   },
-  "answer-offer": async ({ yes }, sender) => {
+  "answer-offer": async ({ yes, never }, sender) => {
     const offer = typed.get(sender.tab.id);
     typed.delete(sender.tab.id);
+    if (never && offer) await setQuiet(hostOf(offer.url), true);
     if (yes && offer) {
       const { url, id, username, password } = offer;
       await ask({ call: "save", url, id, username, password });
@@ -248,6 +252,11 @@ const fromOwnWindows = {
   },
   show: async () => {
     await show();
+    return {};
+  },
+  "is-quiet": async ({ url }) => ({ quiet: await isQuiet(hostOf(url)) }),
+  "ask-again": async ({ url }) => {
+    await setQuiet(hostOf(url), false);
     return {};
   },
   "save-code": ({ url, id, username, totp }) => ask({ call: "save_code", url, id, username, totp }),

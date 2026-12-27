@@ -1,6 +1,7 @@
 //! What the app does, apart from showing it. Everything that can take a while
 //! happens here, away from the window.
 
+mod away;
 mod cloud;
 mod exchange;
 mod gate;
@@ -209,6 +210,8 @@ pub enum Cmd {
     SetStart(bool),
     /// Keeps the window out of pictures and videos of the screen.
     HideScreen(bool),
+    /// Locks the vault when the person locks the computer.
+    LockWithComputer(bool),
     FetchLogos(bool),
     /// Whether to look for a newer version of this app.
     CheckNewer(bool),
@@ -438,6 +441,8 @@ pub struct View {
     pub devices: Vec<DeviceRow>,
     /// The phones that may answer agents. None where no phone can.
     pub phones: Option<Vec<DeviceRow>>,
+    /// The server is out of reach, and what is shown is as old as this.
+    pub away: Option<Text>,
     /// Two-step login, as the server has it.
     pub second: Option<SecondRows>,
     /// A login waits for its second step, which can be done in these ways.
@@ -452,6 +457,7 @@ pub struct View {
     /// None where the app cannot do that.
     pub starts: Option<bool>,
     pub hides: Option<bool>,
+    pub locks_along: Option<bool>,
     pub logos: LogosView,
     pub newer: NewerView,
     pub coming: ComingView,
@@ -660,6 +666,8 @@ struct Settings {
     check_newer: bool,
     tray: bool,
     hide_screen: bool,
+    /// The vault is locked when the computer is.
+    lock_along: bool,
     /// None is what fits the number of items.
     cabinet: Option<bool>,
     /// The vault stays open, whatever `lock_after` says.
@@ -681,6 +689,7 @@ impl Default for Settings {
             check_newer: true,
             tray: false,
             hide_screen: false,
+            lock_along: false,
             cabinet: None,
             stay: false,
             gate: None,
@@ -745,6 +754,10 @@ pub trait Computer {
     }
     fn kept(&self, _closed: &[u8]) -> Result<Vec<u8>> {
         Err("this computer cannot keep the vault open".into())
+    }
+    /// Whether the person has locked the computer. None when nobody can tell.
+    fn is_locked(&self) -> Option<bool> {
+        None
     }
     /// Whether a window can be kept out of pictures of the screen.
     fn can_hide(&self) -> bool {
@@ -836,6 +849,7 @@ struct Open {
     seen: Vec<Uuid>,
     look: approve::Look,
     phones: phones::Phones,
+    away: away::Away,
     query: String,
     chosen: Option<Uuid>,
     revealed: Vec<String>,
@@ -1147,6 +1161,7 @@ impl Desk {
                 town::Uses::forget(&self.home);
                 leaks::Leaks::forget(&self.home);
                 logos::Logos::forget(&self.home);
+                away::Away::forget(&self.home);
                 twice::Twice::forget(&self.home);
                 // The next person is asked again.
                 self.settings.check_leaks = false;
@@ -1200,6 +1215,10 @@ impl Desk {
             }
             Cmd::HideScreen(on) => {
                 self.settings.hide_screen = on;
+                self.save_settings()?;
+            }
+            Cmd::LockWithComputer(on) => {
+                self.settings.lock_along = on;
                 self.save_settings()?;
             }
             Cmd::FetchLogos(on) => self.fetch_logos(on)?,
@@ -1597,9 +1616,13 @@ impl Desk {
                 let (computer, copied) = (&mut self.computer, &mut self.copied);
                 let vault = &open.vault;
                 let entries = &mut open.entries;
-                let answer = open.browsers.answer(&greeting, &message, |call| {
+                let making = &self.settings.making;
+                let answer = open.browsers.answer(&greeting, &message, |mut call| {
                     if let Call::Hello { browser } = &call {
                         met = Some(browser.clone());
+                    }
+                    if let Call::Generate { options } = &mut call {
+                        *options = making.clone();
                     }
                     let done = call.run(vault, entries, vault_agents::now())?;
                     (in_use, changed) = (done.in_use, done.changed);
@@ -1644,12 +1667,6 @@ impl Desk {
     }
 
     fn open_with(&mut self, session: Session, vault: Vault) -> Result<()> {
-        // Only shown in the settings, so nothing waits for it to work.
-        let (mail, second) = match here::is_here(&session.server) {
-            true => (None, None),
-            false => (vault.mail().ok(), session.second().ok()),
-        };
-        let devices = devices(&session);
         self.session = Some(session);
         let browsers = Browsers::load(&self.home, &vault);
         let uses = town::Uses::load(&self.home, &vault);
@@ -1684,14 +1701,19 @@ impl Desk {
             revealed: Vec::new(),
             fetched: Instant::now(),
             browsers,
-            mail,
-            second,
-            devices,
+            away: away::Away::new(&self.home),
+            mail: None,
+            second: None,
+            devices: Vec::new(),
         };
-        open.fetch()?;
-        open.phones = phones::Phones::load(&open.vault, &open.agents);
+        match open.fetch() {
+            Ok(()) => open.phones = phones::Phones::load(&open.vault, &open.agents),
+            Err(_) if open.open_copy() => {}
+            Err(error) => return Err(error),
+        }
         open.look_for_requests(&self.home)?;
         self.open = Some(open);
+        self.ask_about_account();
         self.load_cloud();
         self.find_apps();
         self.stay_again();
@@ -1767,7 +1789,9 @@ impl Desk {
         if stays && self.open_by_itself() {
             return vec![self.view()];
         }
-        if self.open.is_some() && !stays && !limit.is_zero() && self.last_use.elapsed() > limit {
+        let unused = !limit.is_zero() && self.last_use.elapsed() > limit;
+        let gone = || self.settings.lock_along && self.computer.is_locked() == Some(true);
+        if self.open.is_some() && !stays && (unused || gone()) {
             self.open = None;
             return vec![self.view()];
         }
@@ -1793,7 +1817,11 @@ impl Desk {
             self.list_passkeys();
             return [self.view()].into_iter().chain(updates).collect();
         }
-        let news = self.tick_leaks() | self.tick_logos() | self.tick_newer() | self.tick_gate();
+        let news = self.tick_leaks()
+            | self.tick_logos()
+            | self.tick_newer()
+            | self.tick_gate()
+            | self.tick_server();
         let Some(open) = &mut self.open else {
             return match news {
                 true => vec![self.view()],
@@ -1804,17 +1832,8 @@ impl Desk {
             let done = Text(format!("Đã ghép {name}"), format!("{name} is paired"));
             return vec![self.view(), Update::Phone(Vec::new()), Update::Said(done)];
         }
-        // Trouble with either is no reason to disturb anyone: it is tried again.
-        let mut changed = open.look_for_requests(&self.home).unwrap_or_default();
-        if open.fetched.elapsed() > FRESH {
-            open.fetched = Instant::now();
-            changed |= open.fetch().is_ok();
-        }
-        if let (true, Some(session)) = (changed, &self.session) {
-            open.devices = devices(session);
-            // Agents that are new get their keys for the phones.
-            open.phones.look(&open.vault, &open.agents);
-        }
+        // Trouble with it is no reason to disturb anyone: it is tried again.
+        let changed = open.look_for_requests(&self.home).unwrap_or_default();
         if changed || news {
             self.deliver();
             self.list_passkeys();
@@ -1851,6 +1870,11 @@ impl Desk {
                 .computer
                 .can_hide()
                 .then_some(self.settings.hide_screen),
+            locks_along: self
+                .computer
+                .is_locked()
+                .is_some()
+                .then_some(self.settings.lock_along),
             can_hello: self.can_hello,
             needs_pin: self.needs_pin,
             hello: self.has_hello(),
@@ -1881,6 +1905,7 @@ impl Desk {
             view.mail = open.mail.clone();
             view.devices = open.devices.iter().map(device_row).collect();
             view.phones = open.phones.rows();
+            view.away = open.away.view();
             open.show(&self.home, &self.apps, &mut view);
             view.newer = self.newer_view();
             view.gate = self.gate_view();
@@ -1975,34 +2000,6 @@ fn actions(query: &str) -> Vec<(&'static str, Text)> {
 }
 
 impl Open {
-    fn fetch(&mut self) -> Result<()> {
-        let all = self.vault.sealed_items()?;
-        let Contents {
-            mut entries,
-            mut trash,
-            streets,
-        } = self.vault.contents(&all)?;
-        self.vault.empty_trash(&mut trash);
-        (self.trash, self.streets) = (trash, streets);
-        entries.sort_by_cached_key(|entry| entry.item.name.to_lowercase());
-        self.agents = self.vault.agents()?;
-        self.shares = self.vault.shares()?;
-        self.entries = entries;
-        self.twice.look(&self.entries);
-        self.fetched = Instant::now();
-        // What was looked at may be gone.
-        let is_there = match self.place {
-            Where::Street(Some(id)) => self.streets.iter().any(|one| one.id == id),
-            Where::Agent(id) => self.agents.iter().any(|one| one.account == id),
-            _ => true,
-        };
-        if !is_there {
-            self.place = Where::Everywhere;
-        }
-        self.leave_empty_place();
-        Ok(())
-    }
-
     /// When the last password that was stolen is a new one, the town is whole
     /// again.
     fn leave_empty_place(&mut self) {
@@ -2499,13 +2496,17 @@ fn lasts(home: &Home, share: &GivenShare) -> Text {
     }
 }
 
-fn ago(at: u64) -> Text {
-    let seconds = now().saturating_sub(at);
-    let (count, vi, en) = match seconds {
+/// How long ago something was, in the largest unit that says enough.
+fn age(seconds: u64) -> (u64, &'static str, &'static str) {
+    match seconds {
         0..3600 => (seconds / 60, "phút", "min"),
         3600..172_800 => (seconds / 3600, "giờ", "h"),
         _ => (seconds / 86_400, "ngày", "days"),
-    };
+    }
+}
+
+fn ago(at: u64) -> Text {
+    let (count, vi, en) = age(now().saturating_sub(at));
     match count {
         0 => text("Vừa dùng", "Used just now"),
         _ => Text(

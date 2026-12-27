@@ -184,6 +184,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_set_tray, |on| Cmd::SetTray(on));
     on!(on_set_start, |on| Cmd::SetStart(on));
     on!(on_hide_screen, |on| Cmd::HideScreen(on));
+    on!(on_lock_along, |on| Cmd::LockWithComputer(on));
     on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
     on!(on_check_newer, |on| Cmd::CheckNewer(on));
     on!(on_open_newer, || Cmd::OpenNewer);
@@ -594,6 +595,10 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_stays(view.stays.unwrap_or_default());
     state.set_can_start(view.starts.is_some());
     state.set_starts(view.starts.unwrap_or_default());
+    state.set_can_lock_along(view.locks_along.is_some());
+    state.set_locks_along(view.locks_along.unwrap_or_default());
+    state.set_is_away(view.away.is_some());
+    state.set_away(words(view.away.unwrap_or_default()));
     state.set_can_hide(view.hides.is_some());
     state.set_hides(view.hides.unwrap_or_default());
     state.set_lock_after(view.lock_after as i32);

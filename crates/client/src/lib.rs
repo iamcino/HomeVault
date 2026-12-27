@@ -22,7 +22,7 @@ pub mod twice;
 pub use agent::{AgentLogin, Decision, Lasts, Plan, Request};
 pub use edit::{about, addresses, Address, Draft, Field};
 pub use http::{Api, LOCAL};
-pub use person::{Agent, Contents, Entry, Session, Vault};
+pub use person::{Agent, Contents, Entry, Session, Stock, Vault};
 #[cfg(not(target_arch = "wasm32"))]
 pub use transport::connections;
 

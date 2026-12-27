@@ -80,6 +80,8 @@ struct Fake {
     /// Who knows about stolen passwords.
     leaks: RefCell<String>,
     starts: Cell<bool>,
+    /// The person has locked the computer.
+    locked: Cell<bool>,
     /// Stands for the program of that name.
     tailscale: RefCell<Option<PathBuf>>,
     person: Cell<u8>,
@@ -197,6 +199,10 @@ impl Computer for Copied {
         true
     }
 
+    fn is_locked(&self) -> Option<bool> {
+        Some(self.0.locked.get())
+    }
+
     fn leaks(&self) -> String {
         self.0.leaks.borrow().clone()
     }
@@ -227,7 +233,21 @@ struct App {
     server: String,
     invite: String,
     letters: tokio::sync::mpsc::Receiver<(String, Letter)>,
-    _runtime: tokio::runtime::Runtime,
+    /// The server, and where it runs. None while it is out of reach.
+    behind: Arc<Server>,
+    runtime: Option<tokio::runtime::Runtime>,
+}
+
+fn serve(server: Arc<Server>, at: SocketAddr) -> (tokio::runtime::Runtime, SocketAddr) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let listener = tokio::net::TcpListener::bind(at);
+    let listener = runtime.block_on(listener).unwrap();
+    let at = listener.local_addr().unwrap();
+    runtime.spawn(async move {
+        let service = router(server).into_make_service_with_connect_info::<SocketAddr>();
+        axum::serve(listener, service).await
+    });
+    (runtime, at)
 }
 
 impl Drop for App {
@@ -249,15 +269,8 @@ impl App {
             behind_proxy: false,
             web: &[],
         });
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let listener = runtime
-            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-            .unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        runtime.spawn(async move {
-            let service = router(server).into_make_service_with_connect_info::<SocketAddr>();
-            axum::serve(listener, service).await
-        });
+        let (runtime, at) = serve(server.clone(), ([127, 0, 0, 1], 0).into());
+        let address = format!("http://{at}");
 
         let id = Uuid::new_v4().simple().to_string();
         let folder = std::env::temp_dir().join(format!("hv-app-{}", &id[..8]));
@@ -295,10 +308,24 @@ impl App {
             server: address,
             invite,
             letters,
-            _runtime: runtime,
+            behind: server,
+            runtime: Some(runtime),
         };
         app.settle();
         app
+    }
+
+    fn lose_server(&mut self) {
+        self.runtime.take().unwrap().shutdown_background();
+        let at = self.server.trim_start_matches("http://").to_owned();
+        while std::net::TcpStream::connect(&at).is_ok() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn find_server(&mut self) {
+        let at = self.server.trim_start_matches("http://").parse().unwrap();
+        self.runtime = Some(serve(self.behind.clone(), at).0);
     }
 
     fn state(&self) -> State<'_> {
@@ -1114,6 +1141,18 @@ fn a_paired_browser_gets_logins_and_passkeys_for_its_page() {
     assert_eq!(filled["password"], "s3cret-of-github");
     assert_eq!(filled["code"]["value"].as_str().unwrap().len(), 6);
     let other = "https://github.example.com";
+    // A strong password is made the way the person chose it in the app.
+    app.sent
+        .borrow_mut()
+        .push(Cmd::Generate(Some(vault_core::generator::Options {
+            length: 12,
+            symbols: false,
+            ..Default::default()
+        })));
+    app.settle();
+    let made = browser.ask(&mut app, json!({ "call": "generate" }));
+    let made = made["password"].as_str().unwrap();
+    assert!(made.len() == 12 && made.chars().all(char::is_alphanumeric));
     let refused = browser.ask(&mut app, json!({ "call": "fill", "url": other, "id": id }));
     assert_eq!(refused["failed"], "this item belongs to another site");
     let copy = json!({ "call": "copy", "url": page, "id": id, "field": "password" });
@@ -2692,6 +2731,112 @@ fn a_new_master_password_logs_out_the_other_devices() {
     app.click("Unlock");
     assert!(app.state().get_stage() == Stage::Open);
     assert_eq!(app.state().get_total(), 1);
+}
+
+#[test]
+fn a_vault_opens_while_its_server_is_out_of_reach() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "Kd8-GitHub-vQ2m-xT7z", TOTP);
+    let copy = app.home.path("server-copy");
+    let sealed = std::fs::read(&copy).unwrap();
+    assert!(!String::from_utf8_lossy(&sealed).contains("GitHub"));
+    let open = |app: &mut App| {
+        app.with_ctrl("l");
+        app.write("Master password", PASSWORD);
+        app.click("Unlock");
+        app.state().get_stage() == Stage::Open
+    };
+
+    app.lose_server();
+    assert!(open(&mut app));
+    assert!(app.state().get_is_away() && app.state().get_total() == 1);
+    app.shot("away");
+    app.click("GitHub");
+    app.click("Copy Password");
+    assert_eq!(*app.computer.copied.borrow(), "Kd8-GitHub-vQ2m-xT7z");
+    // A change needs the server, and nothing is lost by trying.
+    app.sent.borrow_mut().push(Cmd::SetValue {
+        key: "notes".into(),
+        value: "of the office".into(),
+    });
+    app.settle();
+    let error = app.state().get_error();
+    assert!(error.starts_with("The server cannot be reached"), "{error}");
+    app.click("Try again");
+    assert!(app.state().get_is_away());
+
+    app.find_server();
+    app.click("Try again");
+    assert!(!app.state().get_is_away() && app.state().get_devices().row_count() == 1);
+
+    // A device that was taken out keeps nothing.
+    let step = Session::login(&app.server, "cino", PASSWORD, "Phone").unwrap();
+    let LoginStep::Done(phone) = step else {
+        panic!("there is no second step")
+    };
+    let devices = phone.devices().unwrap();
+    let this = devices.iter().find(|one| !one.current).unwrap();
+    phone.remove_device(this.id).unwrap();
+    assert!(!open(&mut app) && !copy.exists());
+}
+
+#[test]
+fn changes_on_two_devices_come_together() {
+    let mut app = App::new();
+    app.register();
+    app.add("GitHub", "cino", "Kd8-GitHub-vQ2m-xT7z", "");
+    let step = Session::login(&app.server, "cino", PASSWORD, "Phone").unwrap();
+    let LoginStep::Done(phone) = step else {
+        panic!("there is no second step")
+    };
+    let vault = phone.unlock(PASSWORD).unwrap();
+    let mut entries = vault.items().unwrap();
+    let mut draft = vault_client::Draft::of(&entries[0]);
+    draft.username = "cino@phone".into();
+    draft.password = "Rw4-phone-nB6c-pL9s".into();
+    draft.save(&vault, &mut entries).unwrap();
+
+    // The app does not know of it yet.
+    app.click("GitHub");
+    for (key, value) in [
+        ("notes", "of the office"),
+        ("password", "Zt5-desk-hJ3k-mV8q"),
+    ] {
+        app.sent.borrow_mut().push(Cmd::SetValue {
+            key: key.into(),
+            value: value.into(),
+        });
+        app.settle();
+        assert_eq!(app.state().get_error(), "");
+    }
+    let entry = vault.items().unwrap().remove(0);
+    let draft = vault_client::Draft::of(&entry);
+    assert_eq!(draft.username, "cino@phone");
+    assert_eq!(draft.notes, "of the office");
+    assert_eq!(draft.password, "Zt5-desk-hJ3k-mV8q");
+    let old = &entry.item.own.old;
+    let old: Vec<_> = old.iter().map(|one| one.password.as_str()).collect();
+    assert_eq!(old, ["Rw4-phone-nB6c-pL9s", "Kd8-GitHub-vQ2m-xT7z"]);
+}
+
+#[test]
+fn the_vault_locks_together_with_the_computer() {
+    let mut app = App::new();
+    app.register();
+    let lock = |app: &mut App, on| {
+        app.computer.locked.set(on);
+        app.sent.borrow_mut().push(Cmd::Tick);
+        app.settle();
+        app.state().get_stage() == Stage::Locked
+    };
+    // Only when it was asked for.
+    assert!(!lock(&mut app, true) && !lock(&mut app, false));
+    app.click("Settings");
+    app.sheet("Security");
+    app.click("Lock together with Windows");
+    app.shot("lock-settings");
+    assert!(!lock(&mut app, false) && lock(&mut app, true));
 }
 
 #[test]

@@ -201,6 +201,14 @@
       ? make("div", { className: "group scrolls" }, make("div", {}, ...result.items.map(rowOf)))
       : empty("key", text("noneHere"), text("noneHint"));
     const more = by === "server" ? [await staying()] : [];
+    if (isPage() && (await ask({ type: "is-quiet", url: tab.url })).quiet) {
+      const again = button("link", text("askAgain"), async () => {
+        await ask({ type: "ask-again", url: tab.url });
+        await refresh();
+        say(text("asksAgain"));
+      });
+      more.unshift(make("p", { className: "quiet" }, text("quietHere"), " ", again));
+    }
     if (isPage()) more.unshift(button("wide", text("scan"), () => chooseForCode(result.items)));
     say("");
     view.replaceChildren(header(), list, ...more, status, footer(by));

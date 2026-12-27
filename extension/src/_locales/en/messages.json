@@ -151,6 +151,21 @@
   "change": {
     "message": "Change"
   },
+  "never": {
+    "message": "Never here"
+  },
+  "neverHint": {
+    "message": "It will not ask here again. The Home Vault button in the toolbar turns that back on."
+  },
+  "quietHere": {
+    "message": "On this site it does not ask to save new logins."
+  },
+  "askAgain": {
+    "message": "Ask again"
+  },
+  "asksAgain": {
+    "message": "It asks here again"
+  },
   "notNow": {
     "message": "No"
   },

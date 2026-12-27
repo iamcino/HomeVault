@@ -16,6 +16,10 @@ use vault_agents::{connect, Result};
 use windows::Win32::{
     Foundation::{APPMODEL_ERROR_NO_PACKAGE, HWND},
     Storage::Packaging::Appx,
+    System::RemoteDesktop::{
+        WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
+        WTS_CURRENT_SESSION,
+    },
     UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE},
 };
 use windows_registry::CURRENT_USER;
@@ -96,6 +100,33 @@ pub fn hide_from_pictures(window: &slint::Window, hide: bool) {
     // SAFETY: it is the window of this program, on its own thread.
     if unsafe { SetWindowDisplayAffinity(HWND(handle as _), how) }.is_ok() {
         DONE.set((handle, hide));
+    }
+}
+
+/// Whether the person has locked Windows. None when it does not say.
+pub fn is_locked() -> Option<bool> {
+    // As Windows 8 and later have them. Windows 7 had them the other way round.
+    const LOCKED: i32 = 0;
+    const UNLOCKED: i32 = 1;
+    let mut answer = windows::core::PWSTR::null();
+    let mut length = 0;
+    // SAFETY: Windows makes room for the answer and says how long it is. It is
+    // read only when it is whole, and given back afterwards.
+    let flags = unsafe {
+        let class = WTSSessionInfoEx;
+        WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, class, &mut answer, &mut length)
+            .ok()?;
+        let whole = length as usize >= size_of::<WTSINFOEXW>();
+        let info = answer.0.cast::<WTSINFOEXW>();
+        let flags =
+            (whole && (*info).Level == 1).then(|| (*info).Data.WTSInfoExLevel1.SessionFlags);
+        WTSFreeMemory(answer.0.cast());
+        flags?
+    };
+    match flags {
+        LOCKED => Some(true),
+        UNLOCKED => Some(false),
+        _ => None,
     }
 }
 

@@ -69,7 +69,7 @@ Nhà chỉ hiện những gì mục đó đang có. Bấm "Thêm" để ghi chú
 
 - **Mật khẩu cũ:** khi đổi mật khẩu, mục giữ lại tối đa 10 mật khẩu trước đó. Xem lại ở đây khi trang web chưa nhận mật khẩu mới. Agent không đọc được.
 
-"Thêm mục" tạo được đăng nhập, thẻ ngân hàng hoặc ghi chú. Sau khi tạo mật khẩu mạnh, bạn chọn độ dài và bỏ bớt loại ký tự mà trang web không nhận: chữ hoa, chữ số hoặc ký hiệu.
+"Thêm mục" tạo được đăng nhập, thẻ ngân hàng hoặc ghi chú. Sau khi tạo mật khẩu mạnh, bạn chọn độ dài và bỏ bớt loại ký tự mà trang web không nhận: chữ hoa, chữ số hoặc ký hiệu. Mật khẩu mà extension tạo ngay trên trang web cũng theo lựa chọn này.
 
 ### Thùng rác
 
@@ -90,7 +90,7 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 - **Có máy chủ:** đăng nhập thẳng trong extension.
 - **Không có máy chủ:** trong app mở Cài đặt > "Trình duyệt" > "Ghép trình duyệt", rồi dán mã vào extension. App phải đang chạy. Muốn app vẫn chạy khi đóng cửa sổ, bật Cài đặt > "App trên máy này" > "Chạy ngầm khi đóng cửa sổ".
 
-Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
+Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi Home Vault hỏi lưu một đăng nhập bạn không muốn giữ, bấm "Đừng hỏi ở đây", từ đó nó không hỏi trên trang này nữa. Muốn bật lại, bấm biểu tượng Home Vault trên thanh công cụ rồi bấm "Hỏi lại". Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
 
 ### Mở kho ngay trong trình duyệt
 
@@ -111,6 +111,7 @@ Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài k
 
 - **Luôn mở trên máy này:** Cài đặt > "Bảo mật". Chỉ có trên Windows, mặc định tắt. Bạn mở kho một lần bằng mật khẩu chính, sau đó app không hỏi lại, kể cả sau khi khởi động lại máy. Ai dùng được tài khoản Windows của bạn cũng mở được kho, nên chỉ bật trên máy riêng. Bấm "Khóa" thì kho vẫn khóa, và lần sau hỏi mật khẩu một lần.
 - **Mở cùng máy tính:** Cài đặt > "App trên máy này", sau khi bật "Chạy ngầm khi đóng cửa sổ". App chờ sẵn cạnh đồng hồ.
+- **Khóa cùng Windows:** Cài đặt > "Bảo mật". Ban đầu tắt. Bạn khóa máy (Win+L) thì kho cũng khóa.
 - **Ẩn khỏi ảnh chụp màn hình:** Cài đặt > "Bảo mật". Chỉ có trên Windows. Cửa sổ không hiện trong ảnh chụp, video quay và khi chia sẻ màn hình.
 - **Đổi mật khẩu chính:** Cài đặt > "Tài khoản" > "Đổi mật khẩu". Mã khôi phục không đổi. Các bản sao lưu cũ vẫn mở bằng mật khẩu cũ. Nếu dùng máy chủ, các thiết bị khác sẽ bị đăng xuất.
 - **Mất một thiết bị:** nếu dùng máy chủ, vào Cài đặt > "Thiết bị đã đăng nhập" > "Đăng xuất". Những gì thiết bị đó đã đọc thì không lấy lại được, nên hãy đổi cả các mật khẩu quan trọng.
@@ -120,6 +121,12 @@ Những gì app để trong Cài đặt thì ở đây nằm trong trang "Tài k
 Nếu kho nằm trên máy này, hỏng máy là mất kho. Vào Cài đặt > "Sao lưu" > "Lưu vào tệp" và cất tệp ở nơi khác. Tệp chỉ mở được bằng mật khẩu chính.
 
 Nếu dùng máy chủ, người giữ máy chủ chạy `vault-server backup TỆP`. Lệnh này chép cả cơ sở dữ liệu ra một tệp mới, kể cả khi máy chủ đang chạy.
+
+### Khi máy chủ không trả lời
+
+App giữ một bản sao đã niêm phong của kho, chỉ mở được bằng mật khẩu chính. Khi không nối được máy chủ, app hiện bản sao đó và cho biết nó cũ bao lâu. Bạn xem, sao chép và điền được, nhưng chưa sửa được gì cho tới khi máy chủ chạy lại. App tự hỏi lại máy chủ. Khi bạn đăng xuất một thiết bị, bản sao trên thiết bị đó bị xóa vào lần kế tiếp nó gặp máy chủ.
+
+Khi hai thiết bị sửa cùng một mục gần như cùng lúc, cả hai thay đổi đều được giữ. Nếu cùng sửa một ô thì lần lưu sau được tính, và mật khẩu trước đó nằm ở "Mật khẩu cũ".
 
 ### Bản mới
 

@@ -38,7 +38,10 @@ pub enum Call {
         id: Uuid,
         field: Field,
     },
-    Generate,
+    Generate {
+        #[serde(default)]
+        options: generator::Options,
+    },
     Save {
         url: Url,
         /// The item to change. Without it, a new one.
@@ -142,8 +145,8 @@ impl Call {
                 });
                 json!({})
             }
-            Call::Generate => {
-                json!({ "password": *generator::password(&Default::default())? })
+            Call::Generate { options } => {
+                json!({ "password": *generator::password(&options)? })
             }
             Call::Save {
                 url,

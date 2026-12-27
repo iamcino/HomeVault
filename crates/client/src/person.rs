@@ -49,8 +49,27 @@ pub struct Entry {
     pub item: Item,
     revision: u64,
     key: ItemKey,
-    /// The password that the vault has, to keep it when it is changed.
-    saved: Secret,
+    /// What the vault has, to know what is different here.
+    saved: Item,
+}
+
+/// All that the server keeps for one person, as it keeps it. A device can hold
+/// on to it for when the server is out of reach.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Stock {
+    pub items: Changes,
+    members: Vec<Member>,
+    pub shares: Vec<GivenShare>,
+}
+
+impl Stock {
+    pub(crate) fn fetch(api: &Api) -> Result<Self> {
+        Ok(Self {
+            items: api.get("/api/items")?,
+            members: api.get("/api/members")?,
+            shares: api.get("/api/shares")?,
+        })
+    }
 }
 
 /// All that is in a vault.
@@ -67,6 +86,12 @@ fn password(item: &Item) -> Secret {
         Kind::Login(login) => login.password.clone(),
         _ => Secret::default(),
     }
+}
+
+fn keep_old(item: &mut Item, before: &Item) {
+    let new = password(item);
+    let own = &mut item.own;
+    own.keep_old(&password(before), new.as_str(), crate::now());
 }
 
 #[derive(Clone)]
@@ -100,7 +125,7 @@ impl Entry {
     pub(crate) fn new(item: Item, key: ItemKey) -> Self {
         Self {
             id: Uuid::new_v4(),
-            saved: password(&item),
+            saved: item.clone(),
             item,
             revision: 0,
             key,
@@ -381,7 +406,7 @@ impl Vault {
         let item = Item::open_own(&stored.content.0, &key, place, &self.key)?;
         Ok(Entry {
             id: stored.id,
-            saved: password(&item),
+            saved: item.clone(),
             item,
             revision: stored.revision,
             key,
@@ -391,7 +416,7 @@ impl Vault {
     pub fn add(&self, item: Item) -> Result<Entry> {
         let mut entry = Entry {
             id: Uuid::new_v4(),
-            saved: password(&item),
+            saved: item.clone(),
             item,
             revision: 0,
             key: ItemKey::generate()?,
@@ -412,7 +437,7 @@ impl Vault {
             (Some(item), stored) => {
                 let mut entry = Entry {
                     id,
-                    saved: password(&item),
+                    saved: item.clone(),
                     item,
                     revision: stored.map_or(0, |stored| stored.revision),
                     key: ItemKey::generate()?,
@@ -424,13 +449,24 @@ impl Vault {
         }
     }
 
-    /// Saves a changed item, and keeps the password that it had. Fails when it
-    /// was changed elsewhere meanwhile.
+    /// Saves a changed item, and keeps the password that it had. What another
+    /// device changed meanwhile stays, unless it is the same thing.
     pub fn update(&self, entry: &mut Entry) -> Result<()> {
-        let new = password(&entry.item);
-        let own = &mut entry.item.own;
-        own.keep_old(&entry.saved, new.as_str(), crate::now());
-        self.save(entry, None)
+        keep_old(&mut entry.item, &entry.saved);
+        match self.save(entry, None) {
+            Err(Error::Refused { status: 409, .. }) => {}
+            done => return done,
+        }
+        let all = self.sealed_items()?;
+        let stored = all.items.iter().find(|one| one.id == entry.id);
+        let stored = stored.filter(|one| !one.deleted);
+        let stored = stored.ok_or_else(|| Error::Invalid("the item is gone".into()))?;
+        let mut newest = self.open(stored)?;
+        newest.item = Item::merged(&entry.saved, &entry.item, &newest.item)?;
+        keep_old(&mut newest.item, &newest.saved);
+        self.save(&mut newest, None)?;
+        *entry = newest;
+        Ok(())
     }
 
     /// Puts an item in the trash, and takes it back from every agent.
@@ -440,7 +476,7 @@ impl Vault {
             item: entry.item.clone(),
             revision: entry.revision,
             key: ItemKey::generate()?,
-            saved: Secret::default(),
+            saved: Item::default(),
         };
         gone.item.own.trashed = Some(crate::now());
         self.save(&mut gone, Some(Vec::new()))
@@ -480,7 +516,7 @@ impl Vault {
         let path = format!("/api/items/{}", entry.id);
         let saved: Saved = self.api.call(Method::PUT, &path, &put)?;
         entry.revision = saved.revision;
-        entry.saved = password(&entry.item);
+        entry.saved = entry.item.clone();
         Ok(())
     }
 
@@ -517,15 +553,27 @@ impl Vault {
     /// This owner's agents. Their public keys come out of what the owner
     /// sealed, not from what the server claims.
     pub fn agents(&self) -> Result<Vec<Agent>> {
-        let members: Vec<Member> = self.api.get("/api/members")?;
+        self.agents_among(&self.api.get::<Vec<Member>>("/api/members")?)
+    }
+
+    /// The same, of what was fetched before.
+    pub fn agents_in(&self, stock: &Stock) -> Result<Vec<Agent>> {
+        self.agents_among(&stock.members)
+    }
+
+    pub fn stock(&self) -> Result<Stock> {
+        Stock::fetch(&self.api)
+    }
+
+    fn agents_among(&self, members: &[Member]) -> Result<Vec<Agent>> {
         members
-            .into_iter()
+            .iter()
             .filter(|member| member.owner == Some(self.account))
             .map(|member| {
-                let keys = self.agent_keys(&member)?;
+                let keys = self.agent_keys(member)?;
                 Ok(Agent {
                     account: member.account,
-                    name: member.name,
+                    name: member.name.clone(),
                     public_key: keys.identity()?.public(),
                 })
             })
