@@ -632,6 +632,8 @@ class Test:
         page.get_by_role("button", name="Edit PIN").click()
         page.get_by_label("PIN", exact=True).fill("")
         page.get_by_role("button", name="Save", exact=True).click()
+        # The saved item is drawn again.
+        expect(page.locator("form.asks")).to_have_count(0)
         expect(page.get_by_text("PIN", exact=True)).to_have_count(0)
 
     def duplicates(self, page):
