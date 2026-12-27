@@ -76,7 +76,7 @@ Phần này dành cho agent có máy Linux riêng và shell, như Muse, với ow
 **1. Cài `hv`.** Chỉ là một chương trình, khoảng 8 MB. `v` là bản mới nhất trên [trang releases](https://github.com/iamcino/HomeVault/releases).
 
 ```sh
-v=0.2.1
+v=0.2.2
 case $(uname -m) in aarch64) cpu=arm64 ;; *) cpu=x64 ;; esac
 name=home-vault-$v-linux-$cpu.tar.gz
 from=https://github.com/iamcino/HomeVault/releases/download/v$v
