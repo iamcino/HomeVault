@@ -115,12 +115,12 @@ svg .pane { opacity: .26; }
 /* A thing to touch. `::before` is the bare key, `::after` the same key in
    colour, which runs out from where it was touched. */
 .key, .pick, button.icon, button.wide, .logo, .letter, .material .tile { position: relative; isolation: isolate; }
-.pick::before, .pick::after, button.icon::before, button.icon::after, button.wide::before, button.wide::after, .logo::before, .letter::before, .field.copies::before, .field.copies::after, .tile::before {
+.pick::before, .pick::after, button.icon::before, button.icon::after, button.wide::before, button.wide::after, .logo::before, .letter::before, .field.copies::before, .field.copies::after, .tile::before, .tone:has(:checked)::before {
   content: ""; position: absolute; inset: -24px; z-index: -1; pointer-events: none; border: 34px solid transparent; border-image: var(--button) 68 fill;
 }
 .pick::before, .field.copies::before { border-width: 42px; border-image: var(--key) 84 fill; }
 .pick::after, .field.copies::after { border-width: 42px; border-image: var(--key-on) 84 fill; }
-button.icon::after, button.wide::after, .logo::before { border-image: var(--button-on) 68 fill; }
+button.icon::after, button.wide::after, .logo::before, .tone:has(:checked)::before { border-image: var(--button-on) 68 fill; }
 .pick::before, button.icon::before, .field.copies::before { opacity: 0; transition: opacity .12s; }
 .pick:hover::before, button.icon:hover::before, .field.copies:hover::before { opacity: .75; }
 .pick::after, button.icon::after, button.wide::after, .field.copies::after { clip-path: circle(0 at calc(var(--x, 50%) + 24px) calc(var(--y, 50%) + 24px)); transition: clip-path 0s var(--off), opacity var(--off); opacity: 0; }
@@ -132,6 +132,9 @@ button.icon::after, button.wide::after, .logo::before { border-image: var(--butt
 :is(.pick, button.icon, button.wide):active { translate: 0 var(--sink); }
 :is(.pick, button.icon, button.wide):active, :is(.pick, .field.copies).done, :is(.pick, button.icon)[aria-current], .pick:not(.wraps):has(input[type="radio"]:checked), button.main { --ink2: color-mix(in srgb, var(--on-fill) 84%, transparent); --words: var(--on-fill); color: var(--on-fill); }
 button:disabled:active { translate: none; }
+/* The picture is put together from nine parts. Without a colour under them the
+   ground shows between the parts on a screen at 125 or 150 percent. */
+button.main, .logo, .tone:has(:checked) { background: linear-gradient(var(--fill), var(--fill)) center / calc(100% - 8px) calc(100% - 8px) no-repeat; }
 
 button.icon { width: 36px; height: 36px; display: grid; place-items: center; flex: none; color: var(--ink2); }
 button.icon:hover { color: var(--ink); }
@@ -242,11 +245,11 @@ footer { display: flex; justify-content: space-between; gap: 10px; }
 .looks > .group { position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 5; width: min(380px, 100vw - 32px); padding: 10px; }
 .tones { display: flex; gap: 2px; }
 .group > .tones { gap: 4px; padding: 10px 6px 0; border-top: 1px solid var(--line); margin-top: 8px; }
-.tone { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 36px; min-height: 32px; border-radius: var(--r-small); color: var(--ink2); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.tone { position: relative; isolation: isolate; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 36px; min-height: 32px; border-radius: var(--r-small); color: var(--ink2); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .group .tone { flex: 1; min-height: 40px; font-size: 14px; }
 .tone input { position: absolute; opacity: 0; }
 .tone:hover { color: var(--ink); }
-.tone:has(:checked) { color: var(--on-fill); background: var(--fill); }
+.tone:has(:checked) { color: var(--on-fill); }
 .tone:has(:focus-visible) { outline: 2px solid var(--words); outline-offset: 2px; }
 .corner { position: fixed; inset: 16px 16px auto auto; z-index: 5; }
 body.vault:not(.alone) .corner { display: none; }

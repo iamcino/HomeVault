@@ -40,6 +40,7 @@ pub fn section(kind: Kind, dark: bool, style: u8, any: u32, scale: f32) -> Pictu
         seed: seed(any) + 3.0,
         tint: wall_tint(kind, dark),
         across: true,
+        dry: 0.12,
         fold: Some(&fold),
         ..Piece::new(kind, dark, scale, SECTION, &shape)
     }
@@ -95,6 +96,7 @@ pub fn door(kind: Kind, dark: bool, scale: f32) -> Picture {
         seed: 4.0,
         fold: Some(&fold),
         carve: Some(&handle),
+        dry: 0.3,
         ..Piece::new(kind, dark, scale, DOOR, &shape)
     }
     .paint();

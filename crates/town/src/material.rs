@@ -138,6 +138,9 @@ pub struct Piece<'a> {
     pub shadow: bool,
     /// How far ink runs along the fibres.
     pub fray: f32,
+    /// How dry the brush was. A stroke over a large surface is full in the
+    /// middle, or it is only stripes.
+    pub dry: f32,
 }
 
 impl<'a> Piece<'a> {
@@ -160,6 +163,7 @@ impl<'a> Piece<'a> {
             mark: None,
             shadow: true,
             fray: 1.0,
+            dry: 1.0,
         }
     }
 
@@ -345,10 +349,26 @@ impl<'a> Piece<'a> {
                     false => {
                         let part = if self.across { 1.15 } else { 2.3 };
                         let pool = 0.4 + 0.6 * noise(u / 30.0, v / 30.0 + seed);
-                        (hair - 0.47).max(0.0) * part * pool
+                        // It runs dry where the stroke ends.
+                        let (at, long) = match self.across {
+                            true => (u, self.width),
+                            false => (v, self.height),
+                        };
+                        let end = 1.0 - (at.min(long - at) / 46.0).clamp(0.0, 1.0);
+                        let dry = self.dry + (1.0 - self.dry) * end * end;
+                        (hair - 0.47).max(0.0) * part * pool * dry
                     }
                 };
                 let wash = match on {
+                    // On a large surface the wash runs with the brush, and the
+                    // ink gathers at its edge.
+                    _ if self.dry < 1.0 => {
+                        let (a, b) = if self.across { (u, v) } else { (v, u) };
+                        let slow = noise(a / 150.0 + seed, b / 26.0);
+                        let fine = noise(a / 60.0, b / 7.0 + seed);
+                        let inside = (far / self.round.max(1.0)).clamp(0.0, 1.0);
+                        (slow * 0.7 + fine * 0.3) * 0.3 * (0.35 + 0.65 * inside)
+                    }
                     true => noise(u / 14.0, v / 14.0 + seed) * 0.16,
                     false => noise(u / 16.0, v / 16.0 + seed) * 0.34,
                 };

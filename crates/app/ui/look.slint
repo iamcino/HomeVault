@@ -2,8 +2,7 @@ import {
     Theme, Lang, AppearanceEvents, Material, FocusRing, InputModality,
 } from "@cino-ui";
 import { State, Town } from "state.slint";
-import { Glyphs, GlyphData } from "glyphs.slint";
-import { Glyph, Choose, Touch } from "touch.slint";
+import { Choose } from "touch.slint";
 
 // The app in each material: its logo, made of it.
 component Choice {
@@ -68,35 +67,6 @@ component Choice {
     TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
 }
 
-// Light, dark or like the computer, as a picture with its word.
-component Tone {
-    in property <GlyphData> icon;
-    in property <string> text;
-    in property <bool> on;
-    callback clicked();
-    height: 52px + Theme.line-grow;
-    horizontal-stretch: 1;
-    accessible-role: radio-button;
-    accessible-label: root.text;
-    accessible-checkable: true;
-    accessible-checked: root.on;
-    accessible-action-default => { root.act(); }
-    function act() { Material.touched(0); root.clicked(); }
-    face := Touch { width: 100%; height: 100%; on: root.on; warm: area.has-hover; down: area.pressed; touch-x: area.pressed-x; touch-y: area.pressed-y; seed: 13; radius: Material.r-key; }
-    VerticalLayout {
-        alignment: center;
-        spacing: 3px;
-        HorizontalLayout { alignment: center; Glyph { size: 18px; icon: root.icon; ink: face.ink; heat: area.has-hover ? 1 : 0; } }
-        Text { text: root.text; horizontal-alignment: center; font-size: 13px; font-weight: 500; color: face.ink; }
-    }
-    keys := FocusScope {
-        key-pressed(event) => { if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; } reject }
-        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
-    }
-    FocusRing { focused: keys.has-focus; }
-    area := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
-}
-
 // Everything about how the app looks, behind one button.
 export component Look inherits VerticalLayout {
     padding: Theme.sp-3;
@@ -109,12 +79,25 @@ export component Look inherits VerticalLayout {
     }
     Rectangle { height: 1px; background: Material.ink.with-alpha(0.14); }
     HorizontalLayout {
-        spacing: 4px;
-        accessible-role: radio-group;
-        accessible-label: Lang.t("Sáng hay tối", "Light or dark");
-        Tone { icon: Glyphs.sun; text: Lang.t("Sáng", "Light"); on: !AppearanceEvents.auto-dark && !Theme.dark; clicked => { AppearanceEvents.auto-dark = false; Theme.dark = false; AppearanceEvents.changed(); } }
-        Tone { icon: Glyphs.moon; text: Lang.t("Tối", "Dark"); on: !AppearanceEvents.auto-dark && Theme.dark; clicked => { AppearanceEvents.auto-dark = false; Theme.dark = true; AppearanceEvents.changed(); } }
-        if AppearanceEvents.has-os-dark: Tone { icon: Glyphs.screen; text: Lang.t("Theo máy", "System"); on: AppearanceEvents.auto-dark; clicked => { AppearanceEvents.auto-dark = true; AppearanceEvents.apply-auto(); AppearanceEvents.changed(); } }
+        alignment: center;
+        Choose {
+            label: Lang.t("Sáng hay tối", "Light or dark");
+            key-width: AppearanceEvents.has-os-dark ? 96px : 120px;
+            choices: AppearanceEvents.has-os-dark ? [
+                { key: Lang.t("Sáng", "Light"), name: Lang.t("Sáng", "Light") },
+                { key: Lang.t("Tối", "Dark"), name: Lang.t("Tối", "Dark") },
+                { key: Lang.t("Theo máy", "System"), name: Lang.t("Theo máy", "System") },
+            ] : [
+                { key: Lang.t("Sáng", "Light"), name: Lang.t("Sáng", "Light") },
+                { key: Lang.t("Tối", "Dark"), name: Lang.t("Tối", "Dark") },
+            ];
+            at: AppearanceEvents.auto-dark ? 2 : Theme.dark ? 1 : 0;
+            selected(at) => {
+                AppearanceEvents.auto-dark = at == 2;
+                if (at == 2) { AppearanceEvents.apply-auto(); } else { Theme.dark = at == 1; }
+                AppearanceEvents.changed();
+            }
+        }
     }
     Rectangle { height: 1px; background: Material.ink.with-alpha(0.14); }
     HorizontalLayout {

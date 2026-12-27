@@ -29,19 +29,22 @@ component Attic {
     property <bool> called: State.flash == "totp";
     changed called => { if (root.called) { State.flash = ""; root.shine(); } }
     function shine() { root.copied = true; rest.running = false; rest.running = true; }
-    function act() { if (State.has-code) { State.copy("totp"); root.shine(); } }
+    // Without a code, the attic is where one is added.
+    property <bool> bare: !State.has-code && State.safe.key == "password";
+    function act() { if (State.has-code) { State.copy("totp"); root.shine(); } else if (root.bare) { State.edit(false); } }
     rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.copied = false; } }
     accessible-role: button;
-    accessible-label: Lang.t("Sao chép mã một lần", "Copy one-time code");
-    accessible-enabled: State.has-code;
+    accessible-label: root.bare ? Lang.t("Thêm mã 2FA", "Add a 2FA code") : Lang.t("Sao chép mã một lần", "Copy one-time code");
+    accessible-enabled: State.has-code || root.bare;
     accessible-action-default => { root.act(); }
     Rectangle {
         border-radius: Material.paper ? 3px : 14px;
         background: root.copied ? Material.fill : Paints.sheet;
-        // The lamp goes out with the code.
+        // The lamp goes out with the code. In the dark the words on it are light,
+        // so it glows less.
         if State.has-code && !root.copied: Rectangle {
             border-radius: parent.border-radius;
-            background: Paints.lamp.with-alpha(0.14 + 0.5 * State.code-seconds / max(1, State.code-period));
+            background: Paints.lamp.with-alpha((Theme.dark ? 0.08 : 0.14) + (Theme.dark ? 0.2 : 0.5) * State.code-seconds / max(1, State.code-period));
             animate background { duration: Motion.reduced ? 0ms : 900ms; }
         }
         if State.has-code && !root.copied: Text {
@@ -52,20 +55,20 @@ component Attic {
         }
         Text {
             y: State.has-code && !root.copied ? 5px : (parent.height - self.height) / 2;
-            text: root.copied ? Lang.t("Đã sao chép", "Copied") : State.has-code ? State.code-shown : State.safe.key != "password" ? "" : Lang.t("Chưa có 2FA", "No 2FA yet");
+            text: root.copied ? Lang.t("Đã sao chép", "Copied") : State.has-code ? State.code-shown : root.bare ? Lang.t("Thêm mã 2FA", "Add a 2FA code") : "";
             font-size: State.has-code && !root.copied ? 25px : 14px;
             letter-spacing: State.has-code ? 1px : 0px;
             font-weight: 500;
-            color: root.copied ? Material.on-fill : State.has-code ? Material.ink : Material.ink2;
+            color: root.copied ? Material.on-fill : State.has-code ? Material.ink : Material.words;
         }
     }
     keys := FocusScope {
-        enabled: State.has-code;
+        enabled: State.has-code || root.bare;
         key-pressed(event) => { if (event.text == Key.Space || event.text == Key.Return) { root.act(); return accept; } reject }
         focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
     }
     FocusRing { focused: keys.has-focus; }
-    TouchArea { enabled: State.has-code; mouse-cursor: pointer; clicked => { Material.touched(2); root.act(); } }
+    TouchArea { enabled: State.has-code || root.bare; mouse-cursor: pointer; clicked => { Material.touched(2); root.act(); } }
 }
 
 component Door {
@@ -442,7 +445,9 @@ export component Inside {
             TouchArea { }
             notes := Notes {
                 width: root.column - 12px;
-                y: max(0px, (side.height - self.preferred-height) / 2);
+                // Its first line is in line with the roof and stays there while
+                // the lines below come and go.
+                y: clamp((root.height - 522px) / 2 + 26px, 0px, max(0px, side.height - self.preferred-height));
                 height: self.preferred-height;
                 ask-delete => { root.ask-delete(); }
                 add-agent => { root.add-agent(); }

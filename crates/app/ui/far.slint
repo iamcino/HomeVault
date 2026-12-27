@@ -1,6 +1,6 @@
 // Agents that run elsewhere: how they reach this vault, and what to tell them.
 
-import { Theme, Lang, MaterialButton, MaterialSurface, MaterialPart, Material, DialogHeader, DialogFooter, NoticeStrip, NoticeKind } from "@cino-ui";
+import { Theme, Lang, MaterialButton, MaterialSurface, MaterialPart, Material, DialogHeader, DialogFooter, StepFlow, NoticeStrip, NoticeKind } from "@cino-ui";
 import { State, GateState } from "state.slint";
 import { Veil, Sheet, OnlySeen } from "parts.slint";
 
@@ -23,8 +23,17 @@ component Step {
     in property <string> text;
     HorizontalLayout {
         spacing: Theme.sp-2;
-        Text { width: 16px; text: root.number; font-size: Theme.fs-body; font-weight: 600; color: Material.words; }
-        Text { horizontal-stretch: 1; text: root.text; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink; }
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: Material.paper ? 3px : 11px;
+                background: Material.words.with-alpha(0.13);
+                Text { text: root.number; font-size: Theme.fs-sub; font-weight: 600; color: Material.words; }
+            }
+        }
+        Text { horizontal-stretch: 1; text: root.text; wrap: word-wrap; vertical-alignment: center; font-size: Theme.fs-body; color: Material.ink; }
     }
 }
 
@@ -47,7 +56,7 @@ export component Letter inherits Veil {
     Sheet {
         content-width: min(560px, root.width - 32px);
         DialogHeader {
-            title: root.ready ? Lang.t(State.letter-agent + " đã sẵn sàng", State.letter-agent + " is ready") : Lang.t("Còn một bước cho " + State.letter-agent, "One more step for " + State.letter-agent);
+            title: root.ready ? Lang.t(State.letter-agent + " đã sẵn sàng", State.letter-agent + " is ready") : Lang.t("Nối " + State.letter-agent + " với máy này", "Connect " + State.letter-agent + " to this computer");
             subtitle: root.by-file ? Lang.t("Tệp của agent nằm ở " + State.post-folder + ". App tự cập nhật tệp này.", "Its file is in " + State.post-folder + ". The app keeps it up to date.")
                 : root.has-server ? Lang.t("Gửi lời nhắn này cho agent. Mã bên trong chỉ dùng một lần, trong một giờ, và chỉ hiện lúc này.", "Send this message to the agent. The code in it works once, within one hour, and is shown only now.")
                 : Lang.t("Khóa ở lại trên máy này. Agent vào được khi app đang chạy, qua mạng Tailscale của riêng bạn.", "The keys stay on this computer. The agent gets in while the app runs, through your own Tailscale network.");
@@ -55,7 +64,16 @@ export component Letter inherits Veil {
         if State.error != "": NoticeStrip { kind: NoticeKind.danger; text: State.error; }
         if !root.ready: VerticalLayout {
             spacing: Theme.sp-3;
-            Text { text: WayIn.about; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink; }
+            StepFlow {
+                stacked: true;
+                current: State.gate == GateState.allow ? 1 : 0;
+                note: WayIn.about;
+                steps: [
+                    { name: Lang.t("Tailscale trên máy này", "Tailscale on this computer"), done: Lang.t("Đã nối", "Connected") },
+                    { name: Lang.t("Bật HTTPS", "Allow HTTPS") },
+                    { name: Lang.t("Gửi lời nhắn cho agent", "Send the agent its message"), need: Lang.t("Hiện ra khi hai bước trên đã xong", "Shown once both steps above are done") },
+                ];
+            }
             if WayIn.has-page: HorizontalLayout {
                 alignment: start;
                 MaterialButton { text: WayIn.page; primary: true; clicked => { State.gate-page(); } }

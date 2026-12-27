@@ -13,7 +13,8 @@ export component Veil {
     min-width: 0px;
     min-height: 0px;
     TouchArea { }
-    Rectangle { background: Theme.scrim; }
+    // The shade is of the material: blue under porcelain, brown under paper.
+    Rectangle { background: Theme.dark || Theme.scrim.alpha == 0 ? Theme.scrim : Material.ink.with-alpha(0.4); }
     @children
 }
 
