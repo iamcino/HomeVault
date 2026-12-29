@@ -110,7 +110,7 @@ component Door {
 
 // Each code works once: taking it crosses it out, and a second click takes that
 // back.
-component Taken {
+export component Taken {
     in property <CodeRow> one;
     in property <int> at;
     property <bool> used: root.one.used != "";
@@ -246,7 +246,7 @@ component Guest {
     }
 }
 
-component ShareLine {
+export component ShareLine {
     in property <ShareRow> share;
     VerticalLayout {
         spacing: 4px;
@@ -281,7 +281,7 @@ component ShareLine {
 }
 
 // One thing that this house does not have yet.
-component More {
+export component More {
     in property <bool> there;
     in property <string> text;
     in property <GlyphData> icon;

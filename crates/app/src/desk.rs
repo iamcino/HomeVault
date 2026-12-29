@@ -7,6 +7,7 @@ mod exchange;
 mod gate;
 mod hello;
 mod leaks;
+pub mod library;
 mod logos;
 mod newer;
 mod passkeys;
@@ -70,7 +71,7 @@ pub use passkeys::{Listed, Offered, PasskeyQuestion, PasskeyView, Place, Verifie
 pub use passkeys::{Refusal, Wish};
 pub use post::PostView;
 pub use second::{SecondRows, SecondView};
-pub use town::{Place as Where, Town};
+pub use town::{Place as Where, StreetRow as TownStreet, Town};
 pub use twice::{Tidy, TwiceView};
 
 type Result<T> = vault_agents::Result<T>;
@@ -247,6 +248,10 @@ pub enum Cmd {
     Search(String),
     /// To the next item in the list, or the one before.
     Step(i32),
+    /// A line up or down, in groups with so many beside each other.
+    Leap(bool, usize),
+    /// The items are shown in groups.
+    Group(bool),
     Select(String),
     /// Goes to a street, to an agent's houses, or back to the whole town.
     Go(Where),
@@ -475,6 +480,9 @@ pub struct View {
     pub items: Vec<Row>,
     /// Where the chosen one is among them.
     pub at: Option<usize>,
+    pub grouped: bool,
+    /// How long ago it was the same as on the server.
+    pub synced: Text,
     /// What else the search finds: things the app can do.
     pub actions: Vec<(&'static str, Text)>,
     pub detail: Option<Detail>,
@@ -534,6 +542,11 @@ pub struct Row {
     pub agents: usize,
     pub weak: bool,
     pub leaked: bool,
+    /// Another item has the same password.
+    pub twin: bool,
+    /// The place of its group.
+    pub group: usize,
+    pub sort: library::Sort,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -814,6 +827,7 @@ pub struct Desk {
     home: Home,
     computer: Box<dyn Computer>,
     settings: Settings,
+    grouped: bool,
     session: Option<Session>,
     open: Option<Open>,
     copied: Option<(Secret, Instant)>,
@@ -855,6 +869,10 @@ struct Open {
     chosen: Option<Uuid>,
     revealed: Vec<String>,
     fetched: Instant,
+    /// When the server or the file last answered.
+    synced: u64,
+    /// The items are in the order of their groups.
+    grouped: bool,
     browsers: Browsers,
     mail: Option<MailSettings>,
     second: Option<SecondSettings>,
@@ -866,6 +884,7 @@ impl Desk {
     pub fn new(home: Home, computer: Box<dyn Computer>) -> Self {
         let settings = std::fs::read(home.path("app.json"));
         let settings = settings.map(|file| serde_json::from_slice(&file).unwrap_or_default());
+        let grouped = show::kept_material(&home.path("material"), 0).0 == library::CLASSIC;
         Self {
             newer: newer::Newer::load(&home),
             gate: gate::Gate::default(),
@@ -883,6 +902,7 @@ impl Desk {
             second: Second::default(),
             computer,
             settings: settings.unwrap_or_default(),
+            grouped,
             open: None,
             copied: None,
             last_use: Instant::now(),
@@ -1290,6 +1310,13 @@ impl Desk {
                 open.chosen = found.get(next).map(|entry| entry.id);
                 open.revealed.clear();
             }
+            Cmd::Leap(down, columns) => self.opened()?.leap(down, columns),
+            Cmd::Group(on) => {
+                self.grouped = on;
+                if let Some(open) = &mut self.open {
+                    open.grouped = on;
+                }
+            }
             Cmd::Select(id) => {
                 let open = self.opened()?;
                 open.chosen = id.parse().ok();
@@ -1311,7 +1338,9 @@ impl Desk {
                 };
                 let place = Where::Street(Some(street.id));
                 open.change_streets(|streets| streets.push(street))?;
-                open.place = place;
+                if !open.grouped {
+                    open.place = place;
+                }
             }
             Cmd::RenameStreet { id, name } => {
                 let (id, name): (Uuid, _) = (id.parse()?, street_name(&name)?);
@@ -1701,6 +1730,8 @@ impl Desk {
             chosen: None,
             revealed: Vec::new(),
             fetched: Instant::now(),
+            synced: 0,
+            grouped: self.grouped,
             browsers,
             away: away::Away::new(&self.home),
             mail: None,
@@ -2146,10 +2177,21 @@ impl Open {
             agents: shares.count(),
             weak: Self::is_weak(entry),
             leaked: self.leaks.times(entry).is_some(),
+            twin: !self.twins(entry).is_empty(),
+            group: self.group_of(entry),
+            sort: library::sort(&entry.item),
         }
     }
 
     fn found(&self) -> Vec<&Entry> {
+        let mut found = self.matches();
+        if self.grouped {
+            found.sort_by_key(|entry| self.group_of(entry));
+        }
+        found
+    }
+
+    fn matches(&self) -> Vec<&Entry> {
         let words = fold(&self.query);
         let words: Vec<_> = words.split_whitespace().collect();
         if words.is_empty() {
@@ -2171,6 +2213,11 @@ impl Open {
     fn show(&self, home: &Home, apps: &[(App, Option<Uuid>)], view: &mut View) {
         let found = self.found();
         view.total = self.entries.len();
+        view.grouped = self.grouped;
+        view.synced = match self.synced {
+            0 => Text::default(),
+            at => synced(at),
+        };
         view.at = found.iter().position(|one| Some(one.id) == self.chosen);
         view.items = found.into_iter().map(|entry| self.row(entry)).collect();
         view.actions = actions(&self.query);
@@ -2516,6 +2563,17 @@ fn ago(at: u64) -> Text {
         _ => Text(
             format!("Dùng {count} {vi} trước"),
             format!("Used {count} {en} ago"),
+        ),
+    }
+}
+
+fn synced(at: u64) -> Text {
+    let (count, vi, en) = age(now().saturating_sub(at));
+    match count {
+        0 => text("Vừa đồng bộ", "Synced just now"),
+        _ => Text(
+            format!("Đồng bộ {count} {vi} trước"),
+            format!("Synced {count} {en} ago"),
         ),
     }
 }

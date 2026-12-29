@@ -96,6 +96,7 @@ impl Open {
         let stock = self.vault.stock();
         let stock = stock.inspect_err(|error| self.away.failed(error))?;
         self.take(&stock)?;
+        self.synced = now();
         self.away.came(&self.vault, &stock);
         self.vault.empty_trash(&mut self.trash);
         Ok(())

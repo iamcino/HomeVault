@@ -1,0 +1,714 @@
+// The vault in the Classic look: the items as a library in groups, and the card
+// of the one that was picked. There is no town here, so a street is a group.
+
+import {
+    Theme, Lang, Fluent, IconData, IconTile, FocusRing, InputModality, Motion, Material, MaterialSheet, MaterialButton,
+} from "@cino-ui";
+import { State, Town, ItemRow, GroupRow, FieldRow, ShareRow, Sharing, Tidy } from "state.slint";
+import { Glyphs, GlyphData } from "glyphs.slint";
+import { Glyph, GlyphButton, Pick } from "touch.slint";
+import { Word, Typed, LogoTile, Recipe } from "words.slint";
+import { ShareLine, More, Taken } from "house.slint";
+import { Naming, Sure } from "side.slint";
+import { Gate } from "town.slint";
+
+// What an item is about, in the order of `Sort` in library.rs.
+global Pictures {
+    out property <[IconData]> all: [
+        { },
+        { glyph: "M4 4h12a2 2 0 0 1 2 2v.8H2V6a2 2 0 0 1 2-2ZM2 9h16v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Zm2.5 3v1.5h4V12Z" },
+        Fluent.document-filled,
+        Fluent.mail-filled,
+        Fluent.calendar-filled,
+        { glyph: "M1.90 9.57L1.81 9.85L1.81 10.15L1.90 10.43L2.07 10.68L5.77 14.68L6.01 14.87L6.31 14.98L6.62 14.99L6.92 14.91L7.18 14.73L7.37 14.49L7.48 14.19L7.49 13.88L7.41 13.58L7.23 13.32L4.16 10.00L7.23 6.68L7.41 6.42L7.49 6.12L7.48 5.81L7.37 5.51L7.18 5.27L6.92 5.09L6.62 5.01L6.31 5.02L6.01 5.13L5.77 5.32L2.07 9.32ZM7.78 15.89L7.94 16.15L8.18 16.35L8.47 16.47L8.78 16.50L9.09 16.42L9.35 16.26L9.55 16.02L9.67 15.73L12.27 4.73L12.30 4.42L12.22 4.11L12.06 3.85L11.82 3.65L11.53 3.53L11.22 3.50L10.91 3.58L10.65 3.74L10.45 3.98L10.33 4.27L7.73 15.27L7.70 15.58ZM12.59 13.58L12.51 13.88L12.52 14.19L12.63 14.49L12.82 14.73L13.08 14.91L13.38 14.99L13.69 14.98L13.99 14.87L14.23 14.68L17.93 10.68L18.10 10.43L18.19 10.15L18.19 9.85L18.10 9.57L17.93 9.32L14.23 5.32L13.99 5.13L13.69 5.02L13.38 5.01L13.08 5.09L12.82 5.27L12.63 5.51L12.52 5.81L12.51 6.12L12.59 6.42L12.77 6.68L15.84 10.00L12.77 13.32Z" },
+        { glyph: "M4.5 3h11A1.5 1.5 0 0 1 17 4.5v3A1.5 1.5 0 0 1 15.5 9h-11A1.5 1.5 0 0 1 3 7.5v-3A1.5 1.5 0 0 1 4.5 3ZM6 5v2h2V5ZM4.5 11h11a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-3A1.5 1.5 0 0 1 4.5 11ZM6 13v2h2v-2Z" },
+        { glyph: "M5.12 7.49L6.03 7.02L6.98 6.64L7.97 6.36L8.98 6.20L10.00 6.14L11.02 6.20L12.03 6.36L13.02 6.64L13.97 7.02L14.88 7.49L15.73 8.07L16.55 8.76L16.82 8.93L17.13 9.00L17.44 8.97L17.73 8.85L17.96 8.65L18.13 8.38L18.20 8.07L18.17 7.76L18.05 7.47L17.85 7.24L16.89 6.44L15.96 5.81L14.86 5.22L13.71 4.76L12.52 4.42L11.29 4.22L10.05 4.14L8.81 4.21L7.59 4.40L6.39 4.72L5.14 5.22L4.14 5.75L3.11 6.44L2.15 7.24L1.95 7.47L1.83 7.76L1.80 8.07L1.87 8.38L2.04 8.65L2.27 8.85L2.56 8.97L2.87 9.00L3.18 8.93L3.45 8.76L4.27 8.07ZM7.73 10.95L8.28 10.73L8.84 10.58L9.42 10.48L10.00 10.45L10.58 10.48L11.16 10.58L11.72 10.73L12.27 10.95L12.78 11.22L13.27 11.55L13.75 11.96L14.02 12.13L14.32 12.20L14.64 12.17L14.93 12.05L15.16 11.85L15.33 11.58L15.40 11.28L15.37 10.96L15.25 10.67L15.05 10.44L14.43 9.92L13.86 9.54L13.15 9.16L12.41 8.85L11.64 8.63L10.85 8.50L10.05 8.45L9.25 8.49L8.36 8.63L7.59 8.85L6.85 9.16L6.14 9.54L5.48 9.99L4.95 10.44L4.75 10.67L4.63 10.96L4.60 11.28L4.67 11.58L4.84 11.85L5.07 12.05L5.36 12.17L5.68 12.20L5.98 12.13L6.25 11.96L6.73 11.55L7.22 11.22ZM11.47 13.95L11.20 13.60L10.85 13.33L10.44 13.16L10.00 13.10L9.56 13.16L9.15 13.33L8.80 13.60L8.53 13.95L8.36 14.36L8.30 14.80L8.36 15.24L8.53 15.65L8.80 16.00L9.15 16.27L9.56 16.44L10.00 16.50L10.44 16.44L10.85 16.27L11.20 16.00L11.47 15.65L11.64 15.24L11.70 14.80L11.64 14.36Z" },
+        { glyph: "M10 2.2 17.5 6v1.6h-15V6ZM4 8.8h2v5H4Zm5 0h2v5H9Zm5 0h2v5h-2ZM2.8 15h14.4v2H2.8Z" },
+        { glyph: "M4.5 4H14a1.5 1.5 0 0 1 1.5 1.5V6h-11a.5.5 0 0 0 0 1H16a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 16 16H4.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm9.5 6.400a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400Z" },
+        Fluent.shield-filled,
+        { glyph: "M6 2.5h9a1 1 0 0 1 1 1v10.3a.7.7 0 0 1-.7.7H6a1 1 0 0 0 0 1.8h9.3a.6.6 0 0 1 0 1.200H6A2.5 2.5 0 0 1 3.5 15V5A2.5 2.5 0 0 1 6 2.5Zm1.300 3v1.400h5.400V5.500Z" },
+        { glyph: "M7.6 2.6a.8.8 0 0 1 .3 1.100L6.400 7h7.200l-1.500-3.300a.8.8 0 1 1 1.400-.7L15.400 7h1.700a.9.9 0 0 1 .9 1.100l-1.600 7.700a1.500 1.500 0 0 1-1.500 1.200H5.100a1.500 1.500 0 0 1-1.500-1.200L2 8.100A.9.900 0 0 1 2.900 7h1.700l1.900-4a.8.8 0 0 1 1.100-.4Z" },
+        { glyph: "M6.5 2.5h7A2.5 2.5 0 0 1 16 5v7.5a2.5 2.5 0 0 1-1.9 2.4l1.3 1.9a.7.7 0 0 1-1.2.8L12.5 15h-5l-1.7 2.6a.7.7 0 0 1-1.2-.8l1.3-1.9A2.5 2.5 0 0 1 4 12.5V5a2.5 2.5 0 0 1 2.5-2.5ZM5.7 5v3.7h8.600V5Zm1.500 5.800a1.100 1.100 0 1 0 0 2.200 1.100 1.100 0 0 0 0-2.200Zm5.600 0a1.100 1.100 0 1 0 0 2.200 1.100 1.100 0 0 0 0-2.200Z" },
+        { glyph: "M10 2.5a6 6 0 0 1 3 11.200l1 2.300a1 1 0 0 1-.9 1.500H6.900A1 1 0 0 1 6 16l1-2.300A6 6 0 0 1 10 2.500Zm0 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" },
+        Fluent.play-filled,
+        Fluent.flash-filled,
+    ];
+}
+
+// The logo of the website, or a coloured tile.
+component Tile {
+    in property <ItemRow> item;
+    in property <length> size: 54px;
+    width: root.size;
+    height: root.size;
+    if root.item.logo.width > 0: LogoTile { size: root.size; logo: root.item.logo; }
+    if root.item.logo.width <= 0: IconTile {
+        size: root.size;
+        tone: root.item.tone;
+        icon: Pictures.all[root.item.sort];
+        letters: root.item.sort == 0 ? root.item.initial : "";
+    }
+}
+
+component Thing {
+    in property <ItemRow> item;
+    in property <bool> on;
+    in property <bool> ringed;
+    callback clicked();
+    callback opened();
+    property <bool> troubled: root.item.leaked || root.item.weak || root.item.twin;
+    property <string> trouble: root.item.leaked ? Lang.t("Mật khẩu đã lộ", "Stolen password") : root.item.weak ? Lang.t("Mật khẩu yếu", "Weak password") : root.item.twin ? Lang.t("Trùng mật khẩu", "Reused password") : "";
+    accessible-role: button;
+    accessible-label: root.item.name;
+    accessible-description: root.item.about + (root.troubled ? ". " + root.trouble : "")
+        + (root.item.agents > 0 ? ". " + Lang.t(root.item.agents + " agent được dùng", root.item.agents + (root.item.agents == 1 ? " agent may use it" : " agents may use it")) : "");
+    accessible-item-selectable: true;
+    accessible-item-selected: root.on;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: Theme.r-group;
+        background: root.on ? Theme.sidebar-sel : area.has-hover ? Theme.sidebar-hover : transparent;
+        animate background { duration: Motion.fast; }
+        // The colours of a contrast theme do not tell which one is chosen.
+        border-width: root.on && Theme.high-contrast ? 2px : 0px;
+        border-color: Material.fill;
+    }
+    Tile { x: (parent.width - self.width) / 2; y: 12px; item: root.item; }
+    if root.troubled: Rectangle {
+        x: parent.width / 2 + 27px - 11px;
+        y: 5px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.item.leaked ? #b3261e : #8a5300;
+        border-width: 2px;
+        border-color: Theme.window-bg;
+        Text { text: "!"; font-size: 11px; font-weight: 700; color: white; }
+    }
+    Text { x: 4px; y: 74px; width: parent.width - 8px; horizontal-alignment: center; overflow: elide; text: root.item.name; font-size: Theme.fs-body; font-weight: 500; color: Theme.label; }
+    Text { x: 4px; y: 74px + 18px + Theme.line-grow / 2; width: parent.width - 8px; horizontal-alignment: center; overflow: elide; text: root.item.about; font-size: Theme.fs-sub; color: Theme.label2; }
+    FocusRing { focused: root.ringed; radius: Theme.r-group; }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => { root.opened(); }
+    }
+}
+
+component Group {
+    in property <GroupRow> group;
+    in property <int> columns;
+    in property <bool> ringed;
+    // What of it can be seen, so that only that is drawn.
+    in property <length> from;
+    in property <length> to;
+    callback pick(string);
+    callback open(string);
+    property <bool> names: root.group.name.vi != "";
+    property <length> head: root.names ? 38px + Theme.line-grow : 0px;
+    property <length> wide: root.width / max(1, root.columns);
+    property <length> high: 118px + Theme.line-grow;
+    property <int> lines: ceil(root.group.items.length / max(1, root.columns));
+    // 1 another name, 2 removing it.
+    property <int> doing;
+    property <string> name;
+    property <length> asked: root.doing == 1 ? naming.preferred-height + 8px : root.doing == 2 ? sure.preferred-height + 8px : 0px;
+    function leave() { root.doing = 0; root.name = ""; State.let-go += 1; }
+    preferred-height: root.head + root.asked + (root.group.items.length == 0 ? 30px + Theme.line-grow : root.lines * root.high);
+    accessible-role: list;
+    accessible-label: Lang.t(root.group.name.vi, root.group.name.en);
+    if root.names: Rectangle {
+        x: 0;
+        y: 0;
+        height: root.head;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-top: 8px;
+            spacing: 7px;
+            alignment: start;
+            Text { text: Lang.t(root.group.name.vi, root.group.name.en); max-width: root.width - 90px; overflow: elide; vertical-alignment: center; font-size: 14px * (Theme.fs-body / 13px); font-weight: 600; color: Theme.label; }
+            Text { text: root.group.items.length; vertical-alignment: center; font-size: Theme.fs-sub; color: Theme.label3; }
+            if root.group.id != "": VerticalLayout {
+                alignment: center;
+                GlyphButton {
+                    size: 24px;
+                    glyph: 14px;
+                    ink: Theme.label3;
+                    icon: Glyphs.edit;
+                    label: Lang.t("Sửa nhóm " + root.group.name.vi, "Edit group " + root.group.name.en);
+                    on: false;
+                    clicked => { if (root.doing > 0) { root.leave(); } else { root.name = root.group.name.vi; root.doing = 1; } }
+                }
+            }
+        }
+    }
+    naming := VerticalLayout {
+        x: 8px;
+        y: root.head;
+        width: min(320px, root.width - 16px);
+        height: self.preferred-height;
+        visible: root.doing == 1;
+        if root.doing == 1: Naming { text <=> root.name; removes: true; saved => { State.rename-street(root.group.id, root.name); root.leave(); } removed => { root.doing = 2; } left => { root.leave(); } }
+    }
+    sure := VerticalLayout {
+        x: 0;
+        y: root.head;
+        width: min(360px, root.width - 16px);
+        height: self.preferred-height;
+        visible: root.doing == 2;
+        if root.doing == 2: Sure {
+            text: root.group.items.length > 0 ? Lang.t(root.group.items.length + " mục vẫn còn, chỉ là chưa có nhóm.", "Its " + root.group.items.length + " items stay, only without a group.") : Lang.t("Nhóm này trống.", "This group is empty.");
+            yes: Lang.t("Xóa nhóm", "Remove group");
+            agreed => { root.leave(); State.remove-street(root.group.id); }
+            left => { root.leave(); }
+        }
+    }
+    if root.group.items.length == 0: Text { x: 8px; y: root.head + root.asked; text: Lang.t("Chưa có mục nào. Mở một mục rồi chọn nhóm này.", "Nothing here yet. Open an item and choose this group."); font-size: Theme.fs-body; color: Theme.label2; }
+    for one[at] in root.group.items: Rectangle {
+        property <int> line: floor(at / root.columns);
+        property <length> top: root.head + root.asked + self.line * root.high;
+        x: Math.mod(at, root.columns) * root.wide;
+        y: self.top;
+        width: root.wide;
+        height: root.high;
+        if self.top + root.high > root.from && self.top < root.to: Thing {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: parent.height - 4px;
+            item: one;
+            on: State.has-detail && State.detail.id == one.id;
+            ringed: root.ringed && self.on;
+            clicked => { root.pick(one.id); }
+            opened => { root.open(one.id); }
+        }
+        // The arrow keys take the list along.
+        property <bool> on: State.has-detail && State.detail.id == one.id;
+        changed on => { if (self.on) { root.show(self.top, self.top + self.height); } }
+    }
+    callback show(length, length);
+}
+
+// A thin line with what the vault holds.
+component Foot {
+    callback do(string);
+    in property <bool> adding;
+    height: 30px + Theme.line-grow;
+    Rectangle { x: 0; y: 0; height: 1px; background: Theme.separator; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 2px;
+        Text { text: Lang.t(State.total + " mục", State.total + (State.total == 1 ? " item" : " items")); vertical-alignment: center; font-size: Theme.fs-sub; color: Theme.label2; }
+        Rectangle { width: 6px; }
+        if State.leaks.found > 0: VerticalLayout { alignment: center; Word { font-size: Theme.fs-sub; text: Lang.t(State.leaks.found + " mật khẩu đã lộ", State.leaks.found + " stolen"); clicked => { State.go("leaked", ""); } } }
+        if State.twice.groups > 0: VerticalLayout { alignment: center; Word { font-size: Theme.fs-sub; text: Lang.t(State.twice.groups + " mục trùng", State.twice.groups + (State.twice.groups == 1 ? " duplicate" : " duplicates")); label: Lang.t("Dọn mục trùng", "Tidy up duplicates"); clicked => { State.error = ""; State.tidy(Tidy.open, ""); } } }
+        VerticalLayout { alignment: center; Word { font-size: Theme.fs-sub; quiet: true; enabled: !root.adding; text: Lang.t("Nhóm mới", "New group"); clicked => { root.do("group"); } } }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            overflow: elide;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            text: State.here ? Lang.t("Chỉ trên máy này", "Only on this computer") : Lang.t(State.synced.vi, State.synced.en);
+            font-size: Theme.fs-sub;
+            color: Theme.label2;
+        }
+    }
+}
+
+export component Library {
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    in property <string> sought;
+    callback pick(string);
+    callback open(string);
+    callback do(string);
+    callback show-waiting();
+    property <int> columns: max(2, floor((root.width - 32px) / (104px * (Theme.fs-body / 13px))));
+    property <bool> adding;
+    property <string> name;
+    property <bool> sure;
+    property <string> guest: Town.guest.id;
+    changed guest => { root.sure = false; }
+    public function take-focus() { keys.focus(); }
+    function leave() { root.adding = false; root.name = ""; State.let-go += 1; }
+    function reveal(from: length, to: length) {
+        if (from + view.content-y < 0px) { view.content-y = -max(0px, from - 44px); }
+        else if (to + view.content-y > view.height) { view.content-y = view.height - to - 8px; }
+    }
+    keys := FocusScope {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.modifiers.control || event.modifiers.alt) { return reject; }
+            if (event.text == Key.LeftArrow) { InputModality.tab(); State.step(-1); return accept; }
+            if (event.text == Key.RightArrow) { InputModality.tab(); State.step(1); return accept; }
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) { InputModality.tab(); State.leap(event.text == Key.DownArrow, root.columns); return accept; }
+            if ((event.text == Key.Return || event.text == Key.Space) && State.has-detail) { root.open(State.detail.id); return accept; }
+            reject
+        }
+        focus-gained(reason) => { if (reason == FocusReason.tab-navigation) { InputModality.tab(); } }
+        view := Flickable {
+            width: 100%;
+            height: parent.height - foot.height;
+            y: 0;
+            content-width: self.width;
+            content-height: max(self.height, all.preferred-height);
+            all := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: view.width;
+                height: self.preferred-height;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 6px;
+                padding-bottom: 16px;
+                // Only a part is shown: what an agent may use, or what was stolen.
+                if Town.somewhere && root.sought == "": HorizontalLayout {
+                    height: 40px + Theme.line-grow;
+                    padding-left: 8px;
+                    spacing: 4px;
+                    Text {
+                        horizontal-stretch: 1;
+                        min-width: 40px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        font-size: Theme.fs-body;
+                        color: Theme.label;
+                        text: Town.leaked ? Lang.t("Mật khẩu đã lộ, nên đổi", "Stolen passwords, better change them")
+                            : Town.guest.id == "" ? Lang.t("Đang xem một nhóm", "One group is shown")
+                            : root.sure ? Lang.t("Thu hồi cả " + Town.guest.count + " mục của " + Town.guest.name + "?", "Take back all " + Town.guest.count + " from " + Town.guest.name + "?")
+                            : Town.guest.count == 0 ? Lang.t(Town.guest.name + " chưa dùng được mục nào", Town.guest.name + " may not use anything yet")
+                            : Lang.t(Town.guest.name + " dùng được " + Town.guest.count + " mục", Town.guest.name + " may use " + Town.guest.count + (Town.guest.count == 1 ? " item" : " items"));
+                    }
+                    if Town.guest.id != "" && Town.guest.count > 0: VerticalLayout {
+                        alignment: center;
+                        Word {
+                            danger: root.sure;
+                            enabled: !State.busy;
+                            text: Lang.t("Thu hồi hết", "Take all back");
+                            clicked => { if (root.sure) { root.sure = false; State.busy = true; State.take-all-back(Town.guest.id); } else { root.sure = true; } }
+                        }
+                    }
+                    VerticalLayout { alignment: center; Word { text: root.sure ? Lang.t("Thôi", "Cancel") : Lang.t("Xem tất cả", "Show all"); clicked => { if (root.sure) { root.sure = false; } else { State.go("all", ""); } } } }
+                }
+                if root.adding: HorizontalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 4px;
+                    alignment: start;
+                    Naming { width: min(320px, root.width - 48px); text <=> root.name; saved => { State.add-street(root.name); root.leave(); } left => { root.leave(); } }
+                }
+                if root.sought != "" && (State.actions.length > 0 || State.items.length == 0): VerticalLayout {
+                    padding-top: State.items.length == 0 ? 72px : 8px;
+                    padding-left: 8px;
+                    spacing: 12px;
+                    if State.items.length == 0: Text { horizontal-alignment: center; text: Lang.t("Không tìm thấy mục nào", "Nothing found"); font-size: Theme.fs-body; color: Theme.label2; }
+                    HorizontalLayout {
+                        alignment: State.items.length == 0 ? center : start;
+                        spacing: 8px;
+                        for action in State.actions: MaterialButton { text: Lang.t(action.name.vi, action.name.en); clicked => { root.do(action.id); } }
+                    }
+                }
+                for group in State.groups: part := Group {
+                    group: group;
+                    columns: root.columns;
+                    ringed: keys.has-focus && InputModality.keyboard;
+                    from: -view.content-y - self.y - 200px;
+                    to: -view.content-y - self.y + view.height + 200px;
+                    height: self.preferred-height;
+                    pick(id) => { root.pick(id); keys.focus(); }
+                    open(id) => { root.open(id); }
+                    show(from, to) => { root.reveal(part.y + from, part.y + to); }
+                }
+            }
+        }
+    }
+    if State.waiting.length > 0: Gate {
+        x: 16px;
+        y: foot.y - self.height - 12px;
+        width: min(self.preferred-width, parent.width - 32px);
+        show-waiting => { root.show-waiting(); }
+    }
+    foot := Foot {
+        x: 0;
+        y: parent.height - self.height;
+        width: 100%;
+        adding: root.adding;
+        do(action) => { root.adding = true; view.content-y = 0; }
+    }
+}
+
+// How much is left, or how good something is.
+component Ring {
+    in property <float> part;
+    in property <color> tone: Theme.accent-mark;
+    property <float> at: clamp(root.part, 0.001, 0.999);
+    property <angle> turn: self.at * 360deg;
+    width: 20px;
+    height: 20px;
+    Path { viewbox-width: 22; viewbox-height: 22; width: 100%; height: 100%; stroke: Theme.label.with-alpha(0.14); stroke-width: 2.4px; fill: transparent; commands: "M 11 2.5 A 8.5 8.5 0 1 1 10.99 2.5 Z"; }
+    Path {
+        viewbox-width: 22;
+        viewbox-height: 22;
+        width: 100%;
+        height: 100%;
+        stroke: root.tone;
+        stroke-width: 2.4px;
+        stroke-line-cap: round;
+        fill: transparent;
+        MoveTo { x: 11; y: 2.5; }
+        ArcTo { radius-x: 8.5; radius-y: 8.5; x-rotation: 0; sweep: true; large-arc: root.at > 0.5; x: 11 + 8.5 * sin(root.turn); y: 11 - 8.5 * cos(root.turn); }
+    }
+}
+
+component Box inherits Rectangle {
+    background: Theme.field-bg;
+    border-radius: Theme.r-group;
+    border-width: 1px;
+    border-color: Theme.separator;
+    VerticalLayout { padding: 1px; @children }
+}
+
+// A line of the card: a small name over the value, and at the end what can be
+// done with it.
+component Fact {
+    in property <string> name;
+    in property <string> value;
+    in property <bool> first;
+    in property <bool> lines;
+    in property <length> size: Theme.fs-body;
+    in property <color> ink: Theme.label;
+    min-height: 50px + 2 * Theme.line-grow;
+    vertical-stretch: 0;
+    if !root.first: Rectangle { x: 13px; y: 0; width: parent.width - 13px; height: 1px; background: Theme.separator; }
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text { text: root.name; overflow: elide; min-width: 30px; font-size: Theme.fs-sub; color: Theme.label2; }
+            if root.value != "": Text { text: root.value; min-width: 30px; wrap: root.lines ? char-wrap : no-wrap; overflow: elide; font-size: root.size; font-weight: 500; color: root.ink; }
+        }
+        @children
+    }
+}
+
+component Do inherits VerticalLayout {
+    in property <GlyphData> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked();
+    alignment: center;
+    GlyphButton { size: 28px; glyph: 17px; icon: root.icon; label: root.label; enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// One value of the item. It is changed in its place.
+component Value {
+    in property <FieldRow> field;
+    in property <bool> first;
+    in property <bool> lines;
+    in property <bool> password;
+    // The form has the other ones.
+    in property <bool> can-edit;
+    in property <bool> can-remove;
+    property <string> what: Lang.t(root.field.label.vi, root.field.label.en);
+    property <bool> edits: State.editing == root.field.key;
+    property <bool> seen: root.field.secret && root.field.value != "";
+    property <bool> copied;
+    property <bool> called: State.flash == root.field.key;
+    property <int> strong: State.strength;
+    property <bool> bad: root.password && (State.leaked.vi != "" || State.twins != "" || root.strong == 0);
+    changed called => { if (root.called) { State.flash = ""; root.shine(); } }
+    function shine() { root.copied = true; rest.running = false; rest.running = true; }
+    function save() { if (!State.busy) { State.busy = true; State.set-value(root.field.key, State.editing-text); } }
+    function leave() { State.editing = ""; State.editing-text = ""; State.error = ""; }
+    rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.copied = false; } }
+    // Nobody leaves a password open for long.
+    Timer { interval: 20s; running: root.seen && !root.edits; triggered => { State.reveal(root.field.key); } }
+    preferred-height: root.edits ? form.preferred-height : line.min-height;
+    line := Fact {
+        width: 100%;
+        height: 100%;
+        visible: !root.edits;
+        first: root.first;
+        lines: root.lines || root.seen;
+        name: root.what;
+        ink: root.field.filled ? Theme.label : Theme.label2;
+        value: root.field.value != "" ? root.field.value : root.field.filled ? "••••••••••••" : Lang.t("Chưa có", "None yet");
+        if root.password && root.field.filled && !root.seen: HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            spacing: 6px;
+            padding-right: 2px;
+            Text {
+                horizontal-stretch: 0;
+                vertical-alignment: center;
+                font-size: Theme.fs-sub;
+                color: root.bad ? Theme.warning-text : Theme.label2;
+                text: State.leaked.vi != "" ? Lang.t("Đã lộ", "Stolen") : State.twins != "" ? Lang.t("Bị trùng", "Reused") : root.strong == 0 ? Lang.t("Yếu", "Weak") : root.strong == 1 ? Lang.t("Khá", "Fair") : Lang.t("Mạnh", "Strong");
+            }
+            VerticalLayout { alignment: center; Ring { part: root.bad ? 0.25 : root.strong == 1 ? 0.62 : 1; tone: root.bad ? Theme.warning-text : Theme.success-text; } }
+        }
+        if root.field.filled && root.field.secret: Do { icon: root.seen ? Glyphs.eye-off : Glyphs.eye; label: (root.seen ? Lang.t("Ẩn", "Hide") : Lang.t("Hiện", "Show")) + " " + root.what; clicked => { State.reveal(root.field.key); } }
+        if root.can-edit: Do { icon: Glyphs.edit; label: Lang.t("Sửa", "Edit") + " " + root.what; clicked => { State.error = ""; State.edit-value(root.field.key); } }
+        if root.field.filled: Do { icon: root.copied ? Glyphs.check : Glyphs.copy; label: Lang.t("Sao chép", "Copy") + " " + root.what; clicked => { State.copy(root.field.key); root.shine(); } }
+    }
+    form := VerticalLayout {
+        visible: root.edits;
+        padding: 10px;
+        padding-left: 13px;
+        spacing: 4px;
+        if root.edits: Text { text: root.what; font-size: Theme.fs-sub; color: Theme.label2; }
+        if root.edits: Typed { label: root.what; lines: root.lines; placeholder: root.field.key == "logo" ? Lang.t("Link PNG, SVG", "Link to a PNG or SVG") : ""; text <=> State.editing-text; accepted => { root.save(); } left => { root.leave(); } }
+        if root.edits && root.password && State.made: Recipe { }
+        if root.edits: HorizontalLayout {
+            alignment: start;
+            spacing: 1px;
+            Word { text: Lang.t("Lưu", "Save"); main: true; enabled: !State.busy; clicked => { root.save(); } }
+            if root.password: Word { text: Lang.t("Tạo mới", "Make new"); clicked => { State.generate(); } }
+            if root.can-remove: Word { text: Lang.t("Xóa", "Delete"); danger: true; clicked => { State.editing-text = ""; root.save(); } }
+            Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.leave(); } }
+        }
+    }
+}
+
+component Codes inherits VerticalLayout {
+    property <bool> edits: State.editing == "codes";
+    property <int> count: root.edits ? State.codes-in(State.editing-text) : 0;
+    function save() { if (!State.busy) { State.busy = true; State.set-value("codes", State.editing-text); } }
+    function leave() { State.editing = ""; State.editing-text = ""; State.error = ""; }
+    Timer { interval: 60s; running: State.codes-seen && !root.edits; triggered => { State.reveal("codes"); } }
+    Fact {
+        name: Lang.t("Mã khôi phục 2FA", "2FA recovery codes");
+        value: root.edits ? (State.editing-text == "" ? Lang.t("Dán cả khối vào đây", "Paste it all here") : Lang.t("Nhận ra " + root.count + " mã", "Found " + root.count + (root.count == 1 ? " code" : " codes")))
+            : Lang.t("Còn " + State.codes-left, State.codes-left + " left");
+        if !root.edits: Do { icon: State.codes-seen ? Glyphs.eye-off : Glyphs.eye; label: (State.codes-seen ? Lang.t("Ẩn", "Hide") : Lang.t("Hiện", "Show")) + " " + Lang.t("mã khôi phục", "recovery codes"); clicked => { State.reveal("codes"); } }
+        if !root.edits: Do { icon: Glyphs.edit; label: Lang.t("Sửa mã khôi phục", "Edit recovery codes"); clicked => { State.error = ""; State.edit-value("codes"); } }
+    }
+    if root.edits: VerticalLayout {
+        padding: 10px;
+        padding-top: 0px;
+        padding-left: 13px;
+        spacing: 4px;
+        Typed { lines: true; label: Lang.t("Mã khôi phục", "Recovery codes"); text <=> State.editing-text; accepted => { root.save(); } left => { root.leave(); } }
+        HorizontalLayout {
+            alignment: start;
+            Word { text: Lang.t("Lưu", "Save"); main: true; enabled: !State.busy; clicked => { root.save(); } }
+            Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.leave(); } }
+        }
+    }
+    if !root.edits && State.codes-seen: grid := Rectangle {
+        property <length> line: 24px + Theme.line-grow;
+        height: ceil(State.codes.length / 2) * self.line + 10px;
+        for one[at] in State.codes: Taken {
+            one: one;
+            at: at;
+            x: 11px + Math.mod(at, 2) * (grid.width - 22px) / 2;
+            y: floor(at / 2) * grid.line;
+            width: min((grid.width - 22px) / 2 - 6px, one.code.character-count * 8.2px + 10px);
+        }
+    }
+}
+
+component Notice inherits Rectangle {
+    in property <string> text;
+    background: Theme.warning-text.with-alpha(0.1);
+    border-radius: Theme.r-group;
+    border-width: 1px;
+    border-color: Theme.warning-text.with-alpha(0.32);
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Glyph { size: 18px; icon: Glyphs.warn; ink: Theme.warning-text; } }
+        VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: root.text; wrap: word-wrap; font-size: Theme.fs-body; color: Theme.label; } }
+        VerticalLayout { alignment: center; MaterialButton { text: Lang.t("Đổi", "Change"); accessible-label: Lang.t("Tạo mật khẩu mới", "Make a new password"); clicked => { State.edit-value("password"); State.generate(); } } }
+    }
+}
+
+export component Sheet {
+    preferred-width: 100%;
+    preferred-height: 100%;
+    min-width: 0px;
+    min-height: 0px;
+    // It takes the whole window, so it has a way back.
+    in property <bool> alone;
+    callback leave();
+    callback ask-delete();
+    callback add-agent();
+    property <bool> sharing;
+    property <bool> adding;
+    property <bool> hiding;
+    property <bool> looking-back;
+    property <string> hidden-name;
+    property <string> hidden-value;
+    property <string> item: State.detail.id;
+    changed item => { root.sharing = false; root.adding = false; root.hiding = false; root.looking-back = false; root.hidden-name = ""; root.hidden-value = ""; view.content-y = 0; }
+    property <int> hidden-count: State.fields.length;
+    changed hidden-count => { root.let-go(); root.hidden-name = ""; root.hidden-value = ""; }
+    function let-go() { root.hiding = false; State.let-go += 1; }
+    property <bool> troubled: State.detail.has-password && State.editing != "password" && (State.strength == 0 || State.twins != "" || State.leaked.vi != "");
+    property <bool> code-copied;
+    property <bool> called: State.flash == "totp";
+    changed called => { if (root.called) { State.flash = ""; root.shine(); } }
+    function shine() { root.code-copied = true; rest.running = false; rest.running = true; }
+    rest := Timer { interval: 1100ms; running: false; triggered => { self.running = false; root.code-copied = false; } }
+    accessible-role: groupbox;
+    accessible-label: State.detail.name;
+    Rectangle { background: Theme.sidebar-bg; TouchArea { } }
+    // A little of its colour, from above.
+    if !Theme.high-contrast: Rectangle {
+        y: 0;
+        height: 104px;
+        background: @linear-gradient(180deg, State.detail.tone.mix(Theme.sidebar-bg, Theme.dark ? 0.38 : 0.28), Theme.sidebar-bg);
+    }
+    if !root.alone: Rectangle { x: 0; width: 1px; background: Theme.separator; }
+    view := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+        content-height: max(self.height, all.preferred-height);
+        // What was just opened at the end is in sight.
+        changed content-height => { if (root.adding || root.hiding) { self.content-y = self.height - self.content-height; } else { self.content-y = clamp(self.content-y, self.height - self.content-height, 0px); } }
+        all := VerticalLayout {
+            x: root.alone ? max(0px, (view.width - self.width) / 2) : 0px;
+            y: 0;
+            width: root.alone ? min(460px, view.width) : view.width;
+            height: self.preferred-height;
+            padding: 20px;
+            padding-top: root.alone ? 12px : 24px;
+            spacing: 14px;
+            alignment: start;
+            if root.alone: HorizontalLayout { alignment: start; Word { has-icon: true; icon: Glyphs.back; text: Lang.t("Tất cả mục", "All items"); clicked => { root.leave(); } } }
+            HorizontalLayout {
+                spacing: 14px;
+                Tile { size: 64px; item: State.detail; }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text { text: State.detail.name; min-width: 60px; wrap: word-wrap; font-size: 19px * (Theme.fs-body / 13px); font-weight: 600; color: Theme.label; }
+                    if State.passkeys != "": Text { text: "Passkey: " + State.passkeys; min-width: 60px; overflow: elide; font-size: Theme.fs-body; color: Theme.label2; }
+                }
+            }
+            if root.troubled: Notice {
+                text: State.leaked.vi != "" ? Lang.t("Đã lộ: thấy " + State.leaked.vi + " lần trong các danh sách bị đánh cắp. Đổi cả trên trang web.", "Stolen: seen " + State.leaked.en + " times in leaked lists. Change it on the website too.")
+                    : State.twins != "" ? Lang.t("Trùng mật khẩu với " + State.twins, "Same password as " + State.twins)
+                    : Lang.t("Mật khẩu này yếu", "This password is weak");
+            }
+            Box {
+                Value { first: true; field: State.first; lines: State.first.key == "notes"; }
+                if State.safe.key != "": Value { field: State.safe; password: State.safe.key == "password"; }
+                if State.has-code: Fact {
+                    name: Lang.t("Mã một lần", "One-time code");
+                    value: State.code-shown;
+                    size: 17px * (Theme.fs-body / 13px);
+                    Text { vertical-alignment: center; font-size: Theme.fs-sub; color: Theme.label2; text: Lang.t(State.code-seconds + " giây", State.code-seconds + " s"); }
+                    VerticalLayout { alignment: center; padding-left: 2px; padding-right: 2px; Ring { part: State.code-seconds / max(1, State.code-period); tone: State.code-seconds <= 5 ? Theme.danger-text : Theme.accent-mark; } }
+                    Do { icon: root.code-copied ? Glyphs.check : Glyphs.copy; label: Lang.t("Sao chép mã một lần", "Copy one-time code"); clicked => { State.copy("totp"); root.shine(); } }
+                }
+            }
+            Box {
+                for field[at] in State.fields: VerticalLayout {
+                    if field.key == "url" && field.filled && State.editing != "url": Fact {
+                        first: at == 0;
+                        lines: true;
+                        name: Lang.t("Trang web", "Website");
+                        value: field.value;
+                        ink: Theme.accent-text;
+                        if State.has-site: Do { icon: Glyphs.browser; label: Lang.t("Mở web " + State.detail.name, "Open the site of " + State.detail.name); clicked => { State.open-site(); } }
+                        Do { icon: Glyphs.copy; label: Lang.t("Sao chép trang web", "Copy website"); clicked => { State.copy("url"); } }
+                    }
+                    if (field.key != "url" && field.filled) || State.editing == field.key: Value {
+                        first: at == 0;
+                        field: field;
+                        lines: field.key == "notes" || field.key == "url";
+                        can-edit: field.own || field.key == "logo";
+                        can-remove: field.own || field.key == "logo";
+                    }
+                }
+                for share in State.shares: Rectangle {
+                    visible: share.how != Sharing.no;
+                    height: self.visible ? guest.min-height : 0px;
+                    guest := Fact {
+                        width: 100%;
+                        height: 100%;
+                        first: State.fields[0].key == "url" && !State.fields[0].filled;
+                        name: Lang.t("Agent được dùng", "Agent that may use it") + (share.last.vi != "" ? ", " + Lang.t(share.last.vi, share.last.en) : "");
+                        value: share.name + " · " + Lang.t(share.lasts.vi, share.lasts.en);
+                        VerticalLayout { alignment: center; MaterialButton { text: Lang.t("Thu hồi", "Take back"); accessible-label: self.text + " " + share.name; enabled: !State.busy; clicked => { State.busy = true; State.take-back(share.agent, State.detail.id); } } }
+                    }
+                }
+                if State.codes.length > 0 || State.editing == "codes": Codes { }
+                if State.old.length > 0: Fact {
+                    name: Lang.t("Mật khẩu cũ", "Old passwords");
+                    value: State.old.length;
+                    if root.looking-back: VerticalLayout { alignment: center; Word { danger: true; text: Lang.t("Xóa hết", "Delete all"); label: Lang.t("Xóa hết mật khẩu cũ", "Delete all old passwords"); clicked => { root.looking-back = false; State.set-value("old", ""); } } }
+                    Do { icon: root.looking-back ? Glyphs.eye-off : Glyphs.eye; label: (root.looking-back ? Lang.t("Đóng", "Close") : Lang.t("Xem", "Show")) + " " + Lang.t("mật khẩu cũ", "old passwords"); clicked => { root.looking-back = !root.looking-back; } }
+                }
+                for field in root.looking-back ? State.old : []: Value { field: field; }
+                if Town.streets.length > 0: Fact {
+                    name: Lang.t("Nhóm", "Group");
+                    VerticalLayout {
+                        alignment: center;
+                        Pick {
+                            width: 180px;
+                            label: Lang.t("Mục này ở nhóm nào", "Which group this is in");
+                            model: Lang.english ? Town.street-names-en : Town.street-names-vi;
+                            current-index: State.street-at;
+                            selected(at) => { State.move-to(State.detail.id, at); }
+                        }
+                    }
+                }
+            }
+            if root.sharing: Box {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    for share in State.shares: ShareLine { share: share; }
+                    HorizontalLayout { alignment: start; Word { flush: true; text: Lang.t("Xong", "Done"); clicked => { root.sharing = false; } } }
+                }
+            }
+            if root.hiding: Box {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    Text { text: Lang.t("Ô ẩn mới, agent không đọc được", "New hidden field, agents cannot read it"); font-size: Theme.fs-sub; color: Theme.label2; }
+                    Typed { label: Lang.t("Tên ô ẩn", "Name of the hidden field"); placeholder: Lang.t("Tên, ví dụ Mã PIN", "Name, such as PIN"); text <=> root.hidden-name; left => { root.let-go(); } }
+                    Typed { label: Lang.t("Nội dung cần giấu", "What to hide"); placeholder: self.label; takes-focus: false; text <=> root.hidden-value; accepted => { State.add-hidden(root.hidden-name, root.hidden-value); } left => { root.let-go(); } }
+                    HorizontalLayout {
+                        alignment: start;
+                        Word { text: Lang.t("Lưu", "Save"); main: true; enabled: root.hidden-name != "" && root.hidden-value != ""; clicked => { State.add-hidden(root.hidden-name, root.hidden-value); } }
+                        Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.let-go(); } }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                MaterialButton { text: Lang.t("Sửa", "Edit"); accessible-label: Lang.t("Sửa mục", "Edit item"); clicked => { State.error = ""; State.edit(false); } }
+                MaterialButton { text: root.adding ? Lang.t("Thôi", "Cancel") : Lang.t("Thêm", "Add"); accessible-label: Lang.t("Thêm vào mục này", "Add to this item"); clicked => { root.adding = !root.adding; } }
+                Rectangle { horizontal-stretch: 1; }
+                Word { danger: true; text: Lang.t("Xóa…", "Delete…"); label: Lang.t("Xóa mục", "Delete item"); clicked => { root.ask-delete(); } }
+            }
+            if root.adding: Box {
+                VerticalLayout {
+                    padding: 6px;
+                    for field in State.fields: More { there: field.key == "logo" && !field.filled; icon: Glyphs.look; text: Lang.t("Logo khác", "Another logo"); clicked => { root.adding = false; State.error = ""; State.edit-value(field.key); } }
+                    More { there: true; icon: Glyphs.agent; text: Lang.t("Cho agent dùng", "Let an agent use it"); clicked => { root.adding = false; if (State.shares.length > 0) { root.sharing = true; } else { root.add-agent(); } } }
+                    More { there: State.safe.key == "password" && State.codes.length == 0; icon: Glyphs.shield; text: Lang.t("Mã khôi phục 2FA", "2FA recovery codes"); clicked => { root.adding = false; State.error = ""; State.edit-value("codes"); } }
+                    More { there: true; icon: Glyphs.lock; text: Lang.t("Ô ẩn, agent không đọc được", "Add a hidden field"); clicked => { root.adding = false; root.hiding = true; } }
+                }
+            }
+        }
+    }
+}

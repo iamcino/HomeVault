@@ -68,7 +68,7 @@ component Head inherits HorizontalLayout {
 }
 
 // Asks once more, in the place of what was pressed.
-component Sure inherits VerticalLayout {
+export component Sure inherits VerticalLayout {
     in property <string> text;
     in property <string> yes;
     callback agreed();
@@ -83,14 +83,17 @@ component Sure inherits VerticalLayout {
     }
 }
 
-component Naming inherits VerticalLayout {
+export component Naming inherits VerticalLayout {
     in-out property <string> text;
+    // It is there already, and can go away too.
+    in property <bool> removes;
     callback saved();
+    callback removed();
     callback left();
     padding-left: 8px;
     spacing: 2px;
     Typed {
-        label: Lang.t("Tên phố", "Name of the street");
+        label: Theme.classic ? Lang.t("Tên nhóm", "Name of the group") : Lang.t("Tên phố", "Name of the street");
         placeholder: self.label;
         text <=> root.text;
         accepted => { root.saved(); }
@@ -98,7 +101,8 @@ component Naming inherits VerticalLayout {
     }
     HorizontalLayout {
         alignment: start;
-        Word { text: Lang.t("Lưu", "Save"); label: Lang.t("Lưu phố", "Save street"); main: true; enabled: root.text != ""; clicked => { root.saved(); } }
+        Word { text: Lang.t("Lưu", "Save"); label: Theme.classic ? Lang.t("Lưu nhóm", "Save group") : Lang.t("Lưu phố", "Save street"); main: true; enabled: root.text != ""; clicked => { root.saved(); } }
+        if root.removes: Word { text: Lang.t("Xóa nhóm", "Remove group"); danger: true; clicked => { root.removed(); } }
         Word { text: Lang.t("Thôi", "Cancel"); clicked => { root.left(); } }
     }
 }

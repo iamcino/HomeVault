@@ -19,7 +19,9 @@ use vault_core::{
 use vault_town::House;
 
 use crate::{
-    desk::{self, Cmd, Offered as Offer, Sharing as How, Text, Update, View, Where},
+    desk::{
+        self, library::CLASSIC, Cmd, Offered as Offer, Sharing as How, Text, Update, View, Where,
+    },
     paint,
 };
 
@@ -206,6 +208,11 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_refresh, || Cmd::Refresh);
     on!(on_search, |query| Cmd::Search(query.into()));
     on!(on_step, |by| Cmd::Step(by));
+    on!(on_leap, |down, columns| Cmd::Leap(
+        down,
+        columns.max(1) as usize
+    ));
+    on!(on_group, |on| Cmd::Group(on));
     on!(on_new_password, || Cmd::NewPassword);
     on!(on_select, |id| Cmd::Select(id.into()));
     on!(on_copy, |key| Cmd::Copy(key.into()));
@@ -701,8 +708,15 @@ fn show(state: &State, town: &Town, view: View) {
     set(
         &state.get_items(),
         |new| state.set_items(new),
-        rows(view.items, item),
+        rows(view.items.clone(), item),
     );
+    if view.grouped {
+        let whole = view.items.len() == view.total;
+        show_groups(state, view.items, &view.town.streets, whole);
+    } else if state.get_groups().row_count() > 0 {
+        state.set_groups(ModelRc::default());
+    }
+    state.set_synced(words(view.synced));
     state.set_at(view.at.map_or(-1, |at| at as i32));
     set(
         &state.get_actions(),
@@ -719,7 +733,14 @@ fn show(state: &State, town: &Town, view: View) {
         state.set_editing("".into());
         state.set_editing_text("".into());
     }
-    show_town(town, state, view.town, &view.apps, view.guests);
+    show_town(
+        town,
+        state,
+        view.town,
+        &view.apps,
+        view.guests,
+        view.grouped,
+    );
     set(
         &state.get_lent(),
         |new| state.set_lent(new),
@@ -894,6 +915,7 @@ fn show_town(
     town: desk::Town,
     apps: &[desk::AppRow],
     guests: Vec<desk::GuestRow>,
+    grouped: bool,
 ) {
     let mut guest = GuestRow::default();
     let guests = rows(guests, |one| {
@@ -997,7 +1019,10 @@ fn show_town(
     // To choose from: the streets, and none.
     let real = town.streets.iter().filter(|one| !one.id.is_empty());
     let mut names: Vec<_> = real.map(|one| one.name.clone()).collect();
-    names.push(Text("Chưa xếp phố".into(), "No street yet".into()));
+    names.push(match grouped {
+        true => Text("Chưa xếp nhóm".into(), "No group yet".into()),
+        false => Text("Chưa xếp phố".into(), "No street yet".into()),
+    });
     let (vi, en) = names
         .into_iter()
         .map(|one| (one.0.into(), one.1.into()))
@@ -1026,6 +1051,35 @@ fn show_town(
     );
 }
 
+/// Classic shows the items under the names of the streets.
+fn show_groups(state: &State, items: Vec<desk::Row>, streets: &[desk::TownStreet], whole: bool) {
+    let old = state.get_groups();
+    let real = streets.iter().filter(|one| !one.id.is_empty()).count();
+    let mut groups: Vec<_> = (0..=real).map(|at| (at, Vec::new())).collect();
+    for one in items {
+        groups[one.group.min(real)].1.push(one);
+    }
+    // One that is still empty is there too, unless something is looked for.
+    groups.retain(|(group, all)| !all.is_empty() || (whole && *group < real));
+    let groups = groups.into_iter().enumerate().map(|(at, (group, all))| {
+        // The models stay, so that an item does not lose the pointer.
+        let known = RefCell::new(old.row_data(at).unwrap_or_default().items);
+        let was = known.borrow().clone();
+        set(&was, |new| drop(known.replace(new)), rows(all, item));
+        let street = streets[..real].get(group);
+        GroupRow {
+            id: street.map(|one| one.id.as_str()).unwrap_or_default().into(),
+            name: match street {
+                Some(street) => words(street.name.clone()),
+                None if real == 0 => Words::default(),
+                None => words(Text("Chưa xếp nhóm".into(), "No group yet".into())),
+            },
+            items: known.into_inner(),
+        }
+    });
+    set(&old, |new| state.set_groups(new), groups.collect());
+}
+
 fn show_code(state: &State, code: Option<desk::Code>) {
     state.set_has_code(code.is_some());
     let code = code.unwrap_or_default();
@@ -1041,6 +1095,7 @@ fn item(row: desk::Row) -> ItemRow {
     let first = row.name.chars().find(|letter| letter.is_alphanumeric());
     let first = first.map_or("?".into(), |letter| letter.to_uppercase().to_string());
     ItemRow {
+        tone: paint::tone(&row.id, row.sort, row.logo.as_ref()),
         id: row.id.into(),
         initial: first.into(),
         name: row.name.into(),
@@ -1050,6 +1105,8 @@ fn item(row: desk::Row) -> ItemRow {
         agents: row.agents as i32,
         weak: row.weak,
         leaked: row.leaked,
+        twin: row.twin,
+        sort: row.sort as i32,
     }
 }
 
@@ -1133,6 +1190,7 @@ pub fn kept_material(file: &Path, season: i32) -> (i32, i32) {
     };
     let before = before.clamp(0, SEASONS - 1);
     match chosen {
+        CLASSIC => (CLASSIC, before),
         SEASONS.. if season == chosen => (season, before),
         _ => (before, before),
     }
@@ -1145,13 +1203,16 @@ pub fn choose_material(ui: &AppWindow, file: PathBuf, season: i32) {
     let material = ui.global::<Material>();
     cino_ui::bind_materials!(&material);
     let (kind, before) = kept_material(&file, season);
-    material.set_kind(kind);
+    let classic = kind == CLASSIC;
+    ui.global::<Theme>().set_classic(classic);
+    material.set_kind(if classic { before } else { kind });
     ui.global::<State>().set_season(season);
     if season > 0 {
         material.set_season(season);
     }
     ui.global::<Town>().set_icon(paint::icon(season));
     let before = Cell::new(before);
+    let window = ui.as_weak();
     ui.global::<State>().on_pick_material(move |kind| {
         let text = match kind {
             SEASONS.. => format!("{kind} {}", before.get()),
@@ -1160,6 +1221,10 @@ pub fn choose_material(ui: &AppWindow, file: PathBuf, season: i32) {
                 kind.to_string()
             }
         };
+        if let Some(ui) = window.upgrade() {
+            ui.global::<Theme>().set_classic(kind == CLASSIC);
+            ui.global::<State>().invoke_group(kind == CLASSIC);
+        }
         // When it cannot be kept, it only is the old one at the next start.
         let _ = std::fs::write(&file, text);
     });

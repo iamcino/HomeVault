@@ -27,7 +27,7 @@ export component Mark {
     height: root.size;
     accessible-role: image;
     accessible-label: "Home Vault";
-    Image {
+    if !Theme.classic: Image {
         x: -0.18 * root.size;
         y: -0.18 * root.size;
         width: 1.36 * root.size;
@@ -36,6 +36,7 @@ export component Mark {
         opacity: root.on ? 1 : 0.6;
         animate opacity { duration: Motion.base; }
     }
+    if Theme.classic: Image { width: 100%; height: 100%; source: Town.classic; opacity: root.on ? 1 : 0.6; }
 }
 
 // Rows on one card of the material.
@@ -70,8 +71,9 @@ component Well {
     in property <bool> focused;
     // The shade of a well is meant for a low one.
     in property <bool> tall;
-    if root.tall: Rectangle { border-radius: Material.r-small; background: Material.ink.with-alpha(0.05); }
-    if !root.tall: MaterialSurface {
+    if root.tall && !Theme.crafted: Rectangle { border-radius: Material.r-small; background: Material.ink.with-alpha(0.05); }
+    if Theme.crafted: Rectangle { border-radius: Material.r-small; background: Theme.field-bg; }
+    if !root.tall && !Theme.crafted: MaterialSurface {
         width: 100%;
         height: 100%;
         part: MaterialPart.well;
@@ -294,7 +296,7 @@ export component Renew {
         : State.newer.why.en != "" ? Lang.t("Thử cập nhật lại", "Try the update again")
         : (root.brief ? Lang.t("Cập nhật", "Update") : Lang.t("Cập nhật ", "Update to ") + State.newer.version);
     // The percent is shorter, and nothing beside it may move.
-    min-width: whole.preferred-width + 36px;
+    min-width: whole.preferred-width + (Theme.classic ? 24px : 36px);
     min-height: key.min-height;
     horizontal-stretch: 0;
     vertical-stretch: 0;
@@ -303,6 +305,7 @@ export component Renew {
         width: 100%;
         height: 100%;
         text: root.text;
+        pale: true;
         progress: State.newer.going ? State.newer.part / 100 : -1;
         clicked => { State.open-newer(); }
     }

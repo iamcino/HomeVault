@@ -7,11 +7,13 @@ import { Choose } from "touch.slint";
 // The app in each material: its logo, made of it.
 component Choice {
     in property <int> kind;
-    property <bool> on: Material.kind == root.kind;
+    // Classic is no material. It has this number in `library.rs`.
+    property <bool> classic: root.kind == 9;
+    property <bool> on: Theme.classic ? root.classic : Material.kind == root.kind;
     property <length> art: 60px;
-    property <string> name: root.kind >= 4 ? Material.season-name : Material.names[root.kind];
+    property <string> name: root.classic ? "Classic" : root.kind >= 4 ? Material.season-name : Material.names[root.kind];
     function pick() {
-        Material.kind = root.kind;
+        if (!root.classic) { Material.kind = root.kind; }
         Material.touched(4);
         State.pick-material(root.kind);
     }
@@ -27,7 +29,8 @@ component Choice {
         y: 2px;
         width: root.art;
         height: root.art;
-        Image {
+        if root.classic: Image { width: 100%; height: 100%; source: Town.classic; }
+        if !root.classic: Image {
             x: -0.18 * root.art;
             y: -0.18 * root.art;
             width: 1.36 * root.art;
@@ -74,8 +77,8 @@ export component Look inherits VerticalLayout {
     HorizontalLayout {
         alignment: center;
         accessible-role: radio-group;
-        accessible-label: Lang.t("Chất liệu", "Material");
-        for kind in State.season > 0 ? [0, 1, 2, 3, State.season] : [0, 1, 2, 3]: Choice { kind: kind; }
+        accessible-label: Lang.t("Kiểu", "Style");
+        for kind in State.season > 0 ? [9, 0, 1, 2, 3, State.season] : [9, 0, 1, 2, 3]: Choice { kind: kind; }
     }
     Rectangle { height: 1px; background: Material.ink.with-alpha(0.14); }
     HorizontalLayout {

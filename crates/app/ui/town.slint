@@ -15,7 +15,8 @@ export component Lantern {
     in property <length> size: 26px;
     width: root.size;
     height: root.size;
-    Rectangle {
+    // Classic has no lamps.
+    if !Theme.classic: Rectangle {
         x: root.size * 0.82;
         y: root.size * 0.42;
         width: root.size * 0.36;
@@ -180,7 +181,8 @@ export component Gate {
         VerticalLayout { alignment: center; Glyph { size: 22px; icon: Glyphs.agent; ink: Material.words; heat: 1; } }
         Text {
             horizontal-stretch: 1;
-            text: Lang.t(State.waiting[0].agent + " xin vào nhà " + State.waiting[0].items, State.waiting[0].agent + " asks to enter " + State.waiting[0].items);
+            text: Theme.classic ? Lang.t(State.waiting[0].agent + " xin dùng " + State.waiting[0].items, State.waiting[0].agent + " asks to use " + State.waiting[0].items)
+                : Lang.t(State.waiting[0].agent + " xin vào nhà " + State.waiting[0].items, State.waiting[0].agent + " asks to enter " + State.waiting[0].items);
             overflow: elide;
             vertical-alignment: center;
             font-size: Theme.fs-heading;

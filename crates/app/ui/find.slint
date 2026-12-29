@@ -21,9 +21,11 @@ export component Finder {
     // The search was given up somewhere else.
     public function forget() { input.text = ""; }
     public function clear() { if (input.text != "") { input.text = ""; State.search(""); } }
-    height: 48px + Theme.line-grow;
+    height: (Theme.classic ? 32px : 48px) + Theme.line-grow;
+    property <length> edge: Theme.classic ? 32px : 48px;
     horizontal-stretch: 1;
-    MaterialSurface {
+    if Theme.crafted: Rectangle { border-radius: Material.r-key; background: Theme.field-bg; }
+    if !Theme.crafted: MaterialSurface {
         width: 100%;
         height: 100%;
         part: MaterialPart.well;
@@ -39,33 +41,33 @@ export component Finder {
         animate border-color { duration: Motion.fast; }
     }
     Glyph {
-        x: 14px;
+        x: Theme.classic ? 9px : 14px;
         y: (parent.height - self.height) / 2;
-        size: 22px;
+        size: Theme.classic ? 17px : 22px;
         icon: Glyphs.search;
         ink: input.has-focus ? Material.words : Material.ink2;
         heat: input.has-focus ? 1 : 0;
         animate heat { duration: Motion.base; }
     }
     if input.text == "": Text {
-        x: 48px;
+        x: root.edge;
         width: max(0px, parent.width - 60px);
         height: 100%;
         vertical-alignment: center;
         overflow: elide;
-        text: root.narrow ? Lang.t("Tìm", "Search") : State.total == 0 ? Lang.t("Tìm mục hoặc việc cần làm", "Search items and things to do")
+        text: root.narrow || (Theme.classic && State.total == 0) ? Lang.t("Tìm", "Search") : Theme.classic ? Lang.t("Tìm trong " + State.total + " mục", "Search " + State.total + (State.total == 1 ? " item" : " items")) : State.total == 0 ? Lang.t("Tìm mục hoặc việc cần làm", "Search items and things to do")
             : Lang.t("Tìm trong " + State.total + " mục, hoặc việc cần làm", "Search " + State.total + " items, or something to do");
         font-size: Theme.fs-heading;
         color: Material.ink2;
     }
     input := TextInput {
-        x: 48px;
+        x: root.edge;
         width: max(0px, parent.width - 60px - (self.text == "" ? 0px : 36px));
         height: 100%;
         vertical-alignment: center;
         single-line: true;
-        font-size: Theme.fs-title;
-        font-weight: 500;
+        font-size: Theme.classic ? Theme.fs-body : Theme.fs-title;
+        font-weight: Theme.classic ? 400 : 500;
         color: Material.ink;
         selection-background-color: Material.fill.with-alpha(0.3);
         selection-foreground-color: Material.ink;
@@ -91,9 +93,10 @@ export component Finder {
         }
     }
     if input.text != "": GlyphButton {
-        x: parent.width - self.width - 8px;
+        x: parent.width - self.width - (Theme.classic ? 4px : 8px);
         y: (parent.height - self.height) / 2;
-        size: 32px;
+        size: Theme.classic ? 24px : 32px;
+        glyph: Theme.classic ? 14px : 20px;
         icon: Glyphs.close;
         label: Lang.t("Xóa ô tìm", "Clear the search");
         clicked => { root.clear(); input.focus(); }
