@@ -3,10 +3,13 @@
 
 globalThis.homeVaultLook = (() => {
   const NAMES = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
+  /** The look without a material: a plain window. */
+  const CLASSIC = "classic";
   const root = document.documentElement;
 
   // The seasons are in season.js.
-  const offered = () => NAMES.filter((name, at) => at < 4 || name === homeVaultSeason());
+  const isSeason = (name) => NAMES.indexOf(name) > 3;
+  const offered = () => [CLASSIC, ...NAMES.filter((name) => !isSeason(name) || name === homeVaultSeason())];
 
   /** Once the season is over, the one from before comes back. */
   function chosen() {
@@ -17,7 +20,10 @@ globalThis.homeVaultLook = (() => {
   /** What is under the icons, by the icon. It is empty where there is no page. */
   function paint(svg, name = svg.dataset.glyph) {
     svg.dataset.glyph = name;
-    const paths = globalThis.homeVaultGlyphs[name][NAMES.indexOf(svg.dataset.as ?? root.dataset.material)];
+    const made = NAMES.indexOf(svg.dataset.as ?? root.dataset.material);
+    const all = globalThis.homeVaultGlyphs[name];
+    // Classic has only the line.
+    const paths = made < 0 ? all[0].slice(0, 1) : all[made];
     svg.replaceChildren(
       ...paths.map((d, at) => {
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -43,11 +49,16 @@ globalThis.homeVaultLook = (() => {
     wear();
   }
 
+  const isClassic = () => root.dataset.material === CLASSIC;
+
   function wear() {
+    const before = root.dataset.material;
     root.dataset.material = chosen();
     root.dataset.tone = isDark() ? "dark" : "light";
     for (const rule of blocks) rule.media.mediaText = isDark() ? "all" : "not all";
     for (const svg of document.querySelectorAll("svg[data-glyph]")) paint(svg);
+    // Classic has a layout of its own, see vault.js.
+    if (before && (before === CLASSIC) !== isClassic()) dispatchEvent(new Event("home-vault-layout"));
   }
 
   function choose(name) {
@@ -57,8 +68,8 @@ globalThis.homeVaultLook = (() => {
   }
 
   function keep(name) {
-    if (!NAMES.includes(name) || name === localStorage.material) return;
-    if (NAMES.indexOf(name) > 3) localStorage.before = chosen();
+    if (![CLASSIC, ...NAMES].includes(name) || name === localStorage.material) return;
+    if (isSeason(name)) localStorage.before = chosen();
     localStorage.material = name;
     wear();
   }
@@ -81,5 +92,5 @@ globalThis.homeVaultLook = (() => {
     },
     true,
   );
-  return { offered, chosen, choose, paint, TONES, tone, isDark, chooseTone };
+  return { offered, chosen, choose, isClassic, paint, TONES, tone, isDark, chooseTone };
 })();

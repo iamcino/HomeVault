@@ -69,7 +69,9 @@ Nhà chỉ hiện những gì mục đó đang có. Bấm "Thêm" để ghi chú
 
 - **Mật khẩu cũ:** khi đổi mật khẩu, mục giữ lại tối đa 10 mật khẩu trước đó. Xem lại ở đây khi trang web chưa nhận mật khẩu mới. Agent không đọc được.
 
-"Thêm mục" tạo được đăng nhập, thẻ ngân hàng hoặc ghi chú. Sau khi tạo mật khẩu mạnh, bạn chọn độ dài và bỏ bớt loại ký tự mà trang web không nhận: chữ hoa, chữ số hoặc ký hiệu. Mật khẩu mà extension tạo ngay trên trang web cũng theo lựa chọn này.
+"Thêm mục" tạo được đăng nhập, thẻ ngân hàng hoặc ghi chú. Sau khi tạo mật khẩu mạnh, bạn chọn độ dài và bỏ bớt loại ký tự mà trang web không nhận: chữ hoa, chữ số hoặc ký hiệu. Mật khẩu mà extension tạo ngay trên trang web cũng theo lựa chọn này. "Dễ gõ" ghép mật khẩu từ các âm tiết, như `Kemo-tavi-dulo-7`, hợp với Wi-Fi, TV hay máy chơi game.
+
+Thẻ ngân hàng: extension hiện nút Home Vault ở ô số thẻ của trang thanh toán. Bấm vào để chọn thẻ, danh sách nói rõ thẻ sẽ điền vào trang nào. Chỉ trang `https` mới dùng được.
 
 ### Thùng rác
 
@@ -83,6 +85,10 @@ Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. 
 
 Khi có hơn 120 mục, khu phố trở nên chật, nên app chuyển sang tủ: mỗi mục một ngăn kéo, xếp theo tên. "Xem tủ" và "Xem khu phố" ở đầu menu bên trái đổi qua lại, có bao nhiêu mục cũng được. Ngăn kéo hé mở là mật khẩu yếu hoặc đã lộ. Có đèn lồng là agent được dùng mục đó.
 
+### Classic
+
+Classic là giao diện gọn, không có khu phố. Chọn nó trong nút có các vật liệu, trong app hoặc trên trình duyệt. Các mục là biểu tượng xếp theo nhóm, mục đang chọn mở thành thẻ ở bên cạnh. Nhóm chính là phố: đặt tên bằng "Nhóm mới" ở cuối, chọn nhóm trong thẻ của mục, đổi tên bằng nút bút chì. Phím mũi tên đi từ mục này sang mục khác. Dấu "!" nhỏ trên biểu tượng là mật khẩu yếu, đã lộ hoặc bị trùng. Chọn lại một vật liệu là khu phố trở về.
+
 ### Điền trên trình duyệt
 
 Cài extension theo [README](../README.md#dùng-extension), rồi chọn một trong hai:
@@ -90,7 +96,7 @@ Cài extension theo [README](../README.md#dùng-extension), rồi chọn một t
 - **Có máy chủ:** đăng nhập thẳng trong extension.
 - **Không có máy chủ:** trong app mở Cài đặt > "Trình duyệt" > "Ghép trình duyệt", rồi dán mã vào extension. App phải đang chạy. Muốn app vẫn chạy khi đóng cửa sổ, bật Cài đặt > "App trên máy này" > "Chạy ngầm khi đóng cửa sổ".
 
-Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập. Khi Home Vault hỏi lưu một đăng nhập bạn không muốn giữ, bấm "Đừng hỏi ở đây", từ đó nó không hỏi trên trang này nữa. Muốn bật lại, bấm biểu tượng Home Vault trên thanh công cụ rồi bấm "Hỏi lại". Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
+Ở trang đăng nhập, bấm biểu tượng ngôi nhà trong ô nhập, hoặc nhấn `Ctrl+Shift+L`: trang có một tài khoản thì điền luôn, có nhiều thì chọn bằng phím mũi tên. Đổi phím trong trang phím tắt extension của trình duyệt. Khi Home Vault hỏi lưu một đăng nhập bạn không muốn giữ, bấm "Đừng hỏi ở đây", từ đó nó không hỏi trên trang này nữa. Muốn bật lại, bấm biểu tượng Home Vault trên thanh công cụ rồi bấm "Hỏi lại". Khi trang hiện mã QR để bật 2FA, bấm biểu tượng Home Vault trên thanh công cụ rồi chọn quét mã. Khi trang hỏi passkey, Home Vault hiện cửa sổ để bạn chọn.
 
 ### Mở kho ngay trong trình duyệt
 
@@ -130,7 +136,7 @@ Khi hai thiết bị sửa cùng một mục gần như cùng lúc, cả hai tha
 
 ### Bản mới
 
-Trên Windows, app đã cài sẽ tự tải bản mới từ GitHub và kiểm tra tệp còn nguyên vẹn, rồi hiện một dòng cạnh khu phố. Bấm "Cập nhật": app đóng lại một lát, bộ cài xây thêm một tầng cho ngôi nhà, rồi app tự mở lại. Kho và cài đặt giữ nguyên. Nếu có lỗi, Cài đặt nói lý do, kèm nút "Thử lại" và "Tải thủ công", và app cũng tự thử lại. Mọi việc được ghi trong `%APPDATA%\home-vault\update.log`, không gửi cho ai. Ở nơi khác, dòng đó mở trang tải. Không muốn nhận tin bản mới thì tắt trong Cài đặt > "Giới thiệu". Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
+Trên Windows, app đã cài sẽ tự tải bản mới từ GitHub và kiểm tra tệp còn nguyên vẹn, và hiện nút "Cập nhật" kèm số phiên bản ở hàng trên cùng, ở màn hình khóa và trong menu của biểu tượng ở khay. Bấm một lần là đủ: nếu chưa tải xong, nút chạy phần trăm rồi tự cài. App đóng lại một lát, bộ cài xây thêm một tầng cho ngôi nhà, rồi app tự mở lại. Nếu bạn đang nhập dở, app đợi bạn xong. Kho và cài đặt giữ nguyên. Nếu có lỗi, app nói lý do, nút đổi thành "Thử cập nhật lại", và Cài đặt có thêm "Tải thủ công". Mọi việc được ghi trong `%APPDATA%\home-vault\update.log`, không gửi cho ai. Ở nơi khác, nút đó mở trang tải. Không muốn nhận tin bản mới thì tắt trong Cài đặt > "Giới thiệu". Sau khi cập nhật, mở lại các AI đang dùng Home Vault.
 
 ### Đồng bộ không cần máy chủ
 

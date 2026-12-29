@@ -24,7 +24,8 @@ export component Glyph {
     property <length> down: root.kind == 0 ? root.press * 1.4px : root.kind == 2 ? root.press * 1px - root.heat * 1px : root.kind == 4 ? root.press * 1.6px - root.heat * 0.6px : 0px;
     width: root.size;
     height: root.size;
-    if root.icon.body[root.kind] != "": Path {
+    // Classic has the line alone.
+    if !Theme.classic && root.icon.body[root.kind] != "": Path {
         y: root.down;
         width: root.size;
         height: root.size;
@@ -122,11 +123,15 @@ export component GlyphButton {
     property <float> press: area.pressed ? 1 : 0;
     animate heat { duration: Motion.reduced ? 0ms : Material.wet-time / 2; easing: ease-out; }
     animate press { duration: Material.press-time; }
+    // A bar full of raised keys would shout in Classic. What is on there is only shaded.
+    property <bool> quiet: Theme.crafted;
+    if root.quiet: Rectangle { border-radius: Material.r-small; background: root.on || area.pressed ? Theme.sidebar-sel : root.warm ? Theme.sidebar-hover : transparent; }
     face := Touch {
         width: 100%;
         height: 100%;
-        on: root.on;
+        on: root.on && !root.quiet;
         warm: root.warm;
+        visible: !root.quiet;
         down: area.pressed;
         touch-x: area.pressed-x;
         touch-y: area.pressed-y;
@@ -137,7 +142,7 @@ export component GlyphButton {
         y: (root.height - self.height) / 2;
         size: root.glyph;
         icon: root.icon;
-        ink: Material.on-fill.mix(root.warm ? Material.ink : root.ink, face.legend);
+        ink: root.quiet && root.on ? Material.words : Material.on-fill.mix(root.warm ? Material.ink : root.ink, face.legend);
         heat: root.heat;
         press: root.press;
     }

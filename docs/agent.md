@@ -76,7 +76,7 @@ This is for an agent with a Linux machine of its own and a shell, such as Muse, 
 **1. Install `hv`.** It is one program, about 8 MB. `v` is the newest version on the [releases page](https://github.com/iamcino/HomeVault/releases).
 
 ```sh
-v=0.2.2
+v=0.3.0
 case $(uname -m) in aarch64) cpu=arm64 ;; *) cpu=x64 ;; esac
 name=home-vault-$v-linux-$cpu.tar.gz
 from=https://github.com/iamcino/HomeVault/releases/download/v$v

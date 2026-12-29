@@ -3,6 +3,9 @@ export component Tray inherits SystemTrayIcon {
     in property <bool> english;
     in property <bool> unlocked;
     in property <image> picture;
+    // The version that waits, if there is one.
+    in property <string> newer;
+    callback renew();
     callback open();
     callback lock();
     callback quit();
@@ -11,6 +14,8 @@ export component Tray inherits SystemTrayIcon {
     tooltip: root.unlocked ? (root.english ? "Home Vault, open" : "Home Vault, đang mở") : (root.english ? "Home Vault, locked" : "Home Vault, đang khóa");
     clicked => { root.open(); }
     Menu {
+        if root.newer != "": MenuItem { title: (root.english ? "Update to " : "Cập nhật ") + root.newer; activated => { root.renew(); } }
+        if root.newer != "": MenuSeparator { }
         MenuItem { title: root.english ? "Open Home Vault" : "Mở Home Vault"; activated => { root.open(); } }
         MenuItem { title: root.english ? "Lock now" : "Khóa ngay"; enabled: root.unlocked; activated => { root.lock(); } }
         MenuSeparator { }

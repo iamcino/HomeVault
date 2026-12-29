@@ -11,10 +11,11 @@ use url::{Host, Url};
 use uuid::Uuid;
 use vault_core::{
     generator,
-    item::{Item, Kind, Login, Rule},
+    item::{Card, Item, Kind, Login, Rule},
     passkey::{client_data, may_use, Passkey, Registration},
     totp::Totp,
 };
+use zeroize::Zeroizing;
 
 use crate::{plain, Entry, Error, Result, Vault};
 
@@ -29,6 +30,15 @@ pub enum Call {
         url: Url,
     },
     Fill {
+        url: Url,
+        id: Uuid,
+    },
+    /// Bank cards belong to no site, so they are offered wherever a page asks
+    /// for one. Says only what people know them by.
+    Cards {
+        url: Url,
+    },
+    FillCard {
         url: Url,
         id: Uuid,
     },
@@ -106,7 +116,7 @@ impl Call {
         let (mut changed, mut copy) = (false, None);
         let in_use = !matches!(
             self,
-            Call::Hello { .. } | Call::Logins { .. } | Call::Passkeys { .. }
+            Call::Hello { .. } | Call::Logins { .. } | Call::Cards { .. } | Call::Passkeys { .. }
         );
         let answer = match self {
             Call::Hello { .. } => json!({}),
@@ -135,6 +145,36 @@ impl Call {
                     "username": login.username,
                     "password": login.password.as_str(),
                     "code": code,
+                })
+            }
+            Call::Cards { url } => {
+                let found = entries.iter().filter_map(|entry| {
+                    let card = card(&entry.item).filter(|_| is_safe(&url))?;
+                    let number = digits(card);
+                    let last = &number[number.len().saturating_sub(4)..];
+                    (!last.is_empty()).then(|| {
+                        json!({
+                            "id": entry.id,
+                            "name": plain(&entry.item.name),
+                            "last": last,
+                        })
+                    })
+                });
+                json!({ "items": found.collect::<Vec<_>>() })
+            }
+            Call::FillCard { url, id } => {
+                if !is_safe(&url) {
+                    return Err(no("this page is not safe for a bank card"));
+                }
+                let entry = entries.iter().find(|one| one.id == id);
+                let entry = entry.ok_or_else(|| no("the item is gone"))?;
+                let card = card(&entry.item).ok_or_else(|| no("the item is not a card"))?;
+                json!({
+                    "number": *digits(card),
+                    "holder": card.holder,
+                    "month": card.expiry_month,
+                    "year": card.expiry_year,
+                    "code": card.code.as_str(),
                 })
             }
             Call::Copy { url, id, field } => {
@@ -364,6 +404,25 @@ fn login_for<'a>(entries: &'a [Entry], url: &Url, id: Uuid) -> Result<&'a Login>
     login(&entry.item).ok_or_else(|| no("the item is not a login"))
 }
 
+fn card(item: &Item) -> Option<&Card> {
+    match &item.kind {
+        Kind::Card(card) => Some(card),
+        _ => None,
+    }
+}
+
+/// Websites do not agree on the spaces in it.
+fn digits(card: &Card) -> Zeroizing<String> {
+    let number = card.number.as_str().chars();
+    Zeroizing::new(number.filter(char::is_ascii_digit).collect())
+}
+
+/// Nobody on the way can read or change such a page.
+fn is_safe(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    url.scheme() == "https" || host == "localhost" || host.ends_with(".localhost")
+}
+
 /// Leaves the item as it was when saving fails.
 fn change(vault: &Vault, entry: &mut Entry, edit: impl FnOnce(&mut Login)) -> Result<()> {
     let before = entry.item.clone();
@@ -408,8 +467,7 @@ fn origin(url: &Url) -> String {
 /// Browsers offer passkeys only to pages that nobody on the way can change.
 fn check(url: &Url, rp_id: &str) -> Result<()> {
     let host = url.host_str().unwrap_or_default();
-    let safe = url.scheme() == "https" || host == "localhost" || host.ends_with(".localhost");
-    match safe && may_use(host, rp_id) {
+    match is_safe(url) && may_use(host, rp_id) {
         true => Ok(()),
         false => Err(no("the page asks for a passkey of another site")),
     }

@@ -10,7 +10,9 @@ export enum LoginWay { app, mail, backup }
 export enum StepChange { none, add-totp, remove-totp, add-mail, remove-mail, add-passkey, remove-passkey, new-codes, new-password, stay-open }
 
 export struct Words { vi: string, en: string }
-export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool, logo: image, agents: int, weak: bool, leaked: bool }
+export struct ItemRow { id: string, name: string, about: string, initial: string, has-password: bool, logo: image, agents: int, weak: bool, leaked: bool, twin: bool, sort: int, tone: color }
+// Items under one name, for the look without a town. `id` is empty for those on no street.
+export struct GroupRow { id: string, name: Words, items: [ItemRow] }
 // Something the app can do, found by its name.
 export struct ActionRow { id: string, name: Words }
 export struct FieldRow { key: string, label: Words, value: string, secret: bool, filled: bool, own: bool }
@@ -49,7 +51,7 @@ export struct CopyRow { id: string, name: string, about: string, sites: string, 
 // What is in the trash, and how long it still is.
 export struct TrashRow { id: string, name: string, left: Words }
 // How passwords are made.
-export struct MakingRow { length: int, upper: bool, digits: bool, symbols: bool }
+export struct MakingRow { length: int, upper: bool, digits: bool, symbols: bool, easy: bool }
 // The check for stolen passwords, and what it found.
 export struct LeaksRow { on: bool, checked: int, found: int, busy: bool, failed: bool }
 // The logos of the websites, and how many have one.
@@ -59,7 +61,7 @@ export struct LogosRow { on: bool, sites: int, found: int, busy: bool }
 export enum Way { here, elsewhere, folder }
 
 export enum GateState { unused, closed, looking, missing, off, allow, open, busy, failed }
-export struct NewerRow { on: bool, version: string, ready: bool, why: Words, busy: bool, current: string }
+export struct NewerRow { on: bool, version: string, able: bool, ready: bool, going: bool, part: int, why: Words, current: string }
 export struct TreeRow { kind: int, x: length, y: length, size: float, roomy: bool }
 // The houses and trees on one slope of a hill.
 export struct TownRow { y: length, hill: int, houses: [HouseRow], trees: [TreeRow] }
@@ -175,6 +177,10 @@ export global State {
     // Where the chosen one is among them, -1 when it is not.
     in property <int> at: -1;
     in property <[ActionRow]> actions;
+    in property <[GroupRow]> groups;
+    in property <Words> synced;
+    callback group(on: bool);
+    callback leap(down: bool, columns: int);
     in-out property <bool> has-detail;
     in property <ItemRow> detail;
     // The house of the chosen item is open.
@@ -336,7 +342,7 @@ export global State {
     callback fetch-logos(on: bool);
     callback check-newer(on: bool);
     callback open-newer();
-    callback fetch-newer();
+    callback newer-page();
     callback pin-settings();
     callback offer-passkeys(on: bool);
     callback passkey-settings();
@@ -455,5 +461,7 @@ export global Town {
     pure callback logo(kind: int, dark: bool, size: length, large: float) -> image;
     // For the bar of Windows. It follows the season, not the material.
     in property <image> icon: @image-url("logo.svg");
+    // The house of the look without a material.
+    out property <image> classic: @image-url("logo-classic.svg");
     pure callback door(kind: int, dark: bool, large: float) -> image;
 }

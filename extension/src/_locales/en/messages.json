@@ -1303,5 +1303,116 @@
   },
   "letAgent": {
     "message": "Let an agent use it"
+  },
+  "fillPage": {
+    "message": "Fill in the account for this page"
+  },
+  "cardHint": {
+    "message": "Ends in $1, goes to $2"
+  },
+  "noCards": {
+    "message": "No bank card in your vault yet"
+  },
+  "noCardsHint": {
+    "message": "Add one in Home Vault to fill it in here"
+  },
+  "nothingToFill": {
+    "message": "There is nothing to fill in on this page"
+  },
+  "easy": {
+    "message": "Easy to type"
+  },
+  "easyLabel": {
+    "message": "Easy to read and type by hand"
+  },
+  "material_classic": {
+    "message": "Classic"
+  },
+  "groups": {
+    "message": "Groups"
+  },
+  "group": {
+    "message": "Group"
+  },
+  "noGroup": {
+    "message": "No group yet"
+  },
+  "whichGroup": {
+    "message": "Which group this is in"
+  },
+  "groupName": {
+    "message": "Name of the group"
+  },
+  "addGroup": {
+    "message": "New group"
+  },
+  "editGroup": {
+    "message": "Edit group $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "removeGroup": {
+    "message": "Remove group"
+  },
+  "itemsStay": {
+    "message": "Its items stay, only without a group"
+  },
+  "emptyGroup": {
+    "message": "Nothing here yet. Open an item and choose this group."
+  },
+  "countItems": {
+    "message": "$WHAT$ items",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "countLeaked": {
+    "message": "Stolen passwords: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "countTwice": {
+    "message": "Duplicates: $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "showAll": {
+    "message": "Show all"
+  },
+  "twin": {
+    "message": "Reused password"
+  },
+  "weakPlain": {
+    "message": "This password is weak."
+  },
+  "samePassword": {
+    "message": "Same password as $WHAT$.",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "guestItems": {
+    "message": "What $WHAT$ may use",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "oneItem": {
+    "message": "1 item"
   }
 }

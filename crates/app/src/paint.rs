@@ -2,7 +2,8 @@
 
 use std::{cell::RefCell, collections::HashMap, thread};
 
-use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use slint::{Color, Image, Rgba8Pixel, SharedPixelBuffer};
+use vault_client::sort::Sort;
 use vault_town::{self as town, Decor, House, Kind, Picture};
 
 use crate::{
@@ -29,6 +30,7 @@ struct Painted {
 thread_local! {
     static PAINTED: RefCell<Painted> = RefCell::default();
     static LOGOS: RefCell<HashMap<Png, Image>> = RefCell::default();
+    static TINTS: RefCell<HashMap<Png, Option<u32>>> = RefCell::default();
     static HOUSES: RefCell<Vec<(usize, bool, House)>> = RefCell::default();
 }
 
@@ -79,6 +81,45 @@ pub fn logo(png: Option<&Png>) -> Image {
         logos.insert(png.clone(), image.clone());
         image
     })
+}
+
+/// Deep enough for white on them.
+/// The colour of an item: of its logo, or of what it is about.
+pub fn tone(id: &str, sort: Sort, logo: Option<&Png>) -> Color {
+    let of_logo = logo.and_then(|png| {
+        TINTS.with_borrow_mut(|tints| {
+            if tints.len() > MANY_LOGOS {
+                tints.clear();
+            }
+            *tints.entry(png.clone()).or_insert_with(|| tint(png))
+        })
+    });
+    let colour = of_logo.unwrap_or(sort.tone(id));
+    Color::from_argb_encoded(0xff00_0000 | colour)
+}
+
+/// What a logo looks like from afar. None for a grey one.
+fn tint(png: &Png) -> Option<u32> {
+    let pixels = read_logo(png).and_then(|png| vault_logo::pixels(&png))?;
+    let (mut sum, mut all) = ([0_u64; 3], 0_u64);
+    for one in pixels
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|one| one[3] > 127)
+    {
+        let vivid = one[..3].iter().max()? - one[..3].iter().min()?;
+        if vivid > 40 {
+            let weight = u64::from(vivid);
+            all += weight;
+            for (sum, part) in sum.iter_mut().zip(one) {
+                *sum += u64::from(*part) * weight;
+            }
+        }
+    }
+    let part = |at: usize| (sum[at] / all.max(1)) as u32;
+    (all > 0).then(|| part(0) << 16 | part(1) << 8 | part(2))
 }
 
 /// The houses that stand there: in which row, and whether they are only in the

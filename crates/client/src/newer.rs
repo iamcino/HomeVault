@@ -95,7 +95,7 @@ pub fn after(source: &Source, current: &str) -> Result<Option<Newest>> {
 /// Publishing a version makes its tag, so a draft has none.
 fn from_tags(source: &Source, current: &str) -> Result<Option<Newest>> {
     let refs = format!("{}.git/info/refs?service=git-upload-pack", source.web);
-    let refs = get(&refs, MAX_LIST).map_err(|_| Error::Answer)?;
+    let refs = get(&refs, MAX_LIST, &|_| ()).map_err(|_| Error::Answer)?;
     let version = match newest_tag(&String::from_utf8_lossy(&refs)) {
         Some(version) => version,
         None => return Err(Error::Answer),
@@ -104,7 +104,7 @@ fn from_tags(source: &Source, current: &str) -> Result<Option<Newest>> {
         return Ok(None);
     }
     let sums = format!("{}/releases/download/v{version}/{SUMS}", source.web);
-    let sums = get(&sums, MAX_LIST).map_err(|_| Error::Answer)?;
+    let sums = get(&sums, MAX_LIST, &|_| ()).map_err(|_| Error::Answer)?;
     let setup = Setup::of(&version, |name| {
         let sums = String::from_utf8_lossy(&sums).into_owned();
         let mut lines = sums.lines().filter_map(|line| line.split_once("  "));
@@ -124,7 +124,8 @@ fn newest_tag(refs: &str) -> Option<String> {
 }
 
 fn from_api(source: &Source, current: &str) -> Result<Option<Newest>> {
-    let answer = get(&format!("{}/releases?per_page=20", source.api), MAX_LIST);
+    let url = format!("{}/releases?per_page=20", source.api);
+    let answer = get(&url, MAX_LIST, &|_| ());
     let answer = answer.map_err(|why| match why {
         Trouble::Network(why) => Error::Network(why),
         _ => Error::Answer,
@@ -134,12 +135,12 @@ fn from_api(source: &Source, current: &str) -> Result<Option<Newest>> {
 }
 
 /// Gets a file, also when GitHub sends us to where it keeps its files.
-fn get(url: &str, most: u64) -> std::result::Result<Vec<u8>, Trouble> {
+fn get(url: &str, most: u64, tell: &dyn Fn(u64)) -> std::result::Result<Vec<u8>, Trouble> {
     let ask = |url: &str| {
         let request = Request::get(url).header("user-agent", "HomeVault");
         let request = request.body(());
         let request = request.map_err(|error| Trouble::Network(error.to_string()))?;
-        let answer = transport::download(request, most);
+        let answer = transport::download(request, most, tell);
         answer.map_err(|error| Trouble::Network(error.to_string()))
     };
     let mut answer = ask(url)?;
@@ -196,10 +197,15 @@ impl Setup {
     }
 
     /// Gets it. A connection that breaks or a damaged file has three tries.
-    pub fn fetch(&self, source: &Source) -> std::result::Result<Vec<u8>, Trouble> {
+    /// `tell` hears how much is here, in percent.
+    pub fn fetch(
+        &self,
+        source: &Source,
+        tell: &dyn Fn(u64),
+    ) -> std::result::Result<Vec<u8>, Trouble> {
         let mut pauses = PAUSES.iter();
         loop {
-            let why = match self.fetch_once(source) {
+            let why = match self.fetch_once(source, tell) {
                 Ok(file) => return Ok(file),
                 Err(why) => why,
             };
@@ -210,11 +216,16 @@ impl Setup {
         }
     }
 
-    fn fetch_once(&self, source: &Source) -> std::result::Result<Vec<u8>, Trouble> {
+    fn fetch_once(
+        &self,
+        source: &Source,
+        tell: &dyn Fn(u64),
+    ) -> std::result::Result<Vec<u8>, Trouble> {
         let (web, version, name) = (&source.web, &self.version, &self.name);
         let file = get(
             &format!("{web}/releases/download/v{version}/{name}"),
             MAX_SETUP,
+            tell,
         )?;
         if self.is(&file) {
             Ok(file)

@@ -167,20 +167,28 @@ chrome.tabs.onRemoved.addListener((tab) => {
 // --- what the parts of the extension ask --------------------------------------
 
 /** What the list in web pages draws, in the material that people chose. */
-const IN_LISTS = ["check", "clock", "close", "generate", "house", "key", "lock", "user"];
+const IN_LISTS = ["card", "check", "clock", "close", "generate", "house", "key", "lock", "user"];
 const MATERIALS = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
+const CLASSIC = "classic";
 
 async function look() {
   const { material, before } = await chrome.storage.local.get(["material", "before"]);
   const over = MATERIALS.indexOf(material) > 3 && material !== homeVaultSeason();
-  const at = Math.max(0, MATERIALS.indexOf(over ? before : material));
-  const drawings = IN_LISTS.map((name) => [name, globalThis.homeVaultGlyphs[name][at]]);
-  return { material: MATERIALS[at], drawings: Object.fromEntries(drawings) };
+  const worn = over ? before : material;
+  const at = Math.max(0, MATERIALS.indexOf(worn));
+  const drawings = IN_LISTS.map((name) => {
+    const all = globalThis.homeVaultGlyphs[name][at];
+    return [name, worn === CLASSIC ? all.slice(0, 1) : all];
+  });
+  return { material: worn === CLASSIC ? CLASSIC : MATERIALS[at], drawings: Object.fromEntries(drawings) };
 }
 
 const fromPages = {
   look,
-  paired: async (_, sender) => ({ paired: isOwnPart(sender) && !!(await kind()) }),
+  paired: async (_, sender) => {
+    const known = !!(await kind());
+    return { paired: known && isOwnPart(sender), cards: known };
+  },
   passkey,
   abort: async ({ token }, sender) => {
     for (const question of questions.values()) {
@@ -198,6 +206,15 @@ const fromPages = {
     const passkeys = conditional ? (await prepareList(conditional, sender.url)) : [];
     return { ...now, items, passkeys, site: hostOf(sender.url) };
   },
+  /** Many shops have the fields of a card in a part from another site, so the
+      list says where the card goes. */
+  cards: async (_, sender) => {
+    const now = await status();
+    if (now.state !== "open") return now;
+    const { items } = await ask({ call: "cards", url: sender.url });
+    return { ...now, cards: items, site: hostOf(sender.url) };
+  },
+  "fill-card": ({ id }, sender) => ask({ call: "fill_card", url: sender.url, id }),
   "use-passkey": async ({ options, id }, sender) => {
     if (!isOwnPart(sender)) return {};
     return { done: await sign(sender.url, options, id) };
@@ -292,6 +309,12 @@ const fromOwnWindows = {
     return {};
   },
 };
+
+chrome.commands.onCommand.addListener(async (name) => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // Pages of the browser itself have nobody who listens.
+  if (name === "fill" && tab) chrome.tabs.sendMessage(tab.id, { type: "quick" }).catch(() => {});
+});
 
 // Locks in time even when nobody asks for anything, and sees whether an agent
 // is waiting.

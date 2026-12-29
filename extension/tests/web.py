@@ -135,6 +135,30 @@ def main(folder, pictures):
             assert "HV_AGENT=" in joined.stdout, joined
             page.get_by_role("button", name="Account").click()
 
+            # The look without a material, which has a layout of its own.
+            page.get_by_role("button", name="Appearance").click()
+            page.get_by_role("radio", name="Classic").check(force=True)
+            picture(page, "classic-account")
+            page.get_by_role("button", name="Passwords").click()
+            page.get_by_role("button", name="GitHub").click()
+            expect(page.get_by_role("heading", name="GitHub")).to_be_visible()
+            page.get_by_role("button", name="Add", exact=True).click()
+            page.get_by_role("button", name="Let an agent use it").click()
+            page.get_by_role("combobox", name="Muse").select_option(index=1)
+            picture(page, "classic")
+            # What an agent may use is found from its page.
+            page.get_by_role("button", name="Agents", exact=True).click()
+            picture(page, "classic-agents")
+            page.get_by_role("button", name="Items it may use: 1").click()
+            expect(page.locator(".thing")).to_have_count(1)
+            picture(page, "classic-agent")
+            page.get_by_role("button", name="Show all").click()
+            expect(page.locator(".only")).to_have_count(0)
+            page.get_by_role("button", name="Account").click()
+            page.get_by_role("button", name="Appearance").click()
+            page.get_by_role("radio", name="Porcelain").check(force=True)
+            page.keyboard.press("Escape")
+
             # A phone, which is another device.
             phone = browser.new_context(**{**play.devices["Pixel 7"], "locale": "vi-VN"})
             small = phone.new_page()
@@ -155,6 +179,12 @@ def main(folder, pictures):
             small.locator(HERE_NOW).first.click()
             expect(small.get_by_role("heading", name="GitHub")).to_be_visible()
             picture(small, "phone-house")
+            assert small.evaluate("innerWidth") == small.viewport_size["width"]
+            small.evaluate("homeVaultLook.choose('classic')")
+            picture(small, "phone-classic-card")
+            small.get_by_role("button", name="Quay lại").click()
+            expect(small.locator(".thing")).to_be_visible()
+            picture(small, "phone-classic")
             assert small.evaluate("innerWidth") == small.viewport_size["width"]
 
             # Two-step login, and a passkey that opens the vault by itself.

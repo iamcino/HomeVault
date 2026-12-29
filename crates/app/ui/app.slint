@@ -4,7 +4,7 @@ import {
     Toast, LinkText, DropLayer,
 } from "@cino-ui";
 import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy, Way } from "state.slint";
-import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil } from "parts.slint";
+import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil, Renew } from "parts.slint";
 import { Settings } from "settings.slint";
 import { Glyphs } from "glyphs.slint";
 import { GlyphButton, Choose, Pick } from "touch.slint";
@@ -21,6 +21,7 @@ import { Import, Export } from "exchange.slint";
 import { Twice } from "twice.slint";
 import { Tray } from "tray.slint";
 import { Cabinet } from "cabinet.slint";
+import { Library, Sheet as ItemSheet } from "classic.slint";
 export { Tray }
 import { Palette } from "std-widgets.slint";
 
@@ -539,7 +540,10 @@ export component AppWindow inherits Window {
     // What the kit draws takes the colour of the material too.
     property <int> material: Material.kind;
     changed material => { self.tint(); }
-    function tint() { Theme.accent = [#1650b8, #0a58d8, #b23a22, #15161a][clamp(Material.kind, 0, 3)]; }
+    property <bool> classic: Theme.classic;
+    // What was open belongs to the other look.
+    changed classic => { self.tint(); State.inside = false; root.forget += 1; State.go("all", ""); }
+    function tint() { Theme.accent = Theme.classic ? #1a66e0 : [#1650b8, #0a58d8, #b23a22, #15161a][clamp(Material.kind, 0, 3)]; }
     // Whatever lay over the page took the keyboard with it.
     changed clear => { root.listen(); }
     changed page => { root.listen(); }
@@ -565,9 +569,16 @@ export component AppWindow inherits Window {
     property <bool> menu;
     property <bool> looks;
     property <length> side: 232px;
-    property <length> bar: 80px + Theme.line-grow;
+    property <length> bar: (Theme.classic ? 52px : 80px) + Theme.line-grow;
+    property <length> key: Theme.classic ? 32px : 40px;
+    property <length> key-glyph: Theme.classic ? 19px : 22px;
+    property <length> card: root.width >= 860px ? 372px : 0px;
+    property <bool> town: root.page == 0 && !Theme.classic;
+    // Picked in the library. What is looked for stays.
+    function pick(id: string) { State.select(id); State.inside = true; }
     // What is said while the server does not answer.
-    property <length> strip: !State.is-away ? 0px : root.width < 760px ? 76px + 2 * Theme.line-grow : 56px + Theme.line-grow;
+    property <bool> tells-newer: !State.is-away && !root.renews && State.newer.version != "";
+    property <length> strip: root.tells-newer ? 56px + Theme.line-grow : !State.is-away ? 0px : root.width < 760px ? 76px + 2 * Theme.line-grow : 56px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
         && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.letter-code == "" && State.pairing == "" && !State.has-phone-code;
@@ -596,6 +607,11 @@ export component AppWindow inherits Window {
     property <string> sought;
     property <length> sought-x;
     property <length> sought-width;
+    // The row above the town has room for the button of a new version.
+    property <bool> renews: root.width >= 700px;
+    // It waited for the installer. Nothing that is being typed may be lost.
+    property <bool> renewing: State.newer.going && State.newer.ready && root.clear && State.editing == "";
+    changed renewing => { if (root.renewing) { State.open-newer(); } }
     // Counts how often the search was given up.
     property <int> forget;
     function do(action: string) {
@@ -653,20 +669,23 @@ export component AppWindow inherits Window {
                 alignment: center;
                 padding-right: Theme.sp-1;
                 home := Rectangle {
-                    width: 40px;
-                    height: 40px;
+                    width: Theme.classic ? 28px : 40px;
+                    height: self.width;
                     accessible-role: button;
                     accessible-label: Lang.t("Mật khẩu", "Passwords");
                     accessible-action-default => { root.home(); }
-                    Mark { size: 40px; }
+                    Mark { size: parent.width; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.home(); } }
                 }
             }
-            if root.page == 0 && !root.wide: VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.menu; label: Lang.t("Phố và agent", "Streets and agents"); on: root.menu; clicked => { root.looks = false; root.menu = !root.menu; } } }
+            if Theme.classic && root.width >= 760px: Text { text: "Home Vault"; vertical-alignment: center; font-size: 15px * (Theme.fs-body / 13px); font-weight: 600; color: Theme.label; }
+            if Theme.classic && root.width >= 760px: Rectangle { horizontal-stretch: 1; }
+            if root.town && !root.wide: VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.menu; label: Lang.t("Phố và agent", "Streets and agents"); on: root.menu; clicked => { root.looks = false; root.menu = !root.menu; } } }
             VerticalLayout {
                 alignment: center;
                 finder := Finder {
                     narrow: root.width < 640px;
+                    max-width: Theme.classic && root.width >= 760px ? 320px : 100000px;
                     typed => { root.go(0); root.leave(); }
                     go => { root.enter(); }
                     enter => { if (State.has-detail && State.items.length > 0) { root.enter-house(State.detail.id); } }
@@ -683,12 +702,15 @@ export component AppWindow inherits Window {
                     changed wanted => { self.take-focus(); }
                 }
             }
-            VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.add; label: Lang.t("Thêm mục", "Add item"); ink: Material.words; clicked => { State.edit(true); } } }
+            if Theme.classic && root.width >= 760px: Rectangle { horizontal-stretch: 1; }
+            if State.newer.version != "" && root.renews: VerticalLayout { alignment: center; Renew { brief: root.width < 860px; } }
+            if Theme.classic: VerticalLayout { alignment: center; MaterialButton { text: Lang.t("Thêm", "Add"); primary: true; accessible-label: Lang.t("Thêm mục", "Add item"); clicked => { State.edit(true); } } }
+            if !Theme.classic: VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.add; label: Lang.t("Thêm mục", "Add item"); ink: Material.words; clicked => { State.edit(true); } } }
             VerticalLayout {
                 alignment: center;
                 GlyphButton {
-                    size: 40px;
-                    glyph: 22px;
+                    size: root.key;
+                    glyph: root.key-glyph;
                     icon: Glyphs.agent;
                     label: State.waiting.length > 0 ? "Agent (" + State.waiting.length + ")" : "Agent";
                     count: State.waiting.length;
@@ -696,13 +718,36 @@ export component AppWindow inherits Window {
                     clicked => { root.go(root.page == 1 && State.waiting.length == 0 ? 0 : 1); }
                 }
             }
-            VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.look; label: Lang.t("Giao diện", "Appearance"); on: root.looks; clicked => { root.menu = false; root.looks = !root.looks; } } }
-            VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.settings; label: Lang.t("Cài đặt", "Settings"); on: root.page == 2; clicked => { root.go(root.page == 2 ? 0 : 2); } } }
-            VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.lock; label: Lang.t("Khóa kho", "Lock the vault"); clicked => { State.lock(); } } }
+            VerticalLayout { alignment: center; GlyphButton { size: root.key; glyph: root.key-glyph; icon: Glyphs.look; label: Lang.t("Giao diện", "Appearance"); on: root.looks; clicked => { root.menu = false; root.looks = !root.looks; } } }
+            VerticalLayout { alignment: center; GlyphButton { size: root.key; glyph: root.key-glyph; icon: Glyphs.settings; label: Lang.t("Cài đặt", "Settings"); on: root.page == 2; clicked => { root.go(root.page == 2 ? 0 : 2); } } }
+            VerticalLayout { alignment: center; GlyphButton { size: root.key; glyph: root.key-glyph; icon: Glyphs.lock; label: Lang.t("Khóa kho", "Lock the vault"); clicked => { State.lock(); } } }
+        }
+        if root.open && Theme.classic: Rectangle { x: 0; y: root.bar - 1px; width: root.width; height: 1px; background: Theme.separator; }
+        if root.open && root.tells-newer: MaterialSheet {
+            x: Theme.sp-4;
+            y: root.bar + (Theme.classic ? 6px : -4px);
+            width: root.width - 2 * Theme.sp-4;
+            height: root.strip - 8px;
+            HorizontalLayout {
+                padding-left: Theme.sp-4;
+                padding-right: Theme.sp-2;
+                spacing: Theme.sp-3;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    text: Lang.t("Có bản " + State.newer.version, "Version " + State.newer.version + " is out");
+                    font-size: Theme.fs-body;
+                    color: Material.ink;
+                }
+                VerticalLayout { alignment: center; Renew { brief: true; } }
+            }
         }
         if root.open && State.is-away: told := MaterialSheet {
             x: Theme.sp-4;
-            y: root.bar - 4px;
+            y: root.bar + (Theme.classic ? 6px : -4px);
             width: root.width - 2 * Theme.sp-4;
             height: root.strip - 8px;
             HorizontalLayout {
@@ -729,7 +774,27 @@ export component AppWindow inherits Window {
             y: root.bar + root.strip;
             width: root.width;
             height: root.height - self.y;
-            if root.page == 0 && !State.cabinet: Street {
+            if root.page == 0 && Theme.classic: library := Library {
+                x: 0;
+                width: parent.width - (State.has-detail ? root.card : 0px);
+                height: parent.height;
+                visible: root.card > 0px || !(State.inside && State.has-detail);
+                sought: root.sought;
+                pick(id) => { root.pick(id); }
+                open(id) => { root.pick(id); if (State.detail.has-password) { root.copy("password"); } }
+                do(action) => { root.do(action); }
+                show-waiting => { root.go(1); }
+            }
+            if root.page == 0 && Theme.classic && State.has-detail && (root.card > 0px || State.inside): ItemSheet {
+                x: parent.width - self.width;
+                width: root.card > 0px ? root.card : parent.width;
+                height: parent.height;
+                alone: root.card <= 0px;
+                leave => { root.leave(); root.find += 1; }
+                ask-delete => { root.deleting = true; }
+                add-agent => { root.adding-agent = true; }
+            }
+            if root.town && !State.cabinet: Street {
                 x: 0;
                 width: parent.width;
                 inset: root.wide ? root.side : 0px;
@@ -738,7 +803,7 @@ export component AppWindow inherits Window {
                 enter(id) => { root.enter-house(id); }
                 show-waiting => { root.go(1); }
             }
-            if root.page == 0 && State.cabinet && !State.inside: Cabinet {
+            if root.town && State.cabinet && !State.inside: Cabinet {
                 // Under what the search says.
                 property <length> above: root.sought != "" ? 84px + Theme.line-grow : Theme.sp-3;
                 x: (root.wide ? root.side : 0px) + Theme.sp-4;
@@ -747,30 +812,30 @@ export component AppWindow inherits Window {
                 height: parent.height - self.y - Theme.sp-4 - (State.waiting.length > 0 ? 72px + Theme.line-grow : 0px);
                 enter(id) => { root.enter-house(id); }
             }
-            if root.page == 0 && State.cabinet && !State.inside && State.waiting.length > 0: Gate {
+            if root.town && State.cabinet && !State.inside && State.waiting.length > 0: Gate {
                 x: (root.wide ? root.side : 0px) + Theme.sp-4;
                 y: parent.height - self.height - Theme.sp-4;
                 width: min(self.preferred-width, parent.width - self.x - Theme.sp-4);
                 show-waiting => { root.go(1); }
             }
             if root.page == 0 && State.total == 0 && root.sought == "": Rectangle {
-                x: (root.wide ? root.side : 0px) + (parent.width - (root.wide ? root.side : 0px) - self.width) / 2;
+                x: (root.wide && root.town ? root.side : 0px) + (parent.width - (root.wide && root.town ? root.side : 0px) - self.width) / 2;
                 y: 24px;
                 width: min(420px, parent.width - 32px);
                 height: first.preferred-height;
-                MaterialSheet { width: 100%; height: 100%; seed: 3; }
+                if !Theme.classic: MaterialSheet { width: 100%; height: 100%; seed: 3; }
                 first := Empty {
                     width: 100%;
                     icon: Glyphs.key;
-                    title: Lang.t("Khu phố còn trống", "The town is still empty");
-                    body: Lang.t("Mỗi tài khoản là một ngôi nhà. Xây nhà đầu tiên, rồi chỉ cần gõ vài chữ là tới.", "Every login is a house. Build the first one, and a few letters take you there.");
+                    title: Theme.classic ? Lang.t("Kho còn trống", "The vault is still empty") : Lang.t("Khu phố còn trống", "The town is still empty");
+                    body: Theme.classic ? Lang.t("Thêm một tài khoản, hoặc mang cả kho từ trình duyệt hay app khác sang.", "Add a login, or bring everything from a browser or another app.") : Lang.t("Mỗi tài khoản là một ngôi nhà. Xây nhà đầu tiên, rồi chỉ cần gõ vài chữ là tới.", "Every login is a house. Build the first one, and a few letters take you there.");
                     action: Lang.t("Thêm mục đầu tiên", "Add the first item");
                     other: Lang.t("Nhập từ trình duyệt hoặc app khác", "Import from a browser or another app");
                     activated => { State.edit(true); }
                     other-activated => { State.error = ""; State.read-file(); }
                 }
             }
-            if root.page == 0 && State.inside && State.has-detail: Inside {
+            if root.town && State.inside && State.has-detail: Inside {
                 x: root.wide ? root.side : 0px;
                 width: parent.width - self.x;
                 height: parent.height;
@@ -778,8 +843,8 @@ export component AppWindow inherits Window {
                 ask-delete => { root.deleting = true; }
                 add-agent => { root.adding-agent = true; }
             }
-            if root.page == 0 && !root.wide && root.menu: TouchArea { clicked => { root.menu = false; } Rectangle { background: Theme.dark || Theme.scrim.alpha == 0 ? Theme.scrim : Material.ink.with-alpha(0.4); } }
-            if root.page == 0 && (root.wide || root.menu): Rectangle {
+            if root.town && !root.wide && root.menu: TouchArea { clicked => { root.menu = false; } Rectangle { background: Theme.dark || Theme.scrim.alpha == 0 ? Theme.scrim : Material.ink.with-alpha(0.4); } }
+            if root.town && (root.wide || root.menu): Rectangle {
                 x: 0;
                 y: 0;
                 width: root.side;
@@ -808,7 +873,7 @@ export component AppWindow inherits Window {
             if root.page == 2: Settings { pair => { State.error = ""; root.pairing = true; } }
         }
         // Over the town, right under the search.
-        if root.open && root.page == 0 && !State.inside && root.sought != "": Answers {
+        if root.open && root.town && !State.inside && root.sought != "": Answers {
             x: root.wide ? root.side + 8px : Theme.sp-4;
             y: root.bar - 10px;
             width: root.wide ? root.sought-x + root.sought-width - self.x : root.width - 2 * Theme.sp-4;
@@ -821,9 +886,10 @@ export component AppWindow inherits Window {
         if root.open && root.looks: Rectangle {
             x: root.width - self.width - Theme.sp-4;
             y: root.bar - 8px;
-            width: min(root.width - 2 * Theme.sp-4, (State.season > 0 ? 5 : 4) * 84px + 2 * Theme.sp-3);
+            width: min(root.width - 2 * Theme.sp-4, (State.season > 0 ? 6 : 5) * 84px + 2 * Theme.sp-3);
             height: look.preferred-height;
-            MaterialSheet { width: 100%; height: 100%; radius: Material.r-well; }
+            if Theme.crafted: Rectangle { border-radius: Theme.r-popup; background: Theme.popup-bg; border-width: 1px; border-color: Theme.separator; drop-shadow-blur: 24px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000040; }
+            if !Theme.crafted: MaterialSheet { width: 100%; height: 100%; radius: Material.r-well; }
             TouchArea { }
             look := Look { width: 100%; }
         }
@@ -904,7 +970,7 @@ export component AppWindow inherits Window {
     }
     if root.deleting: Dialog {
         heading: Lang.t("Xóa " + State.detail.name + "?", "Delete " + State.detail.name + "?");
-        body: Lang.t("Thùng rác giữ nhà này 30 ngày. Agent đang dùng nó mất quyền ngay.", "It stays in the trash for 30 days. Agents that use it lose it right away.");
+        body: Lang.t("Thùng rác giữ mục này 30 ngày. Agent đang dùng nó mất quyền ngay.", "It stays in the trash for 30 days. Agents that use it lose it right away.");
         buttons: [Lang.t("Hủy", "Cancel"), Lang.t("Xóa", "Delete")];
         answered(at) => {
             root.deleting = false;

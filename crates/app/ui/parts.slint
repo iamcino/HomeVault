@@ -2,7 +2,7 @@ import {
     Theme, Lang, FocusRing, InputModality, Motion,
     Material, MaterialSurface, MaterialPart, MaterialRule, MaterialGround, MaterialButton,
 } from "@cino-ui";
-import { Town } from "state.slint";
+import { State, Town } from "state.slint";
 import { Glyphs, GlyphData } from "glyphs.slint";
 import { Glyph, GlyphButton } from "touch.slint";
 
@@ -27,7 +27,7 @@ export component Mark {
     height: root.size;
     accessible-role: image;
     accessible-label: "Home Vault";
-    Image {
+    if !Theme.classic: Image {
         x: -0.18 * root.size;
         y: -0.18 * root.size;
         width: 1.36 * root.size;
@@ -36,6 +36,7 @@ export component Mark {
         opacity: root.on ? 1 : 0.6;
         animate opacity { duration: Motion.base; }
     }
+    if Theme.classic: Image { width: 100%; height: 100%; source: Town.classic; opacity: root.on ? 1 : 0.6; }
 }
 
 // Rows on one card of the material.
@@ -70,8 +71,9 @@ component Well {
     in property <bool> focused;
     // The shade of a well is meant for a low one.
     in property <bool> tall;
-    if root.tall: Rectangle { border-radius: Material.r-small; background: Material.ink.with-alpha(0.05); }
-    if !root.tall: MaterialSurface {
+    if root.tall && !Theme.crafted: Rectangle { border-radius: Material.r-small; background: Material.ink.with-alpha(0.05); }
+    if Theme.crafted: Rectangle { border-radius: Material.r-small; background: Theme.field-bg; }
+    if !root.tall && !Theme.crafted: MaterialSurface {
         width: 100%;
         height: 100%;
         part: MaterialPart.well;
@@ -284,5 +286,27 @@ export component Empty {
         if root.body != "": Text { text: root.body; horizontal-alignment: center; wrap: word-wrap; font-size: Theme.fs-body; color: Material.ink2; }
         if root.action != "": HorizontalLayout { alignment: center; MaterialButton { text: root.action; primary: true; clicked => { root.activated(); } } }
         if root.other != "": HorizontalLayout { alignment: center; MaterialButton { text: root.other; clicked => { root.other-activated(); } } }
+    }
+}
+
+// Puts the new version in place with one press, and says how far that is.
+export component Renew {
+    in property <bool> brief;
+    property <string> text: !State.newer.able ? Lang.t("Xem bản ", "See ") + State.newer.version
+        : State.newer.why.en != "" ? Lang.t("Thử cập nhật lại", "Try the update again")
+        : (root.brief ? Lang.t("Cập nhật", "Update") : Lang.t("Cập nhật ", "Update to ") + State.newer.version);
+    // The percent is shorter, and nothing beside it may move.
+    min-width: whole.preferred-width + (Theme.classic ? 24px : 36px);
+    min-height: key.min-height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    whole := Text { visible: false; text: root.text; font-size: Theme.fs-body; font-weight: 500; }
+    key := MaterialButton {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        pale: true;
+        progress: State.newer.going ? State.newer.part / 100 : -1;
+        clicked => { State.open-newer(); }
     }
 }

@@ -1303,5 +1303,116 @@
   },
   "letAgent": {
     "message": "Cho agent dùng"
+  },
+  "fillPage": {
+    "message": "Điền tài khoản của trang này"
+  },
+  "cardHint": {
+    "message": "Số cuối $1, điền vào $2"
+  },
+  "noCards": {
+    "message": "Kho chưa có thẻ ngân hàng nào"
+  },
+  "noCardsHint": {
+    "message": "Thêm thẻ trong Home Vault để điền ở đây"
+  },
+  "nothingToFill": {
+    "message": "Trang này không có chỗ để điền"
+  },
+  "easy": {
+    "message": "Dễ gõ"
+  },
+  "easyLabel": {
+    "message": "Dễ đọc và gõ tay"
+  },
+  "material_classic": {
+    "message": "Classic"
+  },
+  "groups": {
+    "message": "Nhóm"
+  },
+  "group": {
+    "message": "Nhóm"
+  },
+  "noGroup": {
+    "message": "Chưa xếp nhóm"
+  },
+  "whichGroup": {
+    "message": "Mục này ở nhóm nào"
+  },
+  "groupName": {
+    "message": "Tên nhóm"
+  },
+  "addGroup": {
+    "message": "Nhóm mới"
+  },
+  "editGroup": {
+    "message": "Sửa nhóm $WHAT$",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "removeGroup": {
+    "message": "Xóa nhóm"
+  },
+  "itemsStay": {
+    "message": "Các mục vẫn còn, chỉ là chưa có nhóm"
+  },
+  "emptyGroup": {
+    "message": "Chưa có mục nào. Mở một mục rồi chọn nhóm này."
+  },
+  "countItems": {
+    "message": "$WHAT$ mục",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "countLeaked": {
+    "message": "$WHAT$ mật khẩu đã lộ",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "countTwice": {
+    "message": "$WHAT$ mục trùng",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "showAll": {
+    "message": "Xem tất cả"
+  },
+  "twin": {
+    "message": "Trùng mật khẩu"
+  },
+  "weakPlain": {
+    "message": "Mật khẩu này yếu."
+  },
+  "samePassword": {
+    "message": "Trùng mật khẩu với $WHAT$.",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "guestItems": {
+    "message": "Những mục $WHAT$ được dùng",
+    "placeholders": {
+      "what": {
+        "content": "$1"
+      }
+    }
+  },
+  "oneItem": {
+    "message": "1 mục"
   }
 }

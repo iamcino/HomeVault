@@ -3,19 +3,19 @@
 
 ### Có gì mới
 
-- Máy chủ không trả lời thì app vẫn mở được kho để xem, sao chép và điền.
-- Hai thiết bị cùng sửa một mục thì cả hai thay đổi đều được giữ.
-- Khóa kho cùng lúc với Windows, tùy chọn trong phần Bảo mật.
-- Extension có nút "Đừng hỏi ở đây", và tạo mật khẩu theo độ dài, loại ký tự bạn đã chọn.
-- Giao diện gọn và rõ hơn: màn hình trong nhà, trang Agent, Cài đặt, khu phố ở cửa sổ hẹp.
+- Classic: giao diện gọn, mục xếp theo nhóm, có cả trong app, extension và trang web. Chọn trong nút giao diện.
+- Có bản mới thì bấm một nút là app tự tải và cài.
+- Extension điền được thẻ ngân hàng, và điền nhanh bằng Ctrl+Shift+L.
+- Tạo được mật khẩu dễ đọc, dễ gõ.
+- Sửa nút bấm đôi khi không ăn và chữ chồng nhau trong extension.
 
 ### What is new
 
-- The app opens your vault when the server does not answer, to look, copy and fill in.
-- When two devices change the same item, both changes stay.
-- The vault can lock together with Windows, an option under Security.
-- The extension has "Never here", and makes passwords with the length and characters you chose.
-- Clearer screens: inside a house, agents, settings, and the town in a narrow window.
+- Classic: a plain look with your items in groups, in the app, the extension and the web pages. Choose it behind the button for the look.
+- When a new version is out, one press downloads and installs it.
+- The extension fills in bank cards, and fills in at once with Ctrl+Shift+L.
+- Passwords that are easy to read and type.
+- Fixed presses that were sometimes lost and words that overlapped in the extension.
 
 ### Tải về / Download
 

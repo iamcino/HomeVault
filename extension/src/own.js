@@ -85,10 +85,11 @@ globalThis.homeVaultOwn = ({ manage, say, copy, button, copies, refresh }) => {
     make("div", { className: "field" }, make("div", {}, make("span", { textContent: label }), make("span", { className: "value", textContent: shown })), ...buttons);
 
   function street(item, streets) {
-    const which = make("select", { ariaLabel: text("whichStreet") }, make("option", { value: "", textContent: text("noStreet") }));
+    const grouped = globalThis.homeVaultLook.isClassic();
+    const which = make("select", { ariaLabel: text(grouped ? "whichGroup" : "whichStreet") }, make("option", { value: "", textContent: text(grouped ? "noGroup" : "noStreet") }));
     for (const { id, name } of streets) which.append(make("option", { value: id, textContent: name, selected: id === item.street }));
     which.addEventListener("change", () => change(item.id, { what: "street", street: which.value || null }));
-    return make("div", { className: "field" }, make("div", {}, make("span", { className: "value", textContent: text("street") })), which);
+    return make("div", { className: "field" }, make("div", {}, make("span", { className: "value", textContent: text(grouped ? "group" : "street") })), which);
   }
 
   function logo(item, fromSite) {

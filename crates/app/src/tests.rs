@@ -2407,6 +2407,8 @@ enum GitHub {
     Damaged,
     /// The connection ends in the middle of the installer.
     Breaks,
+    /// Sends the installer once it is something else.
+    Slow,
 }
 
 /// Plays GitHub, which knows a version 99.1.0. Keeps what it was asked.
@@ -2435,7 +2437,12 @@ fn releases(way: &Arc<Mutex<GitHub>>) -> (Option<Source>, Arc<Mutex<Vec<String>>
             let lines = lines.map_while(|line| line.ok());
             let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
             let path = head[0].split(' ').nth(1).unwrap();
-            let way = *way.lock().unwrap();
+            let installer = path.ends_with(name);
+            let now = || *way.lock().unwrap();
+            while installer && now() == GitHub::Slow {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let way = now();
             let answer = match path.rsplit('/').next().unwrap() {
                 "refs?service=git-upload-pack" if way != GitHub::OnlyApi => {
                     "003e12ab refs/tags/v0.1.0\n003f12ab refs/tags/v99.1.0\n0000"
@@ -2471,22 +2478,44 @@ fn a_new_version_puts_itself_in_place() {
     app.register();
     app.computer.updates.replace(Some(folder.clone()));
     app.computer.releases.replace(source);
-    wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+    wait(&mut app, |app| app.state().get_newer().ready);
     let heard = asked.lock().unwrap().join("\n");
     assert!(!heard.contains(env!("CARGO_PKG_VERSION")));
-    app.click("Settings");
     app.shot("newer-ready");
     // Someone changes it before the person says yes.
     let setup = folder.join("HomeVault-Setup-99.1.0-x64.exe");
     std::fs::write(&setup, "another thing").unwrap();
-    app.click("Update");
+    app.click("Update to 99.1.0");
     assert_eq!(*app.computer.updated.borrow(), None);
     let why = app.state().get_newer().why;
     assert!(why.en.starts_with("The installer is gone"), "{why:?}");
-    app.click("Try again");
-    wait(&mut app, |app| app.state().get_newer().ready);
-    app.click("Update");
+    // One press is enough, also when it has to come first.
+    app.click("Try the update again");
+    wait(&mut app, |app| app.computer.updated.borrow().is_some());
     assert_eq!(app.computer.updated.borrow().as_ref(), Some(&setup));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn an_update_waits_for_what_is_being_typed() {
+    let folder = std::env::temp_dir().join(format!("home-vault-typed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let way = Arc::new(Mutex::new(GitHub::Slow));
+    let (source, _) = releases(&way);
+    let mut app = App::new();
+    app.register();
+    app.computer.updates.replace(Some(folder.clone()));
+    app.computer.releases.replace(source);
+    wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+    app.click("Update to 99.1.0");
+    assert!(app.state().get_newer().going);
+    app.shot("newer-going");
+    app.click("Add item");
+    *way.lock().unwrap() = GitHub::Fine;
+    wait(&mut app, |app| app.state().get_newer().ready);
+    assert!(app.computer.updated.borrow().is_none());
+    app.click("Cancel");
+    wait(&mut app, |app| app.computer.updated.borrow().is_some());
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -2507,16 +2536,19 @@ fn an_update_that_fails_says_why_and_can_be_tried_again() {
     ] {
         *way.lock().unwrap() = next;
         if next == GitHub::Missing {
-            wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+            wait(&mut app, |app| !app.state().get_newer().why.en.is_empty());
             app.click("Settings");
             app.shot("newer-failed");
             app.click("Get it by hand");
             let page = app.computer.page.borrow().clone();
             assert_eq!(page, vault_client::newer::page("99.1.0"));
         } else {
-            app.click("Try again");
+            app.click("Try the update again");
         }
-        wait(&mut app, |app| !app.state().get_newer().busy);
+        wait(&mut app, |app| {
+            let newer = app.state().get_newer();
+            !newer.going && !newer.why.en.is_empty()
+        });
         let newer = app.state().get_newer();
         assert!(newer.why.en.starts_with(told) && !newer.ready, "{newer:?}");
         assert!(!folder.exists());
@@ -2526,10 +2558,8 @@ fn an_update_that_fails_says_why_and_can_be_tried_again() {
     assert_eq!(tries, 9);
 
     *way.lock().unwrap() = GitHub::Fine;
-    app.click("Try again");
-    wait(&mut app, |app| app.state().get_newer().ready);
-    app.click("Update");
-    assert!(app.computer.updated.borrow().is_some());
+    app.click("Try the update again");
+    wait(&mut app, |app| app.computer.updated.borrow().is_some());
     let log = std::fs::read_to_string(app.home.path("update.log")).unwrap();
     for told in ["http 404", "not the one", "network", "is here", "starts"] {
         assert!(log.contains(told), "{told}: {log}");
@@ -2547,7 +2577,7 @@ fn a_new_version_is_only_told() {
     app.shot("newer-town");
     app.click("Settings");
     app.shot("newer-settings");
-    app.click("See it");
+    app.click("See 99.1.0");
     let page = app.computer.page.borrow().clone();
     assert_eq!(page, vault_client::newer::page("99.1.0"));
     // It is known for the day, so nobody asks again.
@@ -3042,4 +3072,193 @@ fn a_bank_card_is_added_in_the_form() {
     assert_eq!(app.state().get_first().value, "CINO");
     assert!(app.state().get_safe().filled);
     app.shot("house-card");
+}
+
+/// Classic: the same vault without a town. The streets are groups of a library.
+#[test]
+fn classic_shows_the_vault_as_a_library() {
+    let mut app = App::new();
+    app.register();
+    app.click("Appearance");
+    app.click("Classic");
+    app.shot("classic-looks");
+    app.click("Appearance");
+    let classic = |app: &App| app.ui.global::<Theme>().get_classic();
+    assert!(classic(&app));
+    let kept = std::fs::read_to_string(app.home.path("material")).unwrap();
+    assert!(kept.starts_with("9 "), "{kept}");
+    app.shot("classic-empty");
+
+    let groups = [
+        (
+            "Work",
+            vec!["Company mail", "GitHub", "Board", "Figma", "Server"],
+        ),
+        ("Money", vec!["City bank", "PayPal", "Insurance"]),
+        ("Shops", vec!["Books", "Market shop", "Train tickets"]),
+        ("Home", vec!["Wi-Fi", "Camera", "Netflix", "Electricity"]),
+    ];
+    for (group, items) in &groups {
+        app.click("New group");
+        app.write("Name of the group", group);
+        app.click("Save group");
+        for name in items {
+            let password = match *name {
+                "Market shop" | "Books" => "Mua-sam-vui-ve-9".to_owned(),
+                "Camera" => "camera1".to_owned(),
+                _ => format!("Kd8-{name}-vQ2m-xT7z"),
+            };
+            let totp = if *name == "City bank" { TOTP } else { "" };
+            app.add(name, "ann@example.com", &password, totp);
+            let one = app.state().get_items().iter().find(|one| one.name == *name);
+            let at = app.state().get_groups().row_count() as i32 - 1;
+            let at = at.min(groups.iter().position(|one| one.0 == *group).unwrap() as i32);
+            app.state().invoke_move_to(one.unwrap().id, at);
+            app.settle();
+        }
+    }
+    let names = |app: &App| -> Vec<(String, usize)> {
+        let groups = app.state().get_groups();
+        let row = |one: GroupRow| (one.name.en.to_string(), one.items.row_count());
+        groups.iter().map(row).collect()
+    };
+    let expected = [("Work", 5), ("Money", 3), ("Shops", 3), ("Home", 4)];
+    let expected: Vec<_> = expected
+        .map(|(name, count)| (name.to_owned(), count))
+        .into();
+    assert_eq!(names(&app), expected);
+    app.keys([Key::Escape]);
+    app.shot("classic-library");
+
+    // The card beside it.
+    app.click("City bank");
+    assert_eq!(app.state().get_detail().name, "City bank");
+    app.click("Copy Password");
+    assert_eq!(*app.computer.copied.borrow(), "Kd8-City bank-vQ2m-xT7z");
+    app.click("Copy one-time code");
+    assert_eq!(app.computer.copied.borrow().len(), 6);
+    app.click("Add to this item");
+    app.shot("classic-add");
+    if app.all("2FA recovery codes").is_empty() || app.all("Add a hidden field").is_empty() {
+        // The narrow picture made the card anew, with its menu closed.
+        app.click("Add to this item");
+    }
+    app.click("2FA recovery codes");
+    app.write("Recovery codes", "4f7a-91cc 88de-02ab c03f-77e1 19bd-e5f0");
+    app.click("Save");
+    app.click("Show recovery codes");
+    app.click("88de-02ab. Copy and mark as used");
+    assert_eq!(app.state().get_codes_left(), 3);
+    app.shot("classic-card");
+    app.click("Add to this item");
+    app.click("Add a hidden field");
+    app.write("Name of the hidden field", "PIN");
+    app.write("What to hide", "2468");
+    app.click("Save");
+    app.click("Copy PIN");
+    assert_eq!(*app.computer.copied.borrow(), "2468");
+    app.click("Edit PIN");
+    app.shot("classic-edit");
+    app.click("Delete");
+    assert!(app.all("Copy PIN").is_empty());
+    app.click("Edit item");
+    app.write("User name", "ann");
+    app.click("Save");
+    assert_eq!(app.state().get_first().value, "ann");
+
+    // The arrow keys go through the groups as they stand there.
+    cino_ui::render::render(app.ui.window(), 1100, 700, 1.0, Duration::ZERO).unwrap();
+    let chosen = |app: &App| app.state().get_detail().name.to_string();
+    app.click("Board");
+    app.keys([Key::RightArrow]);
+    assert_eq!(chosen(&app), "Company mail");
+    app.keys([Key::DownArrow]);
+    assert_eq!(chosen(&app), "Insurance");
+    app.keys([Key::UpArrow, Key::LeftArrow, Key::LeftArrow]);
+    assert_eq!(chosen(&app), "Board");
+
+    // A reused password is told, and can be changed at once.
+    app.click("Books");
+    app.shot("classic-twin");
+    app.click("Make a new password");
+    let new = app.state().get_editing_text().to_string();
+    app.shot("classic-password");
+    app.click("Save");
+    app.click("Copy Password");
+    assert_eq!(*app.computer.copied.borrow(), new);
+
+    // An agent, and everything back from it.
+    app.click("Agent");
+    app.click("Add agent");
+    app.write("Agent name", "codex");
+    app.click("Add");
+    app.click("Done");
+    app.click("Passwords");
+    app.click("GitHub");
+    app.click("Add to this item");
+    app.click("Let an agent use it");
+    app.click("Auto");
+    app.click("Done");
+    app.shot("classic-shared");
+    app.click("Agent");
+    app.shot("classic-agents");
+    let guest = app.state().get_guests().row_data(0).unwrap().id;
+    app.click("Passwords");
+    app.state().invoke_go("agent".into(), guest);
+    app.settle();
+    assert_eq!(app.state().get_items().row_count(), 1);
+    app.shot("classic-agent");
+    app.click("Take all back");
+    app.click("Take all back");
+    app.click("Show all");
+    assert_eq!(app.state().get_items().row_count(), 15);
+
+    // Large words, and the colours of a contrast theme.
+    app.click("City bank");
+    app.ui.global::<Theme>().set_text_scale(1.5);
+    app.shot("classic-large");
+    app.ui.global::<Theme>().set_text_scale(1.0);
+    app.ui.global::<Theme>().set_high_contrast(true);
+    app.shot("classic-contrast");
+    app.ui.global::<Theme>().set_high_contrast(false);
+    app.keys([Key::Escape]);
+
+    // A group gets another name, and goes without its items.
+    app.click("Edit group Shops");
+    app.write("Name of the group", "Buying");
+    app.shot("classic-group");
+    if app.all("Save group").is_empty() {
+        app.click("Edit group Shops");
+        app.write("Name of the group", "Buying");
+    }
+    app.click("Save group");
+    app.click("Edit group Buying");
+    app.click("Remove group");
+    app.click("Remove group");
+    assert_eq!(names(&app).last().unwrap(), &("No group yet".to_owned(), 3));
+
+    // The search narrows the library itself.
+    app.with_ctrl("f");
+    app.keys("ba".chars().map(String::from));
+    app.shot("classic-search");
+    assert_eq!(names(&app), [("Money".to_owned(), 1)]);
+    app.keys([Key::Escape]);
+    app.keys("xyz".chars().map(String::from));
+    app.shot("classic-nothing");
+    app.keys([Key::Escape]);
+    app.click("Settings");
+    app.shot("classic-settings");
+    app.click("Passwords");
+    app.with_ctrl("l");
+    app.shot("classic-locked");
+    app.write("Master password", PASSWORD);
+    app.click("Unlock");
+
+    // Back in a material the town is there again.
+    app.click("Appearance");
+    app.click("Porcelain");
+    assert!(!classic(&app));
+    app.click("Appearance");
+    app.click("Money");
+    assert_eq!(app.ui.global::<Town>().get_street_on(), 1);
 }
