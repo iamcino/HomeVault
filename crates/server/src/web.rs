@@ -78,6 +78,7 @@ pub async fn file(
         Some("css") => "text/css; charset=utf-8",
         Some("wasm") => "application/wasm",
         Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
         Some("webp") => "image/webp",
         _ => "application/octet-stream",
     };

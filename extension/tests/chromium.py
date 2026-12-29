@@ -46,14 +46,17 @@ class Test:
         """The same page in every material, light and dark."""
         if not self.pictures:
             return
-        for material in ("porcelain", "glass", "paper", "ink", "wool"):
+        for material in ("classic", "porcelain", "glass", "paper", "ink", "wool"):
             page.evaluate("name => homeVaultLook.choose(name)", material)
-            for scheme in ("light", "dark"):
-                page.emulate_media(color_scheme=scheme)
-                page.wait_for_timeout(1000)
-                self.picture(page, f"look-{name}-{material}-{scheme}")
-        page.emulate_media(color_scheme="light")
+            self.looks_of(page, name, material)
         page.evaluate("homeVaultLook.choose('porcelain')")
+
+    def looks_of(self, page, name, material):
+        for scheme in ("light", "dark") if self.pictures else ():
+            page.emulate_media(color_scheme=scheme)
+            page.wait_for_timeout(1000)
+            self.picture(page, f"look-{name}-{material}-{scheme}")
+        page.emulate_media(color_scheme="light")
 
     def own(self, path):
         page = self.context.new_page()
@@ -782,6 +785,67 @@ class Test:
         made = pathlib.Path(download.value.path()).read_text("utf-8")
         assert "Site 7,https://s7.example,me,pw7," in made, made[:300]
 
+    def classic(self):
+        """The look without a material: groups instead of streets, and a card."""
+        page = self.own("vault.html")
+        expect(page.locator(HERE_NOW).first).to_be_attached()
+        page.evaluate("homeVaultLook.choose('classic')")
+        things = page.locator(".library .thing")
+        expect(things.first).to_be_visible()
+        assert page.locator(".town").count() == 0
+        count = things.count()
+        page.get_by_role("button", name="New group").click()
+        page.get_by_label("Name of the group").fill("Money")
+        page.get_by_role("button", name="Save", exact=True).click()
+        money = page.get_by_role("region", name="Money")
+        expect(money).to_contain_text("Nothing here yet")
+        for name in ("Techcombank", "PayPal", "Shopee"):
+            self.add(page, name, f"https://{name.lower()}.example", "one long password 7")
+            page.get_by_label("Which group this is in").select_option(label="Money")
+            expect(money.get_by_role("button", name=name)).to_be_visible()
+        expect(page.locator(".detail")).to_contain_text("Same password as")
+        self.picture(page, "classic-card")
+        self.looks_of(page, "classic", "classic")
+        # The arrow keys go from one to the next, and down to the next line.
+        money.get_by_role("button", name="PayPal").click()
+        page.keyboard.press("ArrowRight")
+        expect(page.get_by_role("heading", name="Shopee", exact=True)).to_be_visible()
+        expect(money.get_by_role("button", name="Shopee")).to_be_focused()
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("ArrowDown")
+        expect(money.locator("[aria-current]")).to_have_count(0)
+        # What is dropped on a group moves there.
+        rest = page.get_by_role("region", name="No group yet")
+        rest.locator(".thing").first.drag_to(money)
+        expect(money.locator(".thing")).to_have_count(4)
+        page.get_by_role("searchbox").fill("techcom")
+        expect(things).to_have_count(1)
+        expect(page.get_by_role("heading", name="Techcombank", exact=True)).to_be_visible()
+        page.get_by_role("searchbox").fill("")
+        expect(things).to_have_count(count + 3)
+        page.set_viewport_size({"width": 420, "height": 760})
+        self.picture(page, "classic-narrow-card")
+        page.get_by_role("button", name="Back").click()
+        expect(money).to_be_visible()
+        self.picture(page, "classic-narrow")
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.get_by_role("button", name="Edit group Money").click()
+        self.picture(page, "classic-group")
+        page.get_by_role("button", name="Remove group").click()
+        page.get_by_role("button", name="Press again").click()
+        expect(money).to_have_count(0)
+        for name in ("Techcombank", "PayPal", "Shopee"):
+            page.locator(".thing").filter(has_text=name).click()
+            expect(page.get_by_role("heading", name=name, exact=True)).to_be_visible()
+            page.locator(".detail").get_by_role("button", name="Delete", exact=True).click()
+            page.get_by_role("button", name="Press again").click()
+            expect(page.locator(".thing").filter(has_text=name)).to_have_count(0)
+        # Back to a material, the town stands there again.
+        page.evaluate("homeVaultLook.choose('porcelain')")
+        expect(page.locator(HERE_NOW)).to_have_count(count)
+        expect(page.locator(".town")).to_be_visible()
+        page.close()
+
     def materials(self):
         page = self.own("vault.html")
         page.get_by_role("button", name="Account", exact=True).click()
@@ -1088,6 +1152,7 @@ def main():
                 test.other_sites_get_nothing,
                 test.vault_page,
                 test.make_password_on_a_site,
+                test.classic,
                 test.agents_that_wait,
                 test.keyboard,
                 test.materials,

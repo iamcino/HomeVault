@@ -3,10 +3,11 @@
 use std::{cell::RefCell, collections::HashMap, thread};
 
 use slint::{Color, Image, Rgba8Pixel, SharedPixelBuffer};
+use vault_client::sort::Sort;
 use vault_town::{self as town, Decor, House, Kind, Picture};
 
 use crate::{
-    desk::{library::Sort, read_logo, Png},
+    desk::{read_logo, Png},
     show::Town,
 };
 
@@ -83,10 +84,6 @@ pub fn logo(png: Option<&Png>) -> Image {
 }
 
 /// Deep enough for white on them.
-const TONES: [u32; 8] = [
-    0x2f6fd6, 0xc43d3d, 0x5a63c8, 0xa04ac0, 0x1c7a4d, 0x9a5a14, 0x1d7480, 0xb83280,
-];
-
 /// The colour of an item: of its logo, or of what it is about.
 pub fn tone(id: &str, sort: Sort, logo: Option<&Png>) -> Color {
     let of_logo = logo.and_then(|png| {
@@ -97,25 +94,7 @@ pub fn tone(id: &str, sort: Sort, logo: Option<&Png>) -> Color {
             *tints.entry(png.clone()).or_insert_with(|| tint(png))
         })
     });
-    let colour = of_logo.unwrap_or(match sort {
-        // The id is random and says nothing about the item.
-        Sort::Letter => {
-            let sum = id
-                .bytes()
-                .fold(7_u32, |sum, one| sum.wrapping_mul(31) + u32::from(one));
-            TONES[(sum % 8) as usize]
-        }
-        Sort::Mail | Sort::Wifi => 0x2f6fd6,
-        Sort::Calendar | Sort::Media => 0xc43d3d,
-        Sort::Code | Sort::Camera => 0x3b3b46,
-        Sort::Server => 0x1d7480,
-        Sort::Bank | Sort::Shop => 0x1c7a4d,
-        Sort::Wallet => 0xb83280,
-        Sort::Card => 0x38496e,
-        Sort::Safety => 0x1f6fd0,
-        Sort::Note | Sort::Book | Sort::Power => 0x9a5a14,
-        Sort::Travel => 0xb34a24,
-    });
+    let colour = of_logo.unwrap_or(sort.tone(id));
     Color::from_argb_encoded(0xff00_0000 | colour)
 }
 
@@ -123,7 +102,13 @@ pub fn tone(id: &str, sort: Sort, logo: Option<&Png>) -> Color {
 fn tint(png: &Png) -> Option<u32> {
     let pixels = read_logo(png).and_then(|png| vault_logo::pixels(&png))?;
     let (mut sum, mut all) = ([0_u64; 3], 0_u64);
-    for one in pixels.rgba.chunks_exact(4).filter(|one| one[3] > 127) {
+    for one in pixels
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|one| one[3] > 127)
+    {
         let vivid = one[..3].iter().max()? - one[..3].iter().min()?;
         if vivid > 40 {
             let weight = u64::from(vivid);

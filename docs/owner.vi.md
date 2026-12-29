@@ -85,6 +85,10 @@ Phố là nhóm do bạn tự đặt, ví dụ Công việc, Nhà, Ngân hàng. 
 
 Khi có hơn 120 mục, khu phố trở nên chật, nên app chuyển sang tủ: mỗi mục một ngăn kéo, xếp theo tên. "Xem tủ" và "Xem khu phố" ở đầu menu bên trái đổi qua lại, có bao nhiêu mục cũng được. Ngăn kéo hé mở là mật khẩu yếu hoặc đã lộ. Có đèn lồng là agent được dùng mục đó.
 
+### Classic
+
+Classic là giao diện gọn, không có khu phố. Chọn nó trong nút có các vật liệu, trong app hoặc trên trình duyệt. Các mục là biểu tượng xếp theo nhóm, mục đang chọn mở thành thẻ ở bên cạnh. Nhóm chính là phố: đặt tên bằng "Nhóm mới" ở cuối, chọn nhóm trong thẻ của mục, đổi tên bằng nút bút chì. Phím mũi tên đi từ mục này sang mục khác. Dấu "!" nhỏ trên biểu tượng là mật khẩu yếu, đã lộ hoặc bị trùng. Chọn lại một vật liệu là khu phố trở về.
+
 ### Điền trên trình duyệt
 
 Cài extension theo [README](../README.md#dùng-extension), rồi chọn một trong hai:

@@ -14,6 +14,7 @@ pub mod parcel;
 mod person;
 pub mod second;
 pub mod site;
+pub mod sort;
 pub mod streets;
 pub mod tidy;
 mod transport;

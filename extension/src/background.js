@@ -169,13 +169,18 @@ chrome.tabs.onRemoved.addListener((tab) => {
 /** What the list in web pages draws, in the material that people chose. */
 const IN_LISTS = ["card", "check", "clock", "close", "generate", "house", "key", "lock", "user"];
 const MATERIALS = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"];
+const CLASSIC = "classic";
 
 async function look() {
   const { material, before } = await chrome.storage.local.get(["material", "before"]);
   const over = MATERIALS.indexOf(material) > 3 && material !== homeVaultSeason();
-  const at = Math.max(0, MATERIALS.indexOf(over ? before : material));
-  const drawings = IN_LISTS.map((name) => [name, globalThis.homeVaultGlyphs[name][at]]);
-  return { material: MATERIALS[at], drawings: Object.fromEntries(drawings) };
+  const worn = over ? before : material;
+  const at = Math.max(0, MATERIALS.indexOf(worn));
+  const drawings = IN_LISTS.map((name) => {
+    const all = globalThis.homeVaultGlyphs[name][at];
+    return [name, worn === CLASSIC ? all.slice(0, 1) : all];
+  });
+  return { material: worn === CLASSIC ? CLASSIC : MATERIALS[at], drawings: Object.fromEntries(drawings) };
 }
 
 const fromPages = {

@@ -107,10 +107,15 @@
       start();
     });
     const home = make("button", { type: "button", className: "home", label: text("passwords"), onclick: () => leave() }, logo());
-    const add = small("add", text("addItem"), async () => {
+    const begin = async () => {
       await go("items");
       await edit(null);
-    });
+    };
+    const add = isClassic() ? button("wide main add", "", begin) : small("add", text("addItem"), begin);
+    if (isClassic()) {
+      add.append(icon("add"), make("span", { textContent: text("add") }));
+      add.setAttribute("aria-label", text("addItem"));
+    }
     add.classList.add("colour");
     const typed = search === document.activeElement;
     const menu = small("menu", text("menu"), async () => {
@@ -120,7 +125,7 @@
     menu.classList.add("narrow");
     nav.replaceChildren(
       home,
-      menu,
+      isClassic() ? make("b", { className: "brand", textContent: "Home Vault" }) : menu,
       make("label", { className: "finder" }, icon("search"), search),
       add,
       tab("agents", "agent", text("agents")),
@@ -146,7 +151,7 @@
       event.preventDefault();
       const next = all[Math.min(all.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))];
       if (next) await show(next.id);
-      list.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+      stage.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter" && at >= 0) {
       detail.querySelector(".field.first .take")?.click();
     } else if (event.key === "Escape" && search.value) {
@@ -248,6 +253,21 @@
     if (street !== undefined) return streetOf(item) === street;
     if (agent) return agentsOf(item).some(({ id }) => id === agent);
     return leaked ? !!item.leaked : true;
+  }
+
+  // --- Classic ------------------------------------------------------------------------
+
+  const isClassic = () => globalThis.homeVaultLook.isClassic();
+  const library = globalThis.homeVaultLibrary({ now, manage, refresh, button, small, sure, agentsOf, streetOf, called, go, open: (id) => open(id), drag: DRAG, all: () => leave(), nextStyle: town.nextStyle });
+  async function laidOut() {
+    if (state !== "open") return;
+    frame();
+    // What somebody has begun to fill in stays.
+    if (now.page !== "items") return;
+    if (detail.querySelector("form")) return look();
+    drawn = null;
+    look();
+    await show(now.chosen);
   }
 
   function look() {
@@ -369,7 +389,9 @@
 
   function found() {
     const words = fold(now.query).split(/\s+/).filter(Boolean);
-    return now.items.filter((item) => {
+    // As they stand in the groups, for the arrow keys.
+    const all = isClassic() ? library.sorted(now.items) : now.items;
+    return all.filter((item) => {
       if (!words.length && !isHere(item)) return false;
       const all = fold([item.name, item.about, ...item.urls].join("\n"));
       return words.every((word) => all.includes(word));
@@ -382,6 +404,11 @@
       return;
     }
     const here = found();
+    if (isClassic()) {
+      if (library.element.parentNode !== stage) stage.replaceChildren(library.element);
+      library.draw(here, !!now.query);
+      return;
+    }
     if (!here.length) return stage.replaceChildren(empty("close", text("noMatch")));
     if (!isCabinet()) {
       if (town.element.parentNode !== stage) stage.replaceChildren(town.element);
@@ -468,8 +495,8 @@
     const names = same.map((one) => now.items.find((known) => known.id === one)?.name).filter(Boolean);
     const troubles = [
       item.leaked && text("leakedHint", item.leaked.toLocaleString(document.documentElement.lang)),
-      item.weak && text("weakHint"),
-      names.length && text("sameLock", names.join(", ")),
+      item.weak && text(isClassic() ? "weakPlain" : "weakHint"),
+      names.length && text(isClassic() ? "samePassword" : "sameLock", names.join(", ")),
     ].filter(Boolean);
     const sharing = make("div");
     const share = () => sharing.replaceChildren(make("h2", { textContent: text("canUse") }), sharesOf(id));
@@ -493,20 +520,28 @@
       adding.hidden = true;
       open();
     })));
+    const acts = [
+      button("wide", text("edit"), () => edit(id)),
+      sure("wide danger", text("delete"), async () => {
+        if (!(await manage({ call: "delete", id }))) return;
+        now.chosen = null;
+        say(text("inTrash"));
+        await items();
+      }),
+    ];
+    const one = now.items.find((one) => one.id === id);
+    const classic = isClassic();
+    const face = classic ? library.face(one) : picture ? make("img", { className: "sign", src: picture, alt: "" }) : letter(item.name);
+    if (classic) library.tint(detail, one);
+    const group = now.streets.find((street) => street.id === streetOf(one))?.name;
     detail.replaceChildren(
       make(
         "div",
         { className: "top" },
         small("back", text("back"), () => show(null)),
-        picture ? make("img", { className: "sign", src: picture, alt: "" }) : letter(item.name),
-        make("h1", { textContent: item.name }),
-        button("wide", text("edit"), () => edit(id)),
-        sure("wide danger", text("delete"), async () => {
-          if (!(await manage({ call: "delete", id }))) return;
-          now.chosen = null;
-          say(text("inTrash"));
-          await items();
-        }),
+        face,
+        classic ? make("div", {}, make("h1", { textContent: item.name }), make("p", { textContent: group ?? "" })) : make("h1", { textContent: item.name }),
+        ...(classic ? [] : acts),
       ),
       troubles.length ? make("div", { className: "troubles" }, ...troubles.map((why) => make("p", { className: "trouble", textContent: why }))) : "",
       make("div", { className: "group" }, ...fields),
@@ -515,10 +550,17 @@
       make("div", { className: "group" }, ...hidden.rows, item.logo_link ? own.logo(item, !!picture) : "", own.street(item, now.streets)),
       sharing,
       place,
-      make("div", {}, button("wide", text("add"), () => (adding.hidden = !adding.hidden))),
+      make("div", { className: classic ? "end" : "" }, ...(classic ? acts : []), button("wide", text("add"), () => (adding.hidden = !adding.hidden))),
       adding,
     );
     if (agentsOf(item).length) share();
+  }
+
+  /** Classic shows the drawing, the materials show the word. */
+  function faced(press, glyph, words) {
+    press.classList.add("faced");
+    press.title = words;
+    press.replaceChildren(icon(glyph), make("span", { textContent: words }));
   }
 
   /** A field of the item. The whole row copies. `value` gets what is behind
@@ -533,15 +575,17 @@
           if (real === undefined) return;
           open = !open;
           words.textContent = real;
-          eye.textContent = text(open ? "hide" : "reveal");
+          faced(eye, open ? "eye-off" : "eye", text(open ? "hide" : "reveal"));
         })
       : null;
+    if (eye) faced(eye, "eye", text("reveal"));
     const take = button("link", text("copy"), async () => {
       const real = await value();
       if (real === undefined) return;
       await copy(real);
       flash(row);
     });
+    faced(take, "copy", text("copy"));
     take.setAttribute("aria-label", `${text("copy")} ${label}`);
     take.classList.add("take");
     const row = make("div", { className: "field copies" }, make("div", {}, make("span", { textContent: label }), words, make("span", { className: "copied", ariaHidden: "true", textContent: text("wasCopied") })), eye, extra, take);
@@ -766,7 +810,10 @@
         "div",
         { className: "field" },
         icon("agent"),
-        make("div", {}, make("span", { className: "value", textContent: called(agent.name) }), make("span", { textContent: text("agentItems", `${agent.shares.length}`) })),
+        make("div", {}, make("span", { className: "value", textContent: called(agent.name) }), button("link", text("agentItems", `${agent.shares.length}`), () => {
+          now.place = { agent: agent.id };
+          go("items");
+        })),
         sure("wide", text("moveAgent"), async () => {
           const made = await manage({ call: "move_agent", id: agent.id });
           if (made) code(called(agent.name), made.code);
@@ -1168,6 +1215,7 @@
       // Nothing of the vault stays on the page.
       Object.assign(now, { page: "items", place: {}, chosen: null, items: [], streets: [], same: [], twice: [], agents: [], uses: {}, query: "" });
       town.clear();
+      library.clear();
       door.clear();
       menu.replaceChildren();
       search.value = "";
@@ -1202,12 +1250,14 @@
     else if (!document.hidden) door.look();
   }, 5000);
   addEventListener("home-vault-open", start);
+  addEventListener("home-vault-layout", laidOut);
   // Another one of these takes over, in another language.
   let stopped = false;
   addEventListener("home-vault-stop", () => {
     stopped = true;
     clearInterval(looking);
     removeEventListener("home-vault-open", start);
+    removeEventListener("home-vault-layout", laidOut);
     globalThis.homeVaultPlace = state === "open" ? { page: now.page, sheet: now.sheet } : {};
     door.clear();
     view.replaceChildren();

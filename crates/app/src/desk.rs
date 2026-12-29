@@ -39,8 +39,11 @@ use vault_agents::{
 };
 use vault_api::{Change, Device, GivenShare, MailSettings, Proof, SecondSettings, Use};
 use vault_client::{
-    about, second::LoginStep, site::Call, streets, Agent, Contents, Draft, Entry, Field, Lasts,
-    Request, Session, Vault,
+    about,
+    second::LoginStep,
+    site::Call,
+    sort::{self, fold},
+    streets, Agent, Contents, Draft, Entry, Field, Lasts, Request, Session, Vault,
 };
 use vault_core::{
     code::Code as VaultCode,
@@ -546,7 +549,7 @@ pub struct Row {
     pub twin: bool,
     /// The place of its group.
     pub group: usize,
-    pub sort: library::Sort,
+    pub sort: sort::Sort,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1962,26 +1965,6 @@ impl Desk {
     }
 }
 
-/// Without capitals and accents, so that "ngan hang" finds "Ngân hàng".
-fn fold(text: &str) -> String {
-    const PLAIN: [(char, &str); 7] = [
-        ('a', "àáảãạăằắẳẵặâầấẩẫậ"),
-        ('d', "đ"),
-        ('e', "èéẻẽẹêềếểễệ"),
-        ('i', "ìíỉĩị"),
-        ('o', "òóỏõọôồốổỗộơờớởỡợ"),
-        ('u', "ùúủũụưừứửữự"),
-        ('y', "ỳýỷỹỵ"),
-    ];
-    // Some systems write an accent as a letter of its own.
-    let letters = text.chars().flat_map(char::to_lowercase);
-    let letters = letters.filter(|letter| !('\u{300}'..='\u{36f}').contains(letter));
-    let plain = |letter| PLAIN.iter().find(|(_, all)| all.contains(letter));
-    letters
-        .map(|letter| plain(letter).map_or(letter, |(plain, _)| *plain))
-        .collect()
-}
-
 /// The name of an agent, as people write it. The server keeps account names in
 /// small letters, with a dash where there is a space.
 fn called(name: &str) -> String {
@@ -2179,7 +2162,7 @@ impl Open {
             leaked: self.leaks.times(entry).is_some(),
             twin: !self.twins(entry).is_empty(),
             group: self.group_of(entry),
-            sort: library::sort(&entry.item),
+            sort: sort::sort(&entry.item),
         }
     }
 

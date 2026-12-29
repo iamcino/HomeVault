@@ -120,9 +120,9 @@ export const state = () =>
     return answer.state;
   });
 
-/** Wears what the app wears. */
+/** Wears what the app wears. Its number for Classic is far from the materials. */
 async function follow(number) {
-  const material = ["porcelain", "glass", "paper", "ink", "wool", "lacquer"][number];
+  const material = number === 9 ? "classic" : ["porcelain", "glass", "paper", "ink", "wool", "lacquer"][number];
   const known = await chrome.storage.local.get("material");
   if (material && known.material !== material) await chrome.storage.local.set({ material });
 }

@@ -85,6 +85,10 @@ A street is a group that you name, such as Work, Home or Banks. Choose the stree
 
 With more than 120 items the town gets crowded, so the app shows a cabinet: one drawer for each item, in the order of their names. "Show the cabinet" and "Show the town" at the top of the menu on the left switch between the two, with any number of items. A drawer that is a little open has a weak or a stolen password. A lantern means that an agent may use the item.
 
+### Classic
+
+Classic is a plain look without the town. Choose it behind the button with the materials, in the app or in the browser. The items stand as icons in groups, and the item that you picked opens as a card beside them. A group is the same as a street: name one with "New group" at the bottom, choose it in the card of an item, or change its name with the pencil. The arrow keys go from item to item. A small "!" on an icon means a weak, stolen or reused password. Choose any material to have the town back.
+
 ### Fill in on websites
 
 Install the extension as the [README](../README.md#dùng-extension) says, then choose:

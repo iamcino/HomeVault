@@ -21,7 +21,7 @@ use crate::{
     asks::{phones_work, Reply},
     exchange,
     leaks::Known,
-    plain, streets,
+    plain, sort, streets,
     tidy::{self, Now, Undo},
     twice, Agent, Draft, Entry, Error, Field, Request, Result, Vault,
 };
@@ -693,8 +693,11 @@ fn share(
 fn row(entry: &Entry, leaks: &Known) -> Value {
     let password = Field::Password.of(&entry.item);
     let own = &entry.item.own;
+    let sort = sort::sort(&entry.item);
     json!({
         "id": entry.id,
+        "sort": sort,
+        "tone": sort.tone(&entry.id.to_string()),
         "name": plain(&entry.item.name),
         "about": plain(about(&entry.item)),
         "urls": entry.item.urls,

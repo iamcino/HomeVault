@@ -157,6 +157,8 @@ button.danger:active { color: var(--on-fill); }
 .switch[aria-checked="true"] { background: var(--fill); border-color: var(--fill); }
 .switch[aria-checked="true"] i { background: var(--on-fill); transform: translateX(20px); }
 .more .way { width: 100%; }
+/* Classic has a layout of its own, see classic.css. */
+.faced svg { display: none; }
 
 .logo { display: grid; place-items: center; width: 36px; height: 36px; flex: none; color: var(--on-fill); }
 .logo svg { width: 23px; height: 23px; }
