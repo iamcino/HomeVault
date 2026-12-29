@@ -1,10 +1,15 @@
 //! Whether there is a newer Home Vault. Where the installer put this app, its
-//! next one is fetched too, and starts when the person says so. What goes wrong
+//! next one is fetched too, and starts when the person says so. Who says so
+//! before it is here does not have to say it again. What goes wrong
 //! is tried again by itself, told to the person, and kept in `update.log`,
 //! which stays on this computer.
 
 use std::{
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, TryRecvError},
+        Arc,
+    },
     thread,
 };
 
@@ -29,11 +34,19 @@ pub(super) struct Newer {
     /// When the next question may go out, after some that failed.
     asks: Waits,
     fetching: Option<Receiver<std::result::Result<(), Why>>>,
+    /// How much of it is here, in percent.
+    part: Arc<AtomicU64>,
+    /// The part that people see.
+    told: u64,
+    /// The person said yes, and it starts as soon as it can.
+    wanted: bool,
     fetches: Waits,
     /// The installer lies here, whole.
     ready: bool,
     /// Why it does not, or could not start.
     why: Option<Why>,
+    /// The person waited for it, and has to hear of it wherever they are.
+    pub(super) bad_news: Option<Text>,
 }
 
 #[derive(Default)]
@@ -123,12 +136,16 @@ pub struct NewerView {
     pub on: bool,
     /// Empty when this one is the newest.
     pub version: String,
-    /// The app can put it in place by itself.
+    /// The app can put it in place by itself. Elsewhere it has a page.
+    pub able: bool,
+    /// The installer is here.
     pub ready: bool,
-    /// Why it cannot. Empty when nothing went wrong.
+    /// The person said yes.
+    pub going: bool,
+    /// How much of the installer is here, in percent.
+    pub part: u64,
+    /// Why it did not come. Empty when nothing went wrong.
     pub why: Text,
-    /// It is being fetched again.
-    pub busy: bool,
 }
 
 impl Newer {
@@ -161,17 +178,24 @@ impl Desk {
     pub(super) fn open_newer(&mut self) -> Result<bool> {
         let newest = self.newer.newest().ok_or("this is the newest version")?;
         let newest = newest.clone();
-        let (true, Some(setup), Some(folder)) =
-            (self.newer.ready, &newest.setup, self.computer.updates())
-        else {
-            self.computer.open_page(&newer::page(&newest.version))?;
+        let (Some(setup), Some(folder)) = (&newest.setup, self.computer.updates()) else {
+            self.newer_page()?;
             return Ok(false);
         };
+        if !self.newer.ready {
+            // It starts once it is here.
+            (self.newer.wanted, self.newer.why) = (true, None);
+            self.newer.fetches = Waits::default();
+            self.tick_newer();
+            return Ok(false);
+        }
+        self.newer.wanted = true;
         let path = folder.join(&setup.name);
         // It lay on the disk for a while.
         let why = if std::fs::read(&path).is_ok_and(|file| setup.is(&file)) {
             match self.computer.update(&path) {
                 Ok(()) => {
+                    self.newer.wanted = false;
                     self.log_newer("the installer starts");
                     return Ok(true);
                 }
@@ -184,15 +208,19 @@ impl Desk {
         Ok(false)
     }
 
-    /// The person does not want to wait for the next try.
-    pub(super) fn fetch_newer(&mut self) {
-        self.newer.fetches = Waits::default();
-        self.tick_newer();
+    /// Where people get it by hand.
+    pub(super) fn newer_page(&mut self) -> Result<()> {
+        let newest = self.newer.newest().ok_or("this is the newest version")?;
+        let page = newer::page(&newest.version);
+        self.computer.open_page(&page)
     }
 
     fn fail_newer(&mut self, why: Why) {
         self.log_newer(&why.to_string());
-        self.newer.ready = false;
+        if self.newer.wanted {
+            self.newer.bad_news = Some(why.told());
+        }
+        (self.newer.ready, self.newer.wanted) = (false, false);
         self.newer.why = Some(why);
         self.newer.fetches.fail();
     }
@@ -214,18 +242,15 @@ impl Desk {
 
     pub(super) fn newer_view(&self) -> NewerView {
         let newest = self.newer.newest();
-        // Where the app can put it in place, it is told once that is so.
-        let comes = newest.is_some_and(|one| one.setup.is_some())
-            && !self.newer.ready
-            && self.newer.why.is_none()
-            && self.computer.updates().is_some();
-        let version = newest.filter(|_| !comes).map(|one| one.version.clone());
         NewerView {
             on: self.settings.check_newer,
-            version: version.unwrap_or_default(),
+            version: newest.map(|one| one.version.clone()).unwrap_or_default(),
+            able: newest.is_some_and(|one| one.setup.is_some())
+                && self.computer.updates().is_some(),
             ready: self.newer.ready,
+            going: self.newer.wanted,
+            part: self.newer.told,
             why: self.newer.why.as_ref().map(Why::told).unwrap_or_default(),
-            busy: self.newer.why.is_some() && self.newer.fetching.is_some(),
         }
     }
 
@@ -241,7 +266,11 @@ impl Desk {
         if let Some(job) = &self.newer.fetching {
             let done = match job.try_recv() {
                 Ok(done) => done,
-                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Empty) => {
+                    let part = self.newer.part.load(Ordering::Relaxed);
+                    let more = std::mem::replace(&mut self.newer.told, part) != part;
+                    return more && self.newer.wanted;
+                }
                 Err(TryRecvError::Disconnected) => Err(Why::Disk("it stopped".into())),
             };
             self.newer.fetching = None;
@@ -261,11 +290,14 @@ impl Desk {
         {
             if let Some(setup) = newest.setup.clone() {
                 let (sender, answer) = mpsc::channel();
+                (newer.part, newer.told) = Default::default();
+                let part = newer.part.clone();
+                let tell = move |now| part.store(now, Ordering::Relaxed);
                 thread::spawn(move || {
-                    let _ = sender.send(keep(&setup, &source, &folder));
+                    let _ = sender.send(keep(&setup, &source, &folder, &tell));
                 });
                 newer.fetching = Some(answer);
-                return newer.why.is_some();
+                return false;
             }
         }
         if let Some(job) = &newer.job {
@@ -286,7 +318,7 @@ impl Desk {
             newer.asks = Waits::default();
             let changed = newest != newer.known.newest;
             if changed {
-                (newer.ready, newer.why) = (false, None);
+                (newer.ready, newer.wanted, newer.why) = (false, false, None);
                 newer.fetches = Waits::default();
             }
             newer.known = Known {
@@ -315,12 +347,17 @@ impl Desk {
 }
 
 /// Leaves the installer in the folder, and nothing else.
-fn keep(setup: &newer::Setup, source: &Source, folder: &Path) -> std::result::Result<(), Why> {
+fn keep(
+    setup: &newer::Setup,
+    source: &Source,
+    folder: &Path,
+    tell: &dyn Fn(u64),
+) -> std::result::Result<(), Why> {
     let path = folder.join(&setup.name);
     if std::fs::read(&path).is_ok_and(|file| setup.is(&file)) {
         return Ok(());
     }
-    let file = setup.fetch(source).map_err(Why::Fetch)?;
+    let file = setup.fetch(source, tell).map_err(Why::Fetch)?;
     let _ = std::fs::remove_dir_all(folder);
     let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(path, file));
     written.map_err(|error| Why::Disk(error.to_string()))

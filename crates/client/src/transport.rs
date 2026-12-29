@@ -20,6 +20,7 @@ mod native {
     use crate::{Error, Result};
 
     const MAX_ANSWER: u64 = 256 * 1024 * 1024;
+    const PIECE: u64 = 256 * 1024;
 
     pub fn run(request: Request<Vec<u8>>) -> Result<(u16, Vec<u8>)> {
         let network = |error: ureq::Error| Error::Network(error.to_string());
@@ -30,8 +31,13 @@ mod native {
     }
 
     /// A large file of a known size, with time for a slow connection. The other
-    /// text is where the answer sends us instead, if it does.
-    pub fn download(request: Request<()>, size: u64) -> Result<(u16, String, Vec<u8>)> {
+    /// text is where the answer sends us instead, if it does. `tell` hears how
+    /// much of it is here, in percent.
+    pub fn download(
+        request: Request<()>,
+        size: u64,
+        tell: &dyn Fn(u64),
+    ) -> Result<(u16, String, Vec<u8>)> {
         let network = |error: ureq::Error| Error::Network(error.to_string());
         let request = request.with_agent(connections()).configure();
         let slow = request.timeout_global(Some(Duration::from_secs(30 * 60)));
@@ -44,9 +50,15 @@ mod native {
         );
         let mut bytes = Vec::new();
         if status == 200 {
-            let body = answer.body_mut().as_reader();
-            let read = body.take(size + 1).read_to_end(&mut bytes);
-            read.map_err(|error| Error::Network(error.to_string()))?;
+            let whole = answer.body().content_length().unwrap_or(size).max(1);
+            let mut body = answer.body_mut().as_reader().take(size + 1);
+            loop {
+                let read = body.by_ref().take(PIECE).read_to_end(&mut bytes);
+                if read.map_err(|error| Error::Network(error.to_string()))? == 0 {
+                    break;
+                }
+                tell((bytes.len() as u64 * 100 / whole).min(100));
+            }
         }
         Ok((status, place, bytes))
     }

@@ -188,7 +188,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
     on!(on_check_leaks, |on| Cmd::CheckLeaks(on));
     on!(on_check_newer, |on| Cmd::CheckNewer(on));
     on!(on_open_newer, || Cmd::OpenNewer);
-    on!(on_fetch_newer, || Cmd::FetchNewer);
+    on!(on_newer_page, || Cmd::NewerPage);
     on!(on_pin_settings, || Cmd::PinSettings);
     on!(on_offer_passkeys, |on| Cmd::OfferPasskeys(on));
     on!(on_passkey_settings, || Cmd::PasskeySettings);
@@ -257,6 +257,7 @@ pub fn connect(ui: &AppWindow, send: impl Fn(Cmd) + Clone + 'static) {
         upper: new.upper,
         digits: new.digits,
         symbols: new.symbols,
+        easy: new.easy,
         ..Options::default()
     })));
     on!(on_untrash, |id| Cmd::Untrash(id.into()));
@@ -620,9 +621,11 @@ fn show(state: &State, town: &Town, view: View) {
     state.set_newer(NewerRow {
         on: view.newer.on,
         version: view.newer.version.into(),
+        able: view.newer.able,
         ready: view.newer.ready,
+        going: view.newer.going,
+        part: view.newer.part as i32,
         why: words(view.newer.why),
-        busy: view.newer.busy,
         current: env!("CARGO_PKG_VERSION").into(),
     });
     state.set_leaks(LeaksRow {
@@ -667,6 +670,7 @@ fn show(state: &State, town: &Town, view: View) {
         upper: view.making.upper,
         digits: view.making.digits,
         symbols: view.making.symbols,
+        easy: view.making.easy,
     });
     let twice = view.twice;
     state.set_twice(TwiceRow {

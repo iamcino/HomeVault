@@ -415,6 +415,20 @@
   const LABELS = { code: "security" };
   const labelOf = (key) => text(LABELS[key] ?? key);
 
+  /** Resolves once nobody presses anything there. What is drawn again under a
+      press would take it away. */
+  let pressed = null;
+  detail.addEventListener("pointerdown", () => {
+    let end;
+    pressed = new Promise((resolve) => (end = resolve));
+    // The click comes right after this.
+    const up = () => setTimeout(() => {
+      pressed = null;
+      end();
+    });
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, up, { once: true, capture: true });
+  });
+
   /** The item that is on the page, or on its way there. */
   let drawn = null;
 
@@ -429,6 +443,7 @@
     if (!known) return detail.replaceChildren();
     const mine = forms;
     const item = await manage({ call: "item", id });
+    await pressed;
     if (!item) drawn = null;
     if (!item || now.chosen !== id || mine !== forms) return;
     // What is copied or looked at was used, which the town shows.
@@ -630,13 +645,20 @@
       return [key, made];
     };
     const [less, more, size] = [longer(-1), longer(1), make("b")];
-    const parts = [part("upper", "ABC", "capitals"), part("digits", "123", "digits"), part("symbols", "#$&", "symbols")];
-    const recipe = make("div", { className: "recipe", hidden: true }, less, size, more, ...parts.map(([, made]) => made));
+    const easy = button("link part", text("easy"), () => {
+      how.easy = !how.easy;
+      // Syllables hold less in the same length, so it grows with them.
+      if (how.easy) how.length = Math.max(how.length, 24);
+      generate();
+    });
+    easy.setAttribute("aria-label", text("easyLabel"));
+    const parts = [["easy", easy], part("upper", "ABC", "capitals"), part("digits", "123", "digits"), part("symbols", "#$&", "symbols")];
+    const recipe = make("div", { className: "recipe", hidden: true }, less, size, more, ...parts.slice(1).map(([, made]) => made), easy);
     function tellRecipe() {
       size.textContent = how.length;
       less.disabled = !lengthAt(-1);
       more.disabled = !lengthAt(1);
-      for (const [key, made] of parts) made.setAttribute("aria-pressed", how[key]);
+      for (const [key, made] of parts) made.setAttribute("aria-pressed", !!how[key]);
     }
     async function generate() {
       const made = await manage({ call: "generate", options: how });

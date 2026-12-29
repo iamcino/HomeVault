@@ -215,10 +215,11 @@ pub enum Cmd {
     FetchLogos(bool),
     /// Whether to look for a newer version of this app.
     CheckNewer(bool),
-    /// Puts the newer version in place, or shows its page.
+    /// Puts the newer version in place, after fetching it if need be. Where the
+    /// app cannot do that, shows its page.
     OpenNewer,
-    /// Tries again to fetch it.
-    FetchNewer,
+    /// Shows that page.
+    NewerPage,
     /// Where people make the PIN that Windows Hello needs.
     PinSettings,
     /// Whether Windows offers this app as a place for passkeys.
@@ -1223,7 +1224,7 @@ impl Desk {
             }
             Cmd::FetchLogos(on) => self.fetch_logos(on)?,
             Cmd::CheckNewer(on) => self.check_newer(on)?,
-            Cmd::FetchNewer => self.fetch_newer(),
+            Cmd::NewerPage => self.newer_page()?,
             Cmd::OpenNewer => {
                 if self.open_newer()? {
                     return Ok(vec![Update::Leave]);
@@ -1822,6 +1823,9 @@ impl Desk {
             | self.tick_newer()
             | self.tick_gate()
             | self.tick_server();
+        if let Some(why) = self.newer.bad_news.take() {
+            return vec![self.view(), Update::Said(why)];
+        }
         let Some(open) = &mut self.open else {
             return match news {
                 true => vec![self.view()],

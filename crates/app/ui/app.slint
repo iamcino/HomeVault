@@ -4,7 +4,7 @@ import {
     Toast, LinkText, DropLayer,
 } from "@cino-ui";
 import { State, Town, Stage, Draft, Offered, AgentRow, StepChange, Coming, Tidy, Way } from "state.slint";
-import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil } from "parts.slint";
+import { OnlySeen, SecretField, LongField, Labelled, Card, Rule, Mark, Field, Sheet, Empty, Veil, Renew } from "parts.slint";
 import { Settings } from "settings.slint";
 import { Glyphs } from "glyphs.slint";
 import { GlyphButton, Choose, Pick } from "touch.slint";
@@ -567,7 +567,8 @@ export component AppWindow inherits Window {
     property <length> side: 232px;
     property <length> bar: 80px + Theme.line-grow;
     // What is said while the server does not answer.
-    property <length> strip: !State.is-away ? 0px : root.width < 760px ? 76px + 2 * Theme.line-grow : 56px + Theme.line-grow;
+    property <bool> tells-newer: !State.is-away && !root.renews && State.newer.version != "";
+    property <length> strip: root.tells-newer ? 56px + Theme.line-grow : !State.is-away ? 0px : root.width < 760px ? 76px + 2 * Theme.line-grow : 56px + Theme.line-grow;
     // Nothing lies over the page.
     property <bool> clear: !State.form-open && !root.deleting && !root.adding-agent && root.leaving.id == "" && !root.pairing && !State.mail-open
         && State.changing == StepChange.none && !State.exporting && State.coming.step == Coming.nothing && !State.twice.open && !State.has-passkey && State.recovery == "" && State.backup-codes == "" && State.ticket == "" && State.letter-code == "" && State.pairing == "" && !State.has-phone-code;
@@ -596,6 +597,11 @@ export component AppWindow inherits Window {
     property <string> sought;
     property <length> sought-x;
     property <length> sought-width;
+    // The row above the town has room for the button of a new version.
+    property <bool> renews: root.width >= 700px;
+    // It waited for the installer. Nothing that is being typed may be lost.
+    property <bool> renewing: State.newer.going && State.newer.ready && root.clear && State.editing == "";
+    changed renewing => { if (root.renewing) { State.open-newer(); } }
     // Counts how often the search was given up.
     property <int> forget;
     function do(action: string) {
@@ -683,6 +689,7 @@ export component AppWindow inherits Window {
                     changed wanted => { self.take-focus(); }
                 }
             }
+            if State.newer.version != "" && root.renews: VerticalLayout { alignment: center; Renew { brief: root.width < 860px; } }
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.add; label: Lang.t("Thêm mục", "Add item"); ink: Material.words; clicked => { State.edit(true); } } }
             VerticalLayout {
                 alignment: center;
@@ -699,6 +706,28 @@ export component AppWindow inherits Window {
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.look; label: Lang.t("Giao diện", "Appearance"); on: root.looks; clicked => { root.menu = false; root.looks = !root.looks; } } }
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.settings; label: Lang.t("Cài đặt", "Settings"); on: root.page == 2; clicked => { root.go(root.page == 2 ? 0 : 2); } } }
             VerticalLayout { alignment: center; GlyphButton { size: 40px; glyph: 22px; icon: Glyphs.lock; label: Lang.t("Khóa kho", "Lock the vault"); clicked => { State.lock(); } } }
+        }
+        if root.open && root.tells-newer: MaterialSheet {
+            x: Theme.sp-4;
+            y: root.bar - 4px;
+            width: root.width - 2 * Theme.sp-4;
+            height: root.strip - 8px;
+            HorizontalLayout {
+                padding-left: Theme.sp-4;
+                padding-right: Theme.sp-2;
+                spacing: Theme.sp-3;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                    text: Lang.t("Có bản " + State.newer.version, "Version " + State.newer.version + " is out");
+                    font-size: Theme.fs-body;
+                    color: Material.ink;
+                }
+                VerticalLayout { alignment: center; Renew { brief: true; } }
+            }
         }
         if root.open && State.is-away: told := MaterialSheet {
             x: Theme.sp-4;

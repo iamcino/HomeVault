@@ -8,6 +8,8 @@
   const { text, make, icon, logo, wear, ask, trouble } = globalThis.homeVault;
   /** Null until the extension said it. */
   let paired = null;
+  /** This is a part from another site, as many shops have for bank cards. */
+  let onlyCards = false;
 
   // --- passkeys, for page.js --------------------------------------------------
 
@@ -42,6 +44,35 @@
     [input.name, input.id, input.placeholder, input.getAttribute("aria-label")].join(" ");
   const kindsOf = (input) => (input.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
 
+  // Pages say best what a field of a bank card is for in `autocomplete`. Where
+  // they do not, only a number of a card makes the fields around it part of one.
+  const CARD = [
+    ["number", "cc-number", /card.?(number|num|no\b)|cc.?num|số.?thẻ/i],
+    ["code", "cc-csc", /\b(cvv|cvc|csc|cvn)|(security|verification|card).?code/i],
+    ["month", "cc-exp-month", /exp\w*.{0,8}month|month.{0,8}exp/i],
+    ["year", "cc-exp-year", /exp\w*.{0,8}year|year.{0,8}exp/i],
+    ["until", "cc-exp", /expir|exp.?date|valid.?(until|thru)|hết.?hạn/i],
+    ["holder", "cc-name", /card.?holder|name.?on.?card|chủ.?thẻ/i],
+  ];
+
+  /** The fields of a bank card, by what goes into them. */
+  function cardIn(inputs) {
+    const found = {};
+    const usable = inputs.filter((input) => !["hidden", "checkbox", "radio", "submit", "button", "search"].includes(input.type));
+    const take = (test) => {
+      for (const input of usable) {
+        if (Object.values(found).includes(input)) continue;
+        const kind = CARD.find((one) => !found[one[0]] && test(input, one));
+        if (kind) found[kind[0]] = input;
+      }
+    };
+    take((input, [, kind]) => kindsOf(input).includes(kind));
+    if (found.number || usable.some((input) => CARD[0][2].test(wordsOf(input)))) {
+      take((input, [, , words]) => words.test(wordsOf(input)));
+    }
+    return found;
+  }
+
   function canUse(input) {
     if (input.disabled || input.readOnly) return false;
     const box = input.getBoundingClientRect();
@@ -50,14 +81,17 @@
 
   function* inputsIn(root) {
     for (const element of root.querySelectorAll("*")) {
-      if (element instanceof HTMLInputElement) yield element;
+      if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement) yield element;
       if (element.shadowRoot && element !== host) yield* inputsIn(element.shadowRoot);
     }
   }
 
   /** What is there to fill in. */
   function look() {
-    const inputs = [...inputsIn(document)].filter(canUse);
+    const all = [...inputsIn(document)].filter(canUse);
+    const card = cardIn(all);
+    if (onlyCards) return { fresh: [], codes: [], card };
+    const inputs = all.filter((input) => input instanceof HTMLInputElement && !Object.values(card).includes(input));
     const textual = (input) => ["text", "email", "tel", "number", ""].includes(input.type);
     const codes = inputs.filter(
       (input) =>
@@ -84,7 +118,7 @@
     const fresh = passwords.filter((input) => kindsOf(input).includes("new-password"));
     if (!fresh.length && passwords.length > 1) fresh.push(...passwords.slice(-2));
     const current = passwords.find((input) => !fresh.includes(input));
-    return { user, current, fresh, codes };
+    return { user, current, fresh, codes, card };
   }
 
   function put(input, value) {
@@ -97,6 +131,42 @@
     const one = codes.find((input) => input.maxLength !== 1);
     if (one) return put(one, value);
     codes.slice(0, value.length).forEach((input, at) => put(input, value[at]));
+  }
+
+  /** Pages want "7", "07" or "July", and "2030" or "30". */
+  function pick(select, values) {
+    const said = [...select.options].map((option) => [option, option.value.trim(), option.text.trim()]);
+    const found = said.find(([, ...words]) => words.some((word) => values.includes(word)));
+    if (found) put(select, found[0].value);
+    return !!found;
+  }
+
+  function fillCard({ number, holder, month, year, code }) {
+    const { card } = look();
+    const mm = month && month.padStart(2, "0");
+    const yy = year.slice(-2);
+    const yyyy = yy && `20${yy}`;
+    const long = (input) => input.maxLength === 7 || /y{4}|a{4}|n{4}/i.test(input.placeholder);
+    const values = {
+      number,
+      holder,
+      code,
+      month: mm,
+      year: card.year && (card.year.maxLength === 2 || /^yy$/i.test(card.year.placeholder) ? yy : yyyy),
+      until: card.until && mm && yy && (card.until.type === "month" ? `${yyyy}-${mm}` : `${mm}/${long(card.until) ? yyyy : yy}`),
+    };
+    let done = false;
+    for (const [what, input] of Object.entries(card)) {
+      if (!values[what]) continue;
+      if (input instanceof HTMLSelectElement) {
+        const ways = { month: [mm, `${Number(mm)}`], year: [yyyy, yy] }[what] ?? [values[what]];
+        done = pick(input, ways) || done;
+      } else {
+        put(input, values[what]);
+        done = true;
+      }
+    }
+    return done;
   }
 
   /** Whether there was a place for any of it. */
@@ -270,6 +340,13 @@
     say(fill(values) ? text("filled") : text("notFilled"));
   }
 
+  async function chooseCard(item) {
+    close();
+    const values = await ask({ type: "fill-card", id: item.id });
+    if (values.number === undefined) return say(trouble(values), "close");
+    say(fillCard(values) ? text("filled") : text("notFilled"));
+  }
+
   async function choosePasskey(passkey) {
     const { token, options } = conditional;
     close();
@@ -287,16 +364,17 @@
     say(text("generateHint"));
   }
 
-  async function open(input) {
+  async function open(input, byKey = false) {
     close();
     raise();
     openFor = input;
     card = make("div", { className: "card", role: "group", ariaLabel: "Home Vault" });
     const mine = card;
     const until = Date.now() + 3 * 60 * 1000;
+    const forCard = Object.values(look().card).includes(input);
     let shown = "";
     while (card === mine && Date.now() < until) {
-      const now = await ask({ type: "choices", conditional: conditional?.options });
+      const now = await ask(forCard ? { type: "cards" } : { type: "choices", conditional: conditional?.options });
       if (card !== mine) return;
       if (now.state !== shown) {
         shown = now.state;
@@ -304,6 +382,7 @@
         if (!mine.isConnected) all.append(mine);
         openSince = performance.now();
         place();
+        if (byKey) mine.querySelector("button")?.focus();
       }
       if (now.state !== "locked" && now.state !== "closed") return;
       await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -318,6 +397,10 @@
     if (now.state !== "open") {
       return [row("close", "Home Vault", trouble(now))];
     }
+    if (now.cards) {
+      if (!now.cards.length) return [row("card", text("noCards"), text("noCardsHint"))];
+      return now.cards.map((one) => row("card", one.name, text("cardHint", one.last, now.site), () => chooseCard(one)));
+    }
     const { fresh, codes } = look();
     const forCode = codes.includes(input);
     const items = forCode ? now.items.filter((item) => item.totp) : now.items;
@@ -327,6 +410,24 @@
     }
     rows.push(...items.map((item) => row(forCode ? "clock" : "user", item.username || item.name, item.username ? item.name : text("noUser"), () => choose(item))));
     return rows.length ? rows : [row("user", text("noneHere"), text("noneHint"))];
+  }
+
+  /** For the keys that people set in the browser. */
+  async function quick() {
+    if (!paired) return;
+    const { user, current, fresh, codes, card: bank } = look();
+    const input = codes[0] ?? current ?? user ?? fresh[0] ?? bank.number;
+    if (!input) {
+      // A part of the page may have what the page itself has not.
+      if (window === window.top && !document.querySelector("iframe")) say(text("nothingToFill"), "close");
+      return;
+    }
+    if (input !== bank.number && !(fresh.length && !current)) {
+      const now = await ask({ type: "choices", conditional: conditional?.options });
+      const items = (now.items ?? []).filter((item) => input !== codes[0] || item.totp);
+      if (items.length === 1 && !now.passkeys.length) return choose(items[0]);
+    }
+    open(input, true);
   }
 
   function place() {
@@ -348,8 +449,9 @@
 
   function refresh() {
     if (!paired) return;
-    const { user, current, fresh, codes } = look();
-    const wanted = new Set([user, current, ...fresh, codes[0]].filter(Boolean));
+    const { user, current, fresh, codes, card: bank } = look();
+    const ofCard = Object.values(bank).filter((input) => input instanceof HTMLInputElement);
+    const wanted = new Set([user, current, ...fresh, codes[0], bank.number ?? ofCard[0]].filter(Boolean));
     for (const [input, mark] of marks) {
       if (wanted.has(input)) continue;
       mark.remove();
@@ -371,7 +473,7 @@
 
   let told = "";
   function typedNow() {
-    if (paired === false) return;
+    if (paired === false || onlyCards) return;
     const { user, current, fresh } = look();
     const password = (fresh.find((input) => input.value) ?? current)?.value ?? "";
     const username = user?.value.trim() ?? "";
@@ -413,6 +515,7 @@
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === "offer") offer(message.offer);
+    if (message.type === "quick") quick();
     if (message.type === "fill") {
       // The tab may show another page by now.
       const same = new URL(message.url).origin === location.origin;
@@ -425,7 +528,9 @@
   // --- start --------------------------------------------------------------------
 
   async function start() {
-    paired = !!(await ask({ type: "paired" })).paired;
+    const known = await ask({ type: "paired" });
+    paired = !!(known.paired || known.cards);
+    onlyCards = !known.paired && paired;
     if (!paired) {
       // People may pair it while the page is open.
       document.addEventListener("visibilitychange", start, { once: true });
@@ -468,7 +573,15 @@
       if (card && !event.composedPath().includes(host)) close();
     }, true);
     addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && card) close();
+      if (!card) return;
+      if (event.key === "Escape") return close();
+      const rows = [...card.querySelectorAll("button")];
+      const at = rows.indexOf(host.shadowRoot.activeElement);
+      const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (at < 0 || !by) return;
+      event.preventDefault();
+      event.stopPropagation();
+      rows[(at + by + rows.length) % rows.length].focus();
     }, true);
   }
   // Not in start(), because people can be faster than the first answer.

@@ -224,13 +224,81 @@ class Test:
         self.picture(page, "filled" + path.replace("/", "-"))
         page.close()
 
+    def worker(self):
+        # The page for phones has a worker too.
+        return next(one for one in self.context.service_workers if one.url.startswith("chrome-extension://"))
+
+    def keys(self, page):
+        """What the browser says once people press the keys for filling in."""
+        page.bring_to_front()
+        self.worker().evaluate("chrome.commands.onCommand.dispatch('fill')")
+
+    def fill_with_keys(self):
+        page = self.context.new_page()
+        page.goto(self.site)
+        page.evaluate("document.getElementById('code').remove()")
+        expect(page.get_by_role("button", name="accounts for this site")).to_have_count(2)
+        self.keys(page)
+        expect(page.locator("[name=password]")).to_have_value("first password")
+        page.evaluate("document.querySelectorAll('form, input').forEach((one) => one.remove())")
+        expect(page.get_by_role("button", name="accounts for this site")).to_have_count(0)
+        self.keys(page)
+        expect(page.get_by_role("status")).to_contain_text("There is nothing to fill in on this page")
+        page.close()
+
+    def fill_card(self):
+        """In the page, and in a part from another site, as many shops have it."""
+        form = '''<form>
+            <input name=name autocomplete=cc-name><input name=number autocomplete=cc-number inputmode=numeric>
+            <select name=month autocomplete=cc-exp-month><option value="">MM<option value=1>January<option value=9>September</select>
+            <select name=year autocomplete=cc-exp-year><option value="">YY<option>2029<option>2030</select>
+            <input name=cvc type=password placeholder="Security code"></form>'''
+        guessed = "<form><input name=cardNumber><input name=expiry placeholder='MM / YY'><input name=cvv type=tel></form>"
+        page = self.context.new_page()
+        page.goto(self.site)
+        page.evaluate("form => { document.body.innerHTML = form; }", form)
+        mark = page.get_by_role("button", name="accounts for this site")
+        # One for the card, and none that takes its code for a password.
+        expect(mark).to_have_count(1)
+        mark.click()
+        row = page.get_by_role("button", name="Ends in 1111, goes to localhost")
+        row.wait_for()
+        time.sleep(0.4)
+        self.picture(page, "card-list")
+        row.click()
+        for name, value in {"name": "ANN", "number": "4111111111111111", "month": "9", "year": "2030", "cvc": "123"}.items():
+            expect(page.locator(f"[name={name}]")).to_have_value(value)
+        page.get_by_role("status").wait_for()
+        page.evaluate("form => { document.body.innerHTML = form; }", guessed)
+        expect(mark).to_have_count(1)
+        self.keys(page)
+        row.wait_for()
+        expect(row).to_be_focused()
+        time.sleep(0.4)
+        page.keyboard.press("Enter")
+        for name, value in {"cardNumber": "4111111111111111", "expiry": "09/30", "cvv": "123"}.items():
+            expect(page.locator(f"[name={name}]")).to_have_value(value)
+
+        elsewhere = self.site.replace("localhost", "pay.localhost")
+        page.evaluate("([html, src]) => { document.body.innerHTML = `<iframe width=600 height=400 src='${src}'></iframe>`; }", [form, elsewhere])
+        part = page.frame_locator("iframe")
+        part.locator("body").evaluate("(body, form) => { body.innerHTML = `<input name=user autocomplete=username><input type=password>` + form; }", form)
+        inside = part.get_by_role("button", name="accounts for this site")
+        expect(inside).to_have_count(1)
+        inside.click()
+        row = part.get_by_role("button", name="Ends in 1111, goes to pay.localhost")
+        row.wait_for()
+        time.sleep(0.4)
+        row.click()
+        expect(part.locator("[name=number]")).to_have_value("4111111111111111")
+        page.close()
+
     def fill_code(self):
         page = self.context.new_page()
         page.goto(self.site)
         code = {"type": "fill", "url": self.site, "values": {"code": {"value": "123456"}}}
         send = "async code => { const [tab] = await chrome.tabs.query({url: code.url + '/*'}); await chrome.tabs.sendMessage(tab.id, code); }"
-        # The page for phones has a worker too.
-        worker = next(one for one in self.context.service_workers if one.url.startswith("chrome-extension://"))
+        worker = self.worker()
         page.get_by_role("button", name="accounts for this site").first.wait_for()
         worker.evaluate(send, code)
         expect(page.locator("[name=otp]")).to_have_value("123456")
@@ -564,7 +632,14 @@ class Test:
         page.get_by_role("button", name="Symbols").click()
         password = page.get_by_label("Password", exact=True)
         expect(password).to_have_value(re.compile("^[A-Za-z0-9]{12}$"))
+        easy = page.get_by_role("button", name="Easy to read and type by hand")
+        easy.click()
+        expect(password).to_have_value(re.compile("^[A-Z][a-z]{22}[0-9]$"))
         self.picture(page, "making")
+        easy.click()
+        for _ in range(5):
+            page.get_by_role("button", name="Shorter").click()
+        expect(password).to_have_value(re.compile("^[A-Za-z0-9]{12}$"))
         page.get_by_role("button", name="Save", exact=True).click()
         page.locator("div.field").filter(has_text="Old passwords, 1").get_by_role("button", name="Show").click()
         old = page.locator("div.field").filter(has_text="Used until")
@@ -587,11 +662,15 @@ class Test:
         page.get_by_label("Name", exact=True).fill("Visa")
         page.get_by_label("Card number").fill("4111 1111 1111 1111")
         page.get_by_label("Cardholder").fill("ANN")
+        page.get_by_label("Expiry month").fill("9")
         page.get_by_label("Expiry year").fill("2030")
+        page.get_by_label("Security code").fill("123")
         self.picture(page, "card")
         page.get_by_role("button", name="Save", exact=True).click()
         expect(page.get_by_role("heading", name="Visa")).to_be_visible()
         expect(page.locator(".detail")).to_contain_text("ANN")
+        self.fill_card()
+        page.bring_to_front()
         page.get_by_role("button", name="Delete", exact=True).click()
         page.get_by_role("button", name="Press again").click()
         expect(page.locator(HERE_NOW).filter(has_text="Visa")).to_have_count(0)
@@ -1003,6 +1082,7 @@ def main():
                 test.save_login,
                 lambda: test.fill_login("/"),
                 lambda: test.fill_login("/strict"),
+                test.fill_with_keys,
                 test.fill_code,
                 test.passkeys,
                 test.other_sites_get_nothing,

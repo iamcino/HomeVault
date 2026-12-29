@@ -2407,6 +2407,8 @@ enum GitHub {
     Damaged,
     /// The connection ends in the middle of the installer.
     Breaks,
+    /// Sends the installer once it is something else.
+    Slow,
 }
 
 /// Plays GitHub, which knows a version 99.1.0. Keeps what it was asked.
@@ -2435,7 +2437,12 @@ fn releases(way: &Arc<Mutex<GitHub>>) -> (Option<Source>, Arc<Mutex<Vec<String>>
             let lines = lines.map_while(|line| line.ok());
             let head: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
             let path = head[0].split(' ').nth(1).unwrap();
-            let way = *way.lock().unwrap();
+            let installer = path.ends_with(name);
+            let now = || *way.lock().unwrap();
+            while installer && now() == GitHub::Slow {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let way = now();
             let answer = match path.rsplit('/').next().unwrap() {
                 "refs?service=git-upload-pack" if way != GitHub::OnlyApi => {
                     "003e12ab refs/tags/v0.1.0\n003f12ab refs/tags/v99.1.0\n0000"
@@ -2471,22 +2478,44 @@ fn a_new_version_puts_itself_in_place() {
     app.register();
     app.computer.updates.replace(Some(folder.clone()));
     app.computer.releases.replace(source);
-    wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+    wait(&mut app, |app| app.state().get_newer().ready);
     let heard = asked.lock().unwrap().join("\n");
     assert!(!heard.contains(env!("CARGO_PKG_VERSION")));
-    app.click("Settings");
     app.shot("newer-ready");
     // Someone changes it before the person says yes.
     let setup = folder.join("HomeVault-Setup-99.1.0-x64.exe");
     std::fs::write(&setup, "another thing").unwrap();
-    app.click("Update");
+    app.click("Update to 99.1.0");
     assert_eq!(*app.computer.updated.borrow(), None);
     let why = app.state().get_newer().why;
     assert!(why.en.starts_with("The installer is gone"), "{why:?}");
-    app.click("Try again");
-    wait(&mut app, |app| app.state().get_newer().ready);
-    app.click("Update");
+    // One press is enough, also when it has to come first.
+    app.click("Try the update again");
+    wait(&mut app, |app| app.computer.updated.borrow().is_some());
     assert_eq!(app.computer.updated.borrow().as_ref(), Some(&setup));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn an_update_waits_for_what_is_being_typed() {
+    let folder = std::env::temp_dir().join(format!("home-vault-typed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let way = Arc::new(Mutex::new(GitHub::Slow));
+    let (source, _) = releases(&way);
+    let mut app = App::new();
+    app.register();
+    app.computer.updates.replace(Some(folder.clone()));
+    app.computer.releases.replace(source);
+    wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+    app.click("Update to 99.1.0");
+    assert!(app.state().get_newer().going);
+    app.shot("newer-going");
+    app.click("Add item");
+    *way.lock().unwrap() = GitHub::Fine;
+    wait(&mut app, |app| app.state().get_newer().ready);
+    assert!(app.computer.updated.borrow().is_none());
+    app.click("Cancel");
+    wait(&mut app, |app| app.computer.updated.borrow().is_some());
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -2507,16 +2536,19 @@ fn an_update_that_fails_says_why_and_can_be_tried_again() {
     ] {
         *way.lock().unwrap() = next;
         if next == GitHub::Missing {
-            wait(&mut app, |app| app.state().get_newer().version == "99.1.0");
+            wait(&mut app, |app| !app.state().get_newer().why.en.is_empty());
             app.click("Settings");
             app.shot("newer-failed");
             app.click("Get it by hand");
             let page = app.computer.page.borrow().clone();
             assert_eq!(page, vault_client::newer::page("99.1.0"));
         } else {
-            app.click("Try again");
+            app.click("Try the update again");
         }
-        wait(&mut app, |app| !app.state().get_newer().busy);
+        wait(&mut app, |app| {
+            let newer = app.state().get_newer();
+            !newer.going && !newer.why.en.is_empty()
+        });
         let newer = app.state().get_newer();
         assert!(newer.why.en.starts_with(told) && !newer.ready, "{newer:?}");
         assert!(!folder.exists());
@@ -2526,10 +2558,8 @@ fn an_update_that_fails_says_why_and_can_be_tried_again() {
     assert_eq!(tries, 9);
 
     *way.lock().unwrap() = GitHub::Fine;
-    app.click("Try again");
-    wait(&mut app, |app| app.state().get_newer().ready);
-    app.click("Update");
-    assert!(app.computer.updated.borrow().is_some());
+    app.click("Try the update again");
+    wait(&mut app, |app| app.computer.updated.borrow().is_some());
     let log = std::fs::read_to_string(app.home.path("update.log")).unwrap();
     for told in ["http 404", "not the one", "network", "is here", "starts"] {
         assert!(log.contains(told), "{told}: {log}");
@@ -2547,7 +2577,7 @@ fn a_new_version_is_only_told() {
     app.shot("newer-town");
     app.click("Settings");
     app.shot("newer-settings");
-    app.click("See it");
+    app.click("See 99.1.0");
     let page = app.computer.page.borrow().clone();
     assert_eq!(page, vault_client::newer::page("99.1.0"));
     // It is known for the day, so nobody asks again.

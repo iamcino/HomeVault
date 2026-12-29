@@ -360,7 +360,7 @@ main.single p { margin: 0; }
 /* The hills end softly, below what stands beside them. */
 @media (min-width: 801px) {
   .stage { overflow: visible; }
-  .town { margin-inline: -44px; mask-image: linear-gradient(to right, transparent, #000 44px calc(100% - 44px), transparent); }
+  .town { margin-inline: -44px -12px; mask-image: linear-gradient(to right, transparent, #000 44px calc(100% - 44px), transparent); }
   .streets, .detail { position: relative; z-index: 1; }
 }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .7s cubic-bezier(.3, 0, .15, 1); }

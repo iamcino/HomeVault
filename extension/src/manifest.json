@@ -19,6 +19,14 @@
       "32": "icons/32.png"
     }
   },
+  "commands": {
+    "fill": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      },
+      "description": "__MSG_fillPage__"
+    }
+  },
   "permissions": [
     "activeTab",
     "alarms",

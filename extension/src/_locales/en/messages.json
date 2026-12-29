@@ -1303,5 +1303,26 @@
   },
   "letAgent": {
     "message": "Let an agent use it"
+  },
+  "fillPage": {
+    "message": "Fill in the account for this page"
+  },
+  "cardHint": {
+    "message": "Ends in $1, goes to $2"
+  },
+  "noCards": {
+    "message": "No bank card in your vault yet"
+  },
+  "noCardsHint": {
+    "message": "Add one in Home Vault to fill it in here"
+  },
+  "nothingToFill": {
+    "message": "There is nothing to fill in on this page"
+  },
+  "easy": {
+    "message": "Easy to type"
+  },
+  "easyLabel": {
+    "message": "Easy to read and type by hand"
   }
 }

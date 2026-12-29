@@ -1,6 +1,6 @@
 import { Theme, Lang, LinkText, NoticeStrip, NoticeKind, Material, MaterialGround, MaterialButton } from "@cino-ui";
 import { State, Stage, LoginWay } from "state.slint";
-import { Field, SecretField, Labelled, Mark } from "parts.slint";
+import { Field, SecretField, Labelled, Mark, Renew } from "parts.slint";
 import { Lights, Yard } from "season.slint";
 
 enum Way { choose, here, server }
@@ -302,6 +302,7 @@ export component Welcome {
                         clicked => { root.other(LoginWay.backup); }
                     }
                 }
+                if root.locked && !State.has-passkey && State.newer.version != "": HorizontalLayout { alignment: center; Renew { } }
                 if State.has-passkey: MaterialButton { text: Lang.t("Hủy", "Cancel"); clicked => { State.refuse-passkey(); } }
                 if !State.has-passkey && !root.second: HorizontalLayout {
                     alignment: center;

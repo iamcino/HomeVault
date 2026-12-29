@@ -221,7 +221,7 @@ export component Recipe inherits HorizontalLayout {
         root.how.length <= 6 ? 0 : root.how.length <= 20 ? (root.how.length - 6) / 2 : root.how.length <= 32 ? 7 + (root.how.length - 20) / 4 : root.how.length <= 48 ? 10 + (root.how.length - 32) / 8 : 13
     }
     function length(by: int) {
-        State.make({ length: root.lengths[clamp(root.at() + by, 0, 13)], upper: root.how.upper, digits: root.how.digits, symbols: root.how.symbols });
+        State.make({ length: root.lengths[clamp(root.at() + by, 0, 13)], upper: root.how.upper, digits: root.how.digits, symbols: root.how.symbols, easy: root.how.easy });
     }
     alignment: start;
     spacing: 1px;
@@ -229,9 +229,11 @@ export component Recipe inherits HorizontalLayout {
     Text { width: 26px; text: root.how.length; horizontal-alignment: center; vertical-alignment: center; font-size: 13.5px; font-weight: 500; color: Material.ink; accessible-label: Lang.t("Dài " + self.text + " ký tự", self.text + " characters"); }
     Word { text: "+"; label: Lang.t("Dài hơn", "Longer"); enabled: root.how.length < 64; clicked => { root.length(1); } }
     Rectangle { width: 4px; }
-    Part { text: "ABC"; label: Lang.t("Chữ hoa", "Capital letters"); on: root.how.upper; toggled => { State.make({ length: root.how.length, upper: !root.how.upper, digits: root.how.digits, symbols: root.how.symbols }); } }
-    Part { text: "123"; label: Lang.t("Chữ số", "Digits"); on: root.how.digits; toggled => { State.make({ length: root.how.length, upper: root.how.upper, digits: !root.how.digits, symbols: root.how.symbols }); } }
-    Part { text: "#$&"; label: Lang.t("Ký hiệu", "Symbols"); on: root.how.symbols; toggled => { State.make({ length: root.how.length, upper: root.how.upper, digits: root.how.digits, symbols: !root.how.symbols }); } }
+    Part { text: "ABC"; label: Lang.t("Chữ hoa", "Capital letters"); on: root.how.upper; toggled => { State.make({ length: root.how.length, upper: !root.how.upper, digits: root.how.digits, symbols: root.how.symbols, easy: root.how.easy }); } }
+    Part { text: "123"; label: Lang.t("Chữ số", "Digits"); on: root.how.digits; toggled => { State.make({ length: root.how.length, upper: root.how.upper, digits: !root.how.digits, symbols: root.how.symbols, easy: root.how.easy }); } }
+    Part { text: "#$&"; label: Lang.t("Ký hiệu", "Symbols"); on: root.how.symbols; toggled => { State.make({ length: root.how.length, upper: root.how.upper, digits: root.how.digits, symbols: !root.how.symbols, easy: root.how.easy }); } }
+    // Syllables hold less in the same length, so it grows with them.
+    Part { text: Lang.t("Dễ gõ", "Easy to type"); label: Lang.t("Dễ đọc và gõ tay", "Easy to read and type by hand"); on: root.how.easy; toggled => { State.make({ length: root.how.easy ? root.how.length : max(root.how.length, 24), upper: root.how.upper, digits: root.how.digits, symbols: root.how.symbols, easy: !root.how.easy }); } }
 }
 
 // A value, its name above it, and the words for what can be done with it.

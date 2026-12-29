@@ -1303,5 +1303,26 @@
   },
   "letAgent": {
     "message": "Cho agent dùng"
+  },
+  "fillPage": {
+    "message": "Điền tài khoản của trang này"
+  },
+  "cardHint": {
+    "message": "Số cuối $1, điền vào $2"
+  },
+  "noCards": {
+    "message": "Kho chưa có thẻ ngân hàng nào"
+  },
+  "noCardsHint": {
+    "message": "Thêm thẻ trong Home Vault để điền ở đây"
+  },
+  "nothingToFill": {
+    "message": "Trang này không có chỗ để điền"
+  },
+  "easy": {
+    "message": "Dễ gõ"
+  },
+  "easyLabel": {
+    "message": "Dễ đọc và gõ tay"
   }
 }

@@ -69,7 +69,9 @@ A house shows only what the item has. Press "Add" for a note, a logo, a 2FA code
 
 - **Old passwords:** when a password changes, the item keeps the old one, up to 10. Look there when a website did not take the new one. Agents cannot read them.
 
-"Add an item" makes a login, a bank card or a note. After you create a strong password, choose its length and leave out what a website does not take: capitals, digits or symbols. The passwords that the extension makes on a website follow the same choice.
+"Add an item" makes a login, a bank card or a note. After you create a strong password, choose its length and leave out what a website does not take: capitals, digits or symbols. The passwords that the extension makes on a website follow the same choice. "Easy to type" builds the password from syllables, such as `Kemo-tavi-dulo-7`, for Wi-Fi, a TV or a game console.
+
+Bank cards: the extension shows the Home Vault button in the card number field of a payment page. Press it to choose a card. The list says which site the card goes to. It only works on `https` pages.
 
 ### The trash
 
@@ -90,7 +92,7 @@ Install the extension as the [README](../README.md#dùng-extension) says, then c
 - **With a server:** log in right in the extension.
 - **Without one:** in the app, open Settings > "Browsers" > "Pair a browser" and paste the code into the extension. The app has to be running. To let it run after you close its window, turn on Settings > "The app on this computer" > "Stay when the window is closed".
 
-On a login page, press the house in the field. When Home Vault asks to save a login that you do not want to keep, press "Never here", and it does not ask on that website again. To turn that back on, press the Home Vault button in the toolbar, then "Ask again". When a site shows a QR code to turn on 2FA, press the Home Vault button in the toolbar and choose to scan it. When a site asks for a passkey, Home Vault opens a window to choose one.
+On a login page, press the house in the field, or press `Ctrl+Shift+L`: with one account for the page it is filled in at once, with several you choose one with the arrow keys. You can set other keys on your browser's page for extension shortcuts. When Home Vault asks to save a login that you do not want to keep, press "Never here", and it does not ask on that website again. To turn that back on, press the Home Vault button in the toolbar, then "Ask again". When a site shows a QR code to turn on 2FA, press the Home Vault button in the toolbar and choose to scan it. When a site asks for a passkey, Home Vault opens a window to choose one.
 
 ### The vault in the browser
 
@@ -130,7 +132,7 @@ When two devices change the same item at about the same time, both changes stay.
 
 ### New versions
 
-On Windows the installed app fetches a new version from GitHub and checks that the file is whole. Then a line appears next to the town. Press "Update": the app closes for a moment, the installer adds a storey to your house, and the app opens again. Your vault and settings stay. If something goes wrong, Settings says why, with "Try again" and "Get it by hand", and the app also tries again by itself. What happened is in `%APPDATA%\home-vault\update.log`, which is sent to nobody. Elsewhere the line opens the page to download it. To hear nothing of new versions, turn that off in Settings > "About". After an update, start the AIs that use Home Vault again.
+On Windows the installed app fetches a new version from GitHub and checks that the file is whole. An "Update" button with the version shows in the top row, on the locked screen and in the menu of the tray icon. One press is enough: if the file is not here yet, the button counts the percent and then installs by itself. The app closes for a moment, the installer adds a storey to your house, and the app opens again. If you are typing something, it waits until you are done. Your vault and settings stay. If something goes wrong, the app says why, the button turns into "Try the update again", and Settings also has "Get it by hand". What happened is in `%APPDATA%\home-vault\update.log`, which is sent to nobody. Elsewhere the button opens the page to download it. To hear nothing of new versions, turn that off in Settings > "About". After an update, start the AIs that use Home Vault again.
 
 ### Sync without a server
 
