@@ -543,7 +543,7 @@ export component AppWindow inherits Window {
     property <bool> classic: Theme.classic;
     // What was open belongs to the other look.
     changed classic => { self.tint(); State.inside = false; root.forget += 1; State.go("all", ""); }
-    function tint() { Theme.accent = Theme.classic ? #1a66e0 : [#1650b8, #0a58d8, #b23a22, #15161a][clamp(Material.kind, 0, 3)]; }
+    function tint() { Theme.accent = Theme.classic ? Theme.accent-first : [#1650b8, #0a58d8, #b23a22, #15161a][clamp(Material.kind, 0, 3)]; }
     // Whatever lay over the page took the keyboard with it.
     changed clear => { root.listen(); }
     changed page => { root.listen(); }

@@ -203,8 +203,8 @@
       --fill: #b3221a; --shadow: rgb(20 48 42 / .3); --edge: inset 0 1px 0 #fff; --r: 14px; --r2: 9px; --time: .28s; }
     .lacquer { --card: #fdf8ec; --ink: #2b0f08; --ink2: #6a4130; --words: #9a1a0e; --line: rgb(106 40 20 / .2);
       --fill: #a5190f; --on-fill: #fff1d8; --shadow: rgb(59 26 13 / .3); --edge: inset 0 0 0 1px #b0522c, inset 0 0 0 2px #e6ad4f; --r: 8px; --r2: 6px; --time: .42s; }
-    .classic { --card: #ffffff; --ink: #1d1d20; --ink2: #5d5d66; --words: #0256cf; --line: rgb(0 0 0 / .05);
-      --fill: linear-gradient(#226de8, #1864de); --shadow: rgb(0 0 0 / .18); --edge: 0 0 0 .75px rgb(0 0 0 / .22); --r: 10px; --r2: 7px; --time: .01s; }
+    .classic { --card: #ffffff; --ink: #1d1d20; --ink2: #5d5d66; --words: #015c5f; --line: rgb(0 0 0 / .05);
+      --fill: linear-gradient(#90d9dc, #85ced1); --on-fill: #002a2c; --shadow: rgb(0 0 0 / .18); --edge: 0 0 0 .75px rgb(0 0 0 / .22); --r: 10px; --r2: 7px; --time: .01s; }
     @media (prefers-color-scheme: dark) {
       .all { --card: linear-gradient(#1d2540, #1a213a); --ink: #eff3fa; --ink2: #a9b4c6; --words: #86b2ff; --line: rgb(134 178 255 / .2);
         --fill: #2f62c4; --shadow: rgb(0 0 0 / .55); --edge: inset 0 1px 0 rgb(150 180 240 / .3); color-scheme: dark; }
@@ -213,7 +213,7 @@
       .paper { --card: #371b10; --ink: #f6ead6; --ink2: #c4b097; --words: #ffb878; --line: rgb(255 184 120 / .22); --fill: #f09a55; --on-fill: #2a1003; --edge: inset 0 1px 0 rgb(255 190 130 / .18); }
       .ink { --card: #17181c; --ink: #f0f0f2; --ink2: #a9a9b0; --words: #f0f0f2; --line: rgb(240 240 242 / .3); --fill: #eeeff2; --on-fill: #0c0d10; --edge: inset 0 0 0 1px rgb(240 240 242 / .5); }
       .wool { --card: #1b352d; --ink: #f6f3ea; --ink2: #b7ccc3; --words: #ffa294; --line: rgb(246 243 234 / .2); --fill: #b8281f; --edge: inset 0 1px 0 rgb(255 255 255 / .12); }
-      .classic { --card: #303034; --ink: #f0f0f2; --ink2: #b9b9c1; --words: #84bdff; --line: rgb(255 255 255 / .08); --fill: linear-gradient(#226de8, #1864de); --edge: 0 0 0 .75px #000, inset 0 0 0 1px rgb(255 255 255 / .1); }
+      .classic { --card: #303034; --ink: #f0f0f2; --ink2: #b9b9c1; --words: #84cccf; --line: rgb(255 255 255 / .08); --fill: linear-gradient(#90d9dc, #85ced1); --on-fill: #002a2c; --edge: 0 0 0 .75px #000, inset 0 0 0 1px rgb(255 255 255 / .1); }
       .lacquer { --card: #1c0e0a; --ink: #ffeccb; --ink2: #d9b78d; --words: #f2bd62; --line: rgb(242 189 98 / .2); --fill: #e2a745; --on-fill: #2c0d04; --edge: inset 0 0 0 1px #8a2412, inset 0 0 0 2px rgb(230 173 79 / .5); }
     }
     button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
