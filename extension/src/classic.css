@@ -3,21 +3,21 @@
    here counts only for it. The pictures of the materials are `none`. */
 
 [data-material="classic"] {
-  --fill: #1864de; --fill-top: #226de8; --fill-edge: #0047bf; --on-fill: #ffffff; --ink: #1d1d20; --ink2: #5d5d66; --words: #0256cf; --danger: #b3261e;
+  --fill: #85ced1; --fill-top: #90d9dc; --fill-edge: #148b90; --track: #148b90; --deep: #19686c; --on-fill: #002a2c; --ink: #1d1d20; --ink2: #5d5d66; --words: #015c5f; --danger: #b3261e;
   --page: #ffffff; --bar: #f6f6f8; --sheet: #ffffff; --card-bg: #f6f6f8; --box: #ffffff; --pop: #ffffff; --line: rgb(0 0 0 / .09); --edge: rgb(0 0 0 / .1);
   --well: #ffffff; --well-edge: #86868f; --well-in: none; --hover: rgb(0 0 0 / .043); --sel: rgb(0 0 0 / .086);
   --key-bg: #ffffff; --key-hover: #f6f6f8; --key-down: #eeeef1; --key-edge: rgb(0 0 0 / .22); --key-top: #ffffff; --key-drop: rgb(0 0 0 / .17);
-  --mark: #1864de; --off-bg: #8c8c95; --lamp: #ff9500; --warn: #8a5300; --warn-bg: #fdf1dc; --warn-edge: #ecd3a3; --warn-ink: #5c3b00;
+  --mark: #148b90; --off-bg: #8c8c95; --lamp: #ff9500; --warn: #8a5300; --warn-bg: #fdf1dc; --warn-edge: #ecd3a3; --warn-ink: #5c3b00;
   --ground: none; --scene: none; --card: none; --key: none; --key-on: none; --button: none; --button-on: none; --field: none; --rule: none;
   --r-card: 10px; --r-key: 7px; --r-small: 7px; --r-name: 5px; --on: .001s; --off: .12s; --sink: 0px; --lift: 0px;
 }
 @media (prefers-color-scheme: dark) {
   [data-material="classic"] {
-    --ink: #f0f0f2; --ink2: #b9b9c1; --words: #84bdff; --danger: #ffa198;
+    --ink: #f0f0f2; --ink2: #b9b9c1; --words: #84cccf; --danger: #ffa198;
     --page: #1f1f21; --bar: #28282b; --sheet: #28282b; --card-bg: #262629; --box: #1a1a1c; --pop: #303034; --line: rgb(255 255 255 / .09); --edge: rgb(255 255 255 / .1);
     --well: #1a1a1c; --well-edge: #7c7c85; --hover: rgb(255 255 255 / .06); --sel: rgb(255 255 255 / .12);
     --key-bg: #47474c; --key-hover: #515157; --key-down: #3c3c41; --key-edge: rgb(0 0 0 / .45); --key-top: rgb(255 255 255 / .14); --key-drop: rgb(0 0 0 / .4);
-    --mark: #4590ff; --off-bg: #74747d; --warn: #f3bd63; --warn-bg: #3d311b; --warn-edge: #5b4825; --warn-ink: #f6dba9;
+    --mark: #85ced1; --off-bg: #74747d; --warn: #f3bd63; --warn-bg: #3d311b; --warn-edge: #5b4825; --warn-ink: #f6dba9;
   }
 }
 html[data-material="classic"] { background: var(--page); }
@@ -73,7 +73,8 @@ html[data-material="classic"] { background: var(--page); }
 [data-material="classic"] .faced span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-material="classic"] input[type="checkbox"], [data-material="classic"] .switch { width: 38px; height: 22px; border: 0; border-radius: 11px; background: var(--off-bg); }
 [data-material="classic"] input[type="checkbox"]::before, [data-material="classic"] .switch i { top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(#ffffff, #f1f1f4); box-shadow: 0 1px 2.5px rgb(0 0 0 / .35); }
-[data-material="classic"] input[type="checkbox"]:checked, [data-material="classic"] .switch[aria-checked="true"] { background: var(--fill-top); }
+[data-material="classic"] input[type="checkbox"]:checked, [data-material="classic"] .switch[aria-checked="true"] { background: var(--track); }
+[data-material="classic"] input[type="radio"] { accent-color: var(--track); }
 [data-material="classic"] input[type="checkbox"]:checked::before { translate: 16px 0; background: linear-gradient(#ffffff, #f1f1f4); }
 [data-material="classic"] .switch[aria-checked="true"] i { background: linear-gradient(#ffffff, #f1f1f4); transform: translateX(16px); }
 [data-material="classic"] .turns input[type="checkbox"] { width: 38px; }
@@ -84,7 +85,7 @@ html[data-material="classic"] { background: var(--page); }
 [data-material="classic"] .pick { min-height: 44px; border-radius: var(--r-key); }
 [data-material="classic"] .pick:is(:hover, .done) { color: inherit; background: var(--hover); --ink2: inherit; --words: inherit; }
 [data-material="classic"] .pick:not(.wraps):is(:active, [aria-current], :has(input[type="radio"]:checked)) { background: linear-gradient(var(--fill-top), var(--fill)); }
-[data-material="classic"] .letter { color: var(--on-fill); background: var(--fill); border-radius: 26%; }
+[data-material="classic"] .letter { color: #ffffff; background: var(--deep); border-radius: 26%; }
 [data-material="classic"] .sheets { gap: 10px; }
 [data-material="classic"] .sheet, [data-material="classic"] .sheet:is(:last-child, [open], :last-child[open]) { margin: 0; padding: 0; }
 [data-material="classic"] .sheet[open] { padding-bottom: 6px; }

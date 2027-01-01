@@ -7,7 +7,7 @@ default-members = ["crates/agents", "crates/api", "crates/app", "crates/cli", "c
 [workspace.package]
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.96"
+rust-version = "1.101"
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 publish = false
 
